@@ -1,0 +1,16 @@
+# Exceptions to profanity_en.txt: words starting with a root that are not profane. Whole-word match only.
+dickens
+dickinson
+dickson
+prickle
+prickles
+prickled
+prickly
+slutsk
+retardant
+retardants
+retardation
+wankel
+pissarro
+pussycat
+pussycats

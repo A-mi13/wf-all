@@ -1,0 +1,28 @@
+# Roots of English profanity (players spec §3.7): matched from the start of a word, so word forms are caught too.
+# Non-profane words starting with a root — profanity_allow_en.txt (whole words). Own list, no third-party licence.
+# Every root keeps a Latin letter that has no Cyrillic look-alike: after normalization it cannot match a Russian word.
+fuck
+shit
+bullsh
+cunt
+bitch
+dick
+whore
+slut
+pussy
+bastard
+asshole
+motherf
+twat
+wank
+bollock
+prick
+nigger
+nigga
+faggot
+retard
+piss
+dildo
+jizz
+skank
+cocksuck
