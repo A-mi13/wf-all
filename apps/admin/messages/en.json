@@ -455,6 +455,12 @@
       "mfa": {
         "reset": "Reset 2FA for a player who lost all factors; cancel a scheduled reset"
       }
+    },
+    "players": {
+      "profiles": {
+        "read": "Player profile without personal data: fields, visibility, consent log (dates, versions, field sets)",
+        "moderate": "Clear free text in a profile (name, club, motto) with a reason"
+      }
     }
   },
   "approvals": {
@@ -674,6 +680,10 @@
       "mfa_not_enabled": "The player has no 2FA — nothing to reset",
       "mfa_reset_pending": "A 2FA reset is already scheduled for this player",
       "mfa_reset_not_found": "No scheduled 2FA reset"
+    },
+    "players": {
+      "not_found": "Player not found",
+      "self_action": "This is your own player account — another staff member must decide"
     }
   },
   "roles": {

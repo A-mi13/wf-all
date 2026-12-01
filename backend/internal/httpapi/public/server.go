@@ -7,6 +7,7 @@ import (
 	"wf/backend/internal/httpapi/public/oapi"
 	identityhttp "wf/backend/internal/identity/httpapi"
 	"wf/backend/internal/platform/appversion"
+	playershttp "wf/backend/internal/players/httpapi"
 )
 
 // Server собирает публичный API: встраивает хендлеры модулей (internal/<модуль>/httpapi),
@@ -16,12 +17,17 @@ type Server struct {
 	geohttp.Handler // тег geo: справочник городов, автоопределение
 	// тег identity: вход, аккаунт, сессии; нулевое значение — 501 на каждую операцию (план I-1, R2)
 	identityHandler
+	// тег players: свой профиль, видимость, карточки; нулевое значение — 501 на каждую операцию (план players, Task 1)
+	playersHandler
 	versions appversion.Reader
 }
 
-// identityHandler — имя встроенного поля: хендлеры модулей называются одинаково (Handler), а второй встроенный
-// Handler — ошибка компиляции «duplicate field». Модуль-реализатора apitest.Owners берёт из пакета типа.
-type identityHandler = identityhttp.Handler
+// identityHandler, playersHandler — имена встроенных полей: хендлеры модулей называются одинаково (Handler), а второй
+// встроенный Handler — ошибка компиляции «duplicate field». Модуль-реализатора apitest.Owners берёт из пакета типа.
+type (
+	identityHandler = identityhttp.Handler
+	playersHandler  = playershttp.Handler
+)
 
 var _ oapi.StrictServerInterface = Server{}
 

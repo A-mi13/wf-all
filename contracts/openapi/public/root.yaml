@@ -80,6 +80,10 @@ tags:
     description: >-
       Справочник городов и автоопределение города по геопозиции — выбор города, экран города,
       «пустой город»
+  - name: players
+    description: >-
+      Игровой профиль — «Кто ты на поле» (позиции, уровень, имя, рост, номер, клуб, девиз, время игры), показ
+      карточки всем с согласием, карточка игрока для вошедшего и публичная карточка по нику для гостя
   - name: platform
     description: Служебные операции платформы — минимальная версия приложения и подобное, не продуктовые сценарии
 # Аутентификация по умолчанию; анонимная операция объявляет `security: []`.
@@ -227,6 +231,14 @@ paths:
     $ref: './identity/paths.yaml#/captain-applications'
   /v1/captain-applications/{applicationId}/withdraw:
     $ref: './identity/paths.yaml#/captain-application-withdraw'
+  /v1/me/player-profile:
+    $ref: './players/paths.yaml#/me-player-profile'
+  /v1/me/player-profile/visibility:
+    $ref: './players/paths.yaml#/me-player-visibility'
+  /v1/players/{userId}:
+    $ref: './players/paths.yaml#/player-card'
+  /v1/public/players/{nickname}:
+    $ref: './players/paths.yaml#/public-player-card'
 components:
   securitySchemes:
     bearer:
@@ -691,3 +703,32 @@ components:
       $ref: './media/schemas.yaml#/MediaImage'
     PrivateMediaLink:
       $ref: './media/schemas.yaml#/PrivateMediaLink'
+    # players
+    PlayerPosition:
+      $ref: './players/schemas.yaml#/PlayerPosition'
+    SkillLevel:
+      $ref: './players/schemas.yaml#/SkillLevel'
+    PreferredFoot:
+      $ref: './players/schemas.yaml#/PreferredFoot'
+    PlayTime:
+      $ref: './players/schemas.yaml#/PlayTime'
+    PublicField:
+      $ref: './players/schemas.yaml#/PublicField'
+    PlayerCardAccess:
+      $ref: './players/schemas.yaml#/PlayerCardAccess'
+    PlayerCity:
+      $ref: './players/schemas.yaml#/PlayerCity'
+    PlayerConsent:
+      $ref: './players/schemas.yaml#/PlayerConsent'
+    PlayerVisibility:
+      $ref: './players/schemas.yaml#/PlayerVisibility'
+    PlayerProfile:
+      $ref: './players/schemas.yaml#/PlayerProfile'
+    PlayerProfileUpdate:
+      $ref: './players/schemas.yaml#/PlayerProfileUpdate'
+    PlayerVisibilityUpdate:
+      $ref: './players/schemas.yaml#/PlayerVisibilityUpdate'
+    PlayerCard:
+      $ref: './players/schemas.yaml#/PlayerCard'
+    PublicPlayerCard:
+      $ref: './players/schemas.yaml#/PublicPlayerCard'

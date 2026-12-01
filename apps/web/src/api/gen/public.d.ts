@@ -1559,6 +1559,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/player-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Мой игровой профиль
+         * @description Свой профиль «Кто ты на поле»: позиции, уровень, имя, рост, номер, клуб, девиз, когда удобно играть, возраст
+         *     (себе — всегда), видимость карточки и согласие, ссылка «Поделиться». Профиля ещё нет — ответ с полями по
+         *     умолчанию (`profile_complete: false` — показать онбординг), запись при чтении не создаётся.
+         */
+        get: operations["getMyPlayerProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Изменить игровой профиль
+         * @description Частичная правка своего профиля (онбординг и экран профиля): прислать только изменённые поля; `null` —
+         *     очистить поле; основную позицию очистить нельзя. Первое сохранение создаёт профиль. Ответ — профиль целиком.
+         *
+         *     Ошибки (разбирайте по `code` и полю в `errors`):
+         *     - 400 `validation.failed` — пустое тело (`{}`), неизвестное поле, значение вне перечисления или диапазона
+         *       схемы.
+         *     - 422 `validation.failed` по полю `body.<поле>` — правило поля: вторая позиция равна основной или `ANY`
+         *       (`conflict`), длина текста после нормализации (`length`), запрещённые символы имени (`format`), ссылки,
+         *       почта, телефон, @упоминание или нецензурное в имени, клубе, девизе (`content` — без уточнения, что именно).
+         */
+        patch: operations["updateMyPlayerProfile"];
+        trace?: never;
+    };
+    "/v1/me/player-profile/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Показывать карточку всем
+         * @description Переключатель «Показывать всем» и выбор полей публичной карточки. Включение — согласие на распространение
+         *     профиля (ст. 10.1 152-ФЗ): каждое включение, смена набора полей и отзыв пишутся в журнал согласий (кто, когда,
+         *     версия текста, набор полей). Отзыв (`public: false`) действует сразу и без условий; выбор полей сохраняется.
+         *     Повтор того же состояния — без новой записи журнала, ответ с текущим профилем. Ответ — профиль целиком.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 422 `players.consent_outdated` — при включении нет `consent_version` или она не равна текущей
+         *       (`visibility.consent.current_version`; пустая — текст согласия ещё не опубликован): перечитайте профиль и
+         *       покажите текст заново.
+         *     - 409 `players.public_not_allowed` — игрок не совершеннолетний по стране своего города.
+         *     - 409 `players.public_disabled` — показ всем выключен на платформе (отзыв работает всегда).
+         *     - 409 `players.profile_incomplete` — профиль не заполнен (нет основной позиции).
+         */
+        put: operations["setMyPlayerVisibility"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/players/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Карточка игрока
+         * @description Карточка игрока по id — из состава команды, матча, списка. Набор полей зависит от того, кто смотрит (`access`):
+         *     своя — всё; «по делу» (общая команда или матч) — все заполненные поля, возраст — если игрок его показывает;
+         *     игрок показывает карточку всем — ядро и выбранные им поля. Город — на языке из `Accept-Language`.
+         *
+         *     Коды ошибок: 404 `players.not_found` — игрока нет, его карточка не видна вам (не «по делу» и не показывается
+         *     всем), он несовершеннолетний, удаляется, удалён или заблокирован — один ответ без различий.
+         */
+        get: operations["getPlayerCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/public/players/{nickname}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Публичная карточка игрока
+         * @description Карточка игрока по нику для гостя: страница `/p/<ник>` веба, превью ссылки в мессенджерах, приложение по ссылке
+         *     (Universal Link). Без аутентификации; лимит — по адресу гостя. Ник регистронезависим и в любой форме записи;
+         *     прежний ник игрока (сменил меньше 90 дней назад) находит его текущую карточку — с `via_old_nickname: true` и
+         *     текущим ником в `nickname` (веб перенаправляет на `/p/<nickname>`). API ответ не кэширует. Город — на языке из
+         *     `Accept-Language`.
+         *
+         *     Коды ошибок: 404 `players.not_found` — ника нет (в том числе неверной формы), карантин прежнего ника истёк или
+         *     ник занят другим, игрок не показывает карточку всем, несовершеннолетний, удаляется, удалён или заблокирован,
+         *     показ всем выключен на платформе — один ответ без различий.
+         */
+        get: operations["getPublicPlayerCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3337,6 +3455,365 @@ export interface components {
              * @example 2026-11-27T12:05:00Z
              */
             expires_at: string;
+        };
+        /**
+         * @description Позиция на поле: GK — вратарь, DEF — защитник, MID — полузащитник, FWD — нападающий, ANY — универсал
+         * @enum {string}
+         */
+        PlayerPosition: "GK" | "DEF" | "MID" | "FWD" | "ANY";
+        /**
+         * @description Уровень игры — лестница из 7 ступеней от слабого к сильному: novice — новичок, novice_plus — новичок+, amateur — любитель, amateur_plus — любитель+, experienced — опытный, experienced_plus — опытный+, semi_pro — полупрофи
+         * @enum {string}
+         */
+        SkillLevel: "novice" | "novice_plus" | "amateur" | "amateur_plus" | "experienced" | "experienced_plus" | "semi_pro";
+        /**
+         * @description Рабочая нога: left — левая, right — правая, both — обе
+         * @enum {string}
+         */
+        PreferredFoot: "left" | "right" | "both";
+        /**
+         * @description Когда удобно играть — сетка 2×3: будни или выходные × утро, день, вечер (weekday_morning, weekday_day, weekday_evening, weekend_morning, weekend_day, weekend_evening)
+         * @enum {string}
+         */
+        PlayTime: "weekday_morning" | "weekday_day" | "weekday_evening" | "weekend_morning" | "weekend_day" | "weekend_evening";
+        /**
+         * @description Необязательное поле, которое игрок разрешил показывать всем в публичной карточке (ядро карточки показывается всегда): display_name, preferred_foot, height_cm, shirt_number, favourite_club, motto, preferred_times; age — возраст в годах (только если ещё и включён show_age)
+         * @enum {string}
+         */
+        PublicField: "display_name" | "preferred_foot" | "height_cm" | "shirt_number" | "favourite_club" | "motto" | "preferred_times" | "age";
+        /**
+         * @description Почему виден этот набор полей: own — своя карточка (всё, возраст всегда); related — «по делу» (общая команда или матч: все заполненные поля, возраст — при show_age); public — игрок показывает карточку всем (ядро и поля из public_fields)
+         * @enum {string}
+         */
+        PlayerCardAccess: "own" | "related" | "public";
+        /** @description Город игрока — id, адрес в вебе и название на языке из Accept-Language */
+        PlayerCity: {
+            /**
+             * Format: uuid
+             * @description Id города (справочник geo)
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            id: string;
+            /**
+             * @description Адрес города в вебе
+             * @example stavropol
+             */
+            slug: string;
+            /**
+             * @description Название на языке ответа; перевода нет — на языке страны
+             * @example Ставрополь
+             */
+            name: string;
+        };
+        /** @description Текст согласия на распространение профиля (ст. 10.1 152-ФЗ): какую версию игрок принял и какая текущая. Пустые current_version и url — текст согласия ещё не опубликован: включить показ всем нельзя (422 players.consent_outdated) */
+        PlayerConsent: {
+            /**
+             * @description Версия, которую игрок принял при последнем включении или смене набора полей; null — не принимал
+             * @example 2026-12-01
+             */
+            accepted_version: string | null;
+            /**
+             * @description Текущая версия текста — её передаёт setMyPlayerVisibility в consent_version; пусто — текста нет
+             * @example 2026-12-01
+             */
+            current_version: string;
+            /**
+             * @description Ссылка на текст согласия для экрана включения; пусто — текста нет
+             * @example https://wherefootball.example/legal/public-profile-consent
+             */
+            url: string;
+        };
+        /** @description Показ карточки всем — согласие, набор полей и действует ли показ сейчас */
+        PlayerVisibility: {
+            /**
+             * @description Игрок дал согласие показывать карточку всем (и не отозвал)
+             * @example true
+             */
+            public: boolean;
+            /**
+             * @description Карточка видна всем сейчас: согласие есть, игрок совершеннолетний по стране города, аккаунт не скрыт и не заблокирован, показ всем включён на платформе. При public = true бывает false — например, после переезда в страну с более высоким возрастом совершеннолетия
+             * @example true
+             */
+            effective: boolean;
+            /** @description Какие необязательные поля показываются всем; пусто — только ядро. Сохраняется и после отзыва: при повторном включении клиент предлагает прежний выбор */
+            public_fields: components["schemas"]["PublicField"][];
+            /**
+             * Format: date-time
+             * @description Дата последнего согласия (UTC); null — согласия нет
+             * @example 2026-12-01T18:40:00Z
+             */
+            public_since: string | null;
+            consent: components["schemas"]["PlayerConsent"];
+            /**
+             * @description Карточка показывается по согласию на прежнюю версию текста — предложить принять текущую (показ не выключается)
+             * @example false
+             */
+            public_consent_outdated: boolean;
+            /**
+             * @description Включить показ всем можно: игрок совершеннолетний и функция включена на платформе. false — клиент прячет переключатель
+             * @example true
+             */
+            public_allowed: boolean;
+        };
+        /** @description Свой игровой профиль — экран «Кто ты на поле» и настройки видимости. Профиля ещё нет — поля по умолчанию (всё пусто, show_age false, profile_complete false), запись появляется при первом сохранении */
+        PlayerProfile: {
+            /** @description Основная позиция (значения PlayerPosition); null — профиль не заполнен, показать онбординг */
+            primary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Вторая позиция (значения PlayerPosition, кроме ANY; не равна основной) или null */
+            secondary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Уровень, который указал игрок (значения SkillLevel); null — не указан */
+            claimed_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /** @description Уровень, подтверждённый результатами матчей (значения SkillLevel); null — матчей ещё нет */
+            confirmed_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /**
+             * @description Сколько матчей учтено в подтверждённом уровне; с 10 он становится основным
+             * @example 4
+             */
+            confirmed_skill_matches: number;
+            /** @description Уровень, который показывается рядом с ником (значения SkillLevel): подтверждённый, если учтено 10 матчей и больше, иначе заявленный; null — уровня нет */
+            effective_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /**
+             * @description Имя («Как к тебе обращаться»), 1–40 символов; null — не указано
+             * @example Костя
+             */
+            display_name: string | null;
+            /**
+             * @description Показывать возраст другим («по делу» и, если age в public_fields, всем)
+             * @example false
+             */
+            show_age: boolean;
+            /** @description Рабочая нога (значения PreferredFoot) или null */
+            preferred_foot: (string & components["schemas"]["PreferredFoot"]) | null;
+            /**
+             * @description Рост в сантиметрах или null
+             * @example 181
+             */
+            height_cm: number | null;
+            /**
+             * @description Игровой номер или null
+             * @example 10
+             */
+            shirt_number: number | null;
+            /**
+             * @description Любимый клуб, 1–40 символов, или null
+             * @example Динамо Ставрополь
+             */
+            favourite_club: string | null;
+            /**
+             * @description Девиз, одна строка до 80 символов, или null
+             * @example Играю до последнего свистка
+             */
+            motto: string | null;
+            /** @description Когда удобно играть, без повторов; пусто — не указано */
+            preferred_times: components["schemas"]["PlayTime"][];
+            /**
+             * @description Аватар; null — стандартный аватар (один на всех, ассет клиента). Пока выбора аватара нет, поле всегда null; его форму (схема PlayerAvatar) добавит магазин косметики аддитивно
+             * @example null
+             */
+            avatar: Record<string, never> | null;
+            /**
+             * @description Свой возраст в годах — себе виден всегда, независимо от show_age; null — у игрока нет города (возраст считается по поясу города)
+             * @example 27
+             */
+            age_years: number | null;
+            /**
+             * @description Профиль заполнен (задана основная позиция) — условие показа всем и капитанства
+             * @example true
+             */
+            profile_complete: boolean;
+            visibility: components["schemas"]["PlayerVisibility"];
+            /**
+             * Format: uri
+             * @description Ссылка «Поделиться» на страницу карточки в вебе (https://<веб>/p/<ник>); null — делиться нельзя: карточка не видна всем (visibility.effective = false)
+             * @example https://wherefootball.example/p/kosta_10
+             */
+            share_url: string | null;
+            /**
+             * Format: int64
+             * @description Версия профиля — растёт с каждым сохранением
+             * @example 7
+             */
+            version: number;
+        };
+        /** @description Частичная правка своего профиля: отсутствующее поле не меняется, null — очищает поле (show_age: null — как false, preferred_times: null — как пустой список). Хотя бы одно поле; основную позицию очистить нельзя. Неизвестное поле — 400 validation.failed */
+        PlayerProfileUpdate: {
+            primary_position?: components["schemas"]["PlayerPosition"];
+            /** @description Вторая позиция (значения PlayerPosition) или null — очистить. Равна основной или ANY — 422 validation.failed по полю body.secondary_position */
+            secondary_position?: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Свой уровень (значения SkillLevel) или null — «не указан» */
+            claimed_skill?: (string & components["schemas"]["SkillLevel"]) | null;
+            /**
+             * @description Имя: 1–40 символов после нормализации (NFKC) и обрезки пробелов, буквы, пробел, дефис, апостроф; без ссылок, почты, телефонов, @упоминаний и нецензурного. Нарушение — 422 validation.failed по полю body.display_name (правило content — без указания, что именно не так); строку длиннее 160 символов отвергает схема — 400. null — очистить
+             * @example Костя
+             */
+            display_name?: string | null;
+            /**
+             * @description Показывать возраст другим; null — как false
+             * @example true
+             */
+            show_age?: boolean | null;
+            /** @description Рабочая нога (значения PreferredFoot) или null — очистить */
+            preferred_foot?: (string & components["schemas"]["PreferredFoot"]) | null;
+            /**
+             * @description Рост в сантиметрах (120–230) или null — очистить
+             * @example 181
+             */
+            height_cm?: number | null;
+            /**
+             * @description Игровой номер (1–99) или null — очистить
+             * @example 10
+             */
+            shirt_number?: number | null;
+            /**
+             * @description Любимый клуб: 1–40 символов после нормализации и обрезки, те же запреты, что у имени (422 validation.failed, правило content); длиннее 160 символов — 400. null — очистить
+             * @example Динамо Ставрополь
+             */
+            favourite_club?: string | null;
+            /**
+             * @description Девиз: одна строка, 1–80 символов после нормализации и обрезки, те же запреты, что у имени (422 validation.failed, правило content); длиннее 320 символов — 400. null — очистить
+             * @example Играю до последнего свистка
+             */
+            motto?: string | null;
+            /** @description Когда удобно играть, без повторов; пустой список или null — очистить */
+            preferred_times?: components["schemas"]["PlayTime"][] | null;
+        };
+        /** @description Показ карточки всем. Включение (public: true) — с версией текста согласия и набором полей; отзыв (public: false) — сразу, consent_version не нужен, набор полей сохраняется */
+        PlayerVisibilityUpdate: {
+            /**
+             * @description true — показывать карточку всем (согласие), false — отозвать согласие
+             * @example true
+             */
+            public: boolean;
+            /**
+             * @description Версия текста согласия, который игрок прочёл (visibility.consent.current_version); обязательна при public: true — иначе или при другой версии 422 players.consent_outdated
+             * @example 2026-12-01
+             */
+            consent_version?: string;
+            /** @description Какие необязательные поля показывать всем; пусто — только ядро карточки */
+            public_fields: components["schemas"]["PublicField"][];
+        };
+        /** @description Карточка игрока для вошедшего: ядро (ник, аватар, позиции, уровень, город) — всегда, необязательные поля — по уровню доступа (access); поля, которые не видны или не заполнены, отсутствуют. Даты рождения нет никогда */
+        PlayerCard: {
+            /**
+             * Format: uuid
+             * @description Id игрока
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            /**
+             * @description Текущий ник
+             * @example kosta_10
+             */
+            nickname: string;
+            /**
+             * @description Аватар; null — стандартный (пока выбора аватара нет, всегда null)
+             * @example null
+             */
+            avatar: Record<string, never> | null;
+            /** @description Основная позиция (значения PlayerPosition); null — профиль не заполнен */
+            primary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Вторая позиция (значения PlayerPosition) или null */
+            secondary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Заявленный уровень (значения SkillLevel) — показывается рядом с основным («две цифры») или null */
+            claimed_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /** @description Основной уровень (значения SkillLevel) — подтверждённый после 10 матчей, иначе заявленный; или null */
+            effective_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /** @description Город игрока; null — города нет или он сейчас не виден (страна выключена) */
+            city: components["schemas"]["PlayerCity"] | null;
+            access: components["schemas"]["PlayerCardAccess"];
+            /**
+             * @description Имя
+             * @example Костя
+             */
+            display_name?: string;
+            preferred_foot?: components["schemas"]["PreferredFoot"];
+            /**
+             * @description Рост в сантиметрах
+             * @example 181
+             */
+            height_cm?: number;
+            /**
+             * @description Игровой номер
+             * @example 10
+             */
+            shirt_number?: number;
+            /**
+             * @description Любимый клуб
+             * @example Динамо Ставрополь
+             */
+            favourite_club?: string;
+            /**
+             * @description Девиз
+             * @example Играю до последнего свистка
+             */
+            motto?: string;
+            /** @description Когда удобно играть */
+            preferred_times?: components["schemas"]["PlayTime"][];
+            /**
+             * @description Возраст в годах — в своей карточке всегда (если есть город), в чужой — только если игрок включил show_age
+             * @example 27
+             */
+            age_years?: number;
+        };
+        /** @description Публичная карточка для гостя (страница по ссылке, превью, приложение по ссылке): ядро и поля, которые игрок разрешил показывать всем (public_fields); не заполненные — отсутствуют. Без id игрока и даты рождения */
+        PublicPlayerCard: {
+            /**
+             * @description Текущий ник — по нему строится адрес страницы
+             * @example kosta_10
+             */
+            nickname: string;
+            /**
+             * @description Карточка найдена по прежнему нику игрока (сменил ник меньше 90 дней назад): веб отвечает временным перенаправлением (307) на страницу с текущим ником. false — ник запроса и есть текущий (в любой форме записи)
+             * @example false
+             */
+            via_old_nickname: boolean;
+            /**
+             * @description Аватар; null — стандартный (пока выбора аватара нет, всегда null)
+             * @example null
+             */
+            avatar: Record<string, never> | null;
+            primary_position: components["schemas"]["PlayerPosition"];
+            /** @description Вторая позиция (значения PlayerPosition) или null */
+            secondary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Заявленный уровень (значения SkillLevel) или null */
+            claimed_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /** @description Основной уровень (значения SkillLevel) — подтверждённый после 10 матчей, иначе заявленный; или null */
+            effective_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /** @description Город игрока; null — города нет или он сейчас не виден (страна выключена) */
+            city: components["schemas"]["PlayerCity"] | null;
+            /**
+             * @description Имя (если в public_fields)
+             * @example Костя
+             */
+            display_name?: string;
+            preferred_foot?: components["schemas"]["PreferredFoot"];
+            /**
+             * @description Рост в сантиметрах (если в public_fields)
+             * @example 181
+             */
+            height_cm?: number;
+            /**
+             * @description Игровой номер (если в public_fields)
+             * @example 10
+             */
+            shirt_number?: number;
+            /**
+             * @description Любимый клуб (если в public_fields)
+             * @example Динамо Ставрополь
+             */
+            favourite_club?: string;
+            /**
+             * @description Девиз (если в public_fields)
+             * @example Играю до последнего свистка
+             */
+            motto?: string;
+            /** @description Когда удобно играть (если в public_fields) */
+            preferred_times?: components["schemas"]["PlayTime"][];
+            /**
+             * @description Возраст в годах — только если age в public_fields и игрок включил show_age
+             * @example 27
+             */
+            age_years?: number;
         };
     };
     responses: {
@@ -5204,6 +5681,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptainApplication"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMyPlayerProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Профиль */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateMyPlayerProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Изменяемые поля профиля */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Профиль после правки */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setMyPlayerVisibility: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Согласие (или отзыв) и набор полей */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerVisibilityUpdate"];
+            };
+        };
+        responses: {
+            /** @description Профиль после изменения видимости */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPlayerCard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Языки пользователя по RFC 9110 с q-весами; ответ — на первом поддерживаемом (ru, en; регион отбрасывается). Без заголовка, без поддерживаемого языка или с неразборчивым значением — названия на языке страны каждой записи. Приложение шлёт язык интерфейса устройства
+                 * @example ru-RU,ru;q=0.9,en;q=0.8
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Id игрока (user_id из составов, матчей, списков)
+                 * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+                 */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка игрока */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerCard"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPublicPlayerCard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Языки пользователя по RFC 9110 с q-весами; ответ — на первом поддерживаемом (ru, en; регион отбрасывается). Без заголовка, без поддерживаемого языка или с неразборчивым значением — названия на языке страны каждой записи. Приложение шлёт язык интерфейса устройства
+                 * @example ru-RU,ru;q=0.9,en;q=0.8
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Ник игрока из ссылки, как есть (форму проверяет сервер: неверная — тот же 404, а не 400); длиннее 64 символов — 400 validation.failed по полю path.nickname
+                 * @example kosta_10
+                 */
+                nickname: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Публичная карточка */
+            200: {
+                headers: {
+                    /**
+                     * @description Не кэшируется нигде: отзыв согласия должен действовать сразу (единственный кэш — у страницы веба, его срок считает веб)
+                     * @example no-store
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPlayerCard"];
                 };
             };
             default: components["responses"]["Problem"];

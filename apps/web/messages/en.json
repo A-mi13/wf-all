@@ -75,6 +75,13 @@
       "application_not_found": "",
       "application_closed": "",
       "application_cooldown": ""
+    },
+    "players": {
+      "not_found": "",
+      "consent_outdated": "",
+      "public_not_allowed": "",
+      "public_disabled": "",
+      "profile_incomplete": ""
     }
   }
 }

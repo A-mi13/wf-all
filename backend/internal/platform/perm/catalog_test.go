@@ -63,6 +63,17 @@ var specIdentity = []struct {
 	{"staff.player_links.manage", true, false, "allow", "deny", "deny", "deny"},
 }
 
+// Права players — спека players §7.1 дословно (план players, Task 1): ключ, изменение ли, привязка к городу,
+// владелец, админ, модератор, поддержка. Порядок — порядок каталога и docs/05: блок players сразу за identity.
+var specPlayers = []struct {
+	key                              string
+	mutating, cityBound              bool
+	owner, admin, moderator, support string
+}{
+	{"players.profiles.read", false, true, "allow", "allow", "scoped", "allow"},
+	{"players.profiles.moderate", true, true, "allow", "allow", "scoped", "deny"},
+}
+
 // ownerOnly — права, которые есть только у владельца (§2.5, §2.6; M5).
 var ownerOnly = []string{"staff.roles.grant_elevated", "staff.roles.revoke_owner", "staff.roles.revoke_admin",
 	"staff.access.reset_elevated"}
@@ -142,6 +153,9 @@ func TestMatrixMatchesSpec(t *testing.T) {
 	for _, s := range specIdentity {
 		inSpec[s.key] = true
 	}
+	for _, s := range specPlayers {
+		inSpec[s.key] = true
+	}
 	for _, p := range perm.Catalog {
 		if !p.Draft && !inSpec[p.Key] {
 			t.Errorf("%s: нечерновое право, которого нет в спеке §2.5 (и в spec25)", p.Key)
@@ -202,6 +216,37 @@ func TestCatalogIdentityRows(t *testing.T) {
 	if prev, next := perm.Catalog[links-1].Key, perm.Catalog[links+1].Key; prev != "staff.sessions.revoke" ||
 		strings.HasPrefix(next, "staff.") {
 		t.Errorf("staff.player_links.manage: соседи %s и %s — ждали последней строкой блока staff", prev, next)
+	}
+}
+
+// Права players (спека players §7.1; план players, Task 1): рабочие, вид, привязка к городу и значения по ролям — по
+// таблице; блок players идёт сразу за последней строкой identity (identity.mfa.reset), по порядку таблицы.
+func TestCatalogPlayersRows(t *testing.T) {
+	index := map[string]int{}
+	for i, p := range perm.Catalog {
+		index[p.Key] = i
+	}
+	last, ok := index["identity.mfa.reset"]
+	if !ok {
+		t.Fatal("identity.mfa.reset: нет в каталоге — порядок блока players проверить не с чем")
+	}
+	for i, s := range specPlayers {
+		p, ok := perm.Lookup(s.key)
+		if !ok || p.Draft {
+			t.Errorf("%s: права нет в каталоге или оно черновое", s.key)
+			continue
+		}
+		if p.Mutating != s.mutating || p.CityBound != s.cityBound {
+			t.Errorf("%s: Mutating=%v CityBound=%v, по спеке %v %v", s.key, p.Mutating, p.CityBound, s.mutating, s.cityBound)
+		}
+		m := perm.Matrix[s.key]
+		got := [4]string{m[perm.Owner].String(), m[perm.Admin].String(), m[perm.Moderator].String(), m[perm.Support].String()}
+		if want := [4]string{s.owner, s.admin, s.moderator, s.support}; got != want {
+			t.Errorf("%s: %v, по спеке %v", s.key, got, want)
+		}
+		if index[s.key] != last+1+i {
+			t.Errorf("%s: строка %d, ждали %d (блок players сразу за identity)", s.key, index[s.key], last+1+i)
+		}
 	}
 }
 
@@ -294,7 +339,7 @@ func TestMatrixHierarchy(t *testing.T) {
 func TestCityBound(t *testing.T) {
 	want := []string{"audit.log.read", "geo.cities.read", "geo.cities.manage", "geo.cities.rename",
 		"geo.districts.manage", "identity.captain_applications.read", "identity.captain_applications.decide",
-		"identity.pii.read", "pitches.pitches.moderate", "moderation.reports.read", "moderation.reports.resolve",
+		"identity.pii.read", "players.profiles.read", "players.profiles.moderate", "pitches.pitches.moderate", "moderation.reports.read", "moderation.reports.resolve",
 		"moderation.restrictions.apply", "results.reports.annul"}
 	var got []string
 	for _, p := range perm.Catalog {

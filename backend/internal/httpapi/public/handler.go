@@ -23,6 +23,7 @@ import (
 	"wf/backend/internal/platform/idempotency"
 	"wf/backend/internal/platform/peer"
 	"wf/backend/internal/platform/ratelimit"
+	playershttp "wf/backend/internal/players/httpapi"
 )
 
 // Options — зависимости публичного API; cmd/api собирает их из конфига.
@@ -39,6 +40,8 @@ type Options struct {
 	AppVersions    appversion.Reader // минимальные версии приложения (appversion.NewReader)
 	// Identity — ручки identity (identityhttp.New); нулевое значение — 501 на каждую операцию (план I-1, R2)
 	Identity identityhttp.Handler
+	// Players — ручки players; нулевое значение — 501 на каждую операцию (план players, Task 1; pendingPlayers)
+	Players playershttp.Handler
 	// WellKnown — файлы /.well-known до веба (identityhttp.WellKnown, R14 плана I-2); nil — каталога нет (404)
 	WellKnown http.Handler
 	// Media — dev-пути хранилища fs вне контракта (media/httpdev, спека media §6.3): POST /_blob/in со своим пределом
@@ -113,8 +116,10 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 		timeout = defaultRequestTimeout
 	}
 	requestErr := httpx.RequestErrorHandler(log)
-	// identity — o.Identity; нереализованные операции — 501 (pendingOps в nostub_test.go)
-	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, versions: o.AppVersions}
+	// identity — o.Identity, players — o.Players; нереализованные операции — 501 (pendingOps и pendingPlayers в
+	// тестах nostub)
+	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, playersHandler: o.Players,
+		versions: o.AppVersions}
 	// RequestInfo — User-Agent запроса в ctx операций identity (strict-сервер его не передаёт)
 	strict := oapi.NewStrictHandlerWithOptions(srv, []oapi.StrictMiddlewareFunc{identityhttp.RequestInfo}, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErr,

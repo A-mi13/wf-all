@@ -27,7 +27,7 @@ const DefaultClass = "default"
 // оператора (CGNAT) — многие. auth — вход, регистрация, коды: перебор паролей и рассылки.
 // geo_nearest — автоопределение города (спека geo §4.2). staff_auth — вход в админку (спека
 // сотрудников §4.6). auth_send, auth_refresh, auth_check, account_secure — вход и аккаунт игрока (спека
-// identity §6.4).
+// identity §6.4). profile_write, public_read — профиль и публичная карточка игрока (спека players §6.3).
 func DefaultRules() Rules {
 	return Rules{
 		DefaultClass: {
@@ -86,6 +86,15 @@ func DefaultRules() Rules {
 		// только предел и окно
 		"media_bytes_day": {
 			User: Policy{Limit: 200 << 20, Period: 24 * time.Hour},
+		},
+		// правка своего профиля игрока и его видимости (спека players §6.3)
+		"profile_write": {
+			User: Policy{Limit: 30, Period: time.Minute, Burst: 10},
+		},
+		// публичная карточка игрока гостю (спека players §6.3): ручка анонимная — только по IP (за BFF — X-WF-Client-IP);
+		// порог высокий намеренно — краулеры превью мессенджеров ходят из общих пулов адресов
+		"public_read": {
+			IP: Policy{Limit: 600, Period: time.Minute, Burst: 120},
 		},
 		// фоновые GET сотрудника (X-WF-Background: 1 — счётчики меню, плитки главной): класс выбирает конвейер
 		// admin-api по заголовку, а не x-rate-limit операции (одна операция бывает фоновой и нет), — опрос не

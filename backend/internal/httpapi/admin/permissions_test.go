@@ -110,12 +110,18 @@ var (
 		"cancelMfaReset":               {http.MethodPost, "/v1/identity/mfa-resets/" + anyID.String() + "/cancel", ""},
 		"putStaffPlayerLink":           {http.MethodPut, "/v1/staff/accounts/" + anyID.String() + "/player-link", `{"user_id":"` + anyID.String() + `"}`},
 		"deleteStaffPlayerLink":        {http.MethodDelete, "/v1/staff/accounts/" + anyID.String() + "/player-link", ""},
+		// план players, Task 1: профиль игрока — город не в пути (скоуп модератора — сценарий), заголовки ПД — opsHeaders
+		"findPlayerByNickname":     {http.MethodGet, "/v1/players/lookup", ""},
+		"getPlayerProfileAdmin":    {http.MethodGet, "/v1/players/profiles/" + anyID.String(), ""},
+		"clearPlayerProfileFields": {http.MethodPost, "/v1/players/profiles/" + anyID.String() + "/clear-fields", `{"fields":["motto"],"reason_code":"profanity"}`},
 	}
 	// opsHeaders — заголовки запроса сверх общих (пары имя, значение): ПД и причина чтения — в заголовках, не в query
 	// (план I-1, R19); без них валидатор отвечает 400 до прав и хендлера.
 	opsHeaders = map[string][]string{
 		"getCaptainApplicationContact": {"X-WF-Access-Reason", accessReason},
 		"findPlayerByEmail":            {"X-WF-Lookup-Email", "ivan.petrov%40mail.example", "X-WF-Access-Reason", accessReason},
+		"findPlayerByNickname":         {"X-WF-Lookup-Nickname", "kosta_10", "X-WF-Access-Reason", accessReason},
+		"getPlayerProfileAdmin":        {"X-WF-Access-Reason", accessReason},
 	}
 	// handlerRoles — ручная таблица операций x-permission: handler: какие роли конвейер пропускает (точное
 	// право и цель решает сценарий). Сверяется с матрицей: хоть одно право из x-permission-any не Deny.

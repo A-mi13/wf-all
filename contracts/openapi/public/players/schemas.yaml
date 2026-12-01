@@ -1,0 +1,600 @@
+# Схемы модуля players публичного контракта (спека players §3.2, §3.4, §3.6, §6.1). Каждая регистрируется в
+# components.schemas корня (../root.yaml). Перечисления открытые (x-extensible-enum): будущие поля и значения карточки
+# добавляются аддитивно — клиент показывает незнакомое значение общим текстом.
+
+# --- Перечисления ---
+PlayerPosition:
+  type: string
+  description: >-
+    Позиция на поле: GK — вратарь, DEF — защитник, MID — полузащитник, FWD — нападающий, ANY — универсал
+  enum: [GK, DEF, MID, FWD, ANY]
+  x-extensible-enum: true
+SkillLevel:
+  type: string
+  description: >-
+    Уровень игры — лестница из 7 ступеней от слабого к сильному: novice — новичок, novice_plus — новичок+, amateur —
+    любитель, amateur_plus — любитель+, experienced — опытный, experienced_plus — опытный+, semi_pro — полупрофи
+  enum: [novice, novice_plus, amateur, amateur_plus, experienced, experienced_plus, semi_pro]
+  x-extensible-enum: true
+PreferredFoot:
+  type: string
+  description: 'Рабочая нога: left — левая, right — правая, both — обе'
+  enum: [left, right, both]
+  x-extensible-enum: true
+PlayTime:
+  type: string
+  description: >-
+    Когда удобно играть — сетка 2×3: будни или выходные × утро, день, вечер (weekday_morning, weekday_day,
+    weekday_evening, weekend_morning, weekend_day, weekend_evening)
+  enum:
+    [weekday_morning, weekday_day, weekday_evening, weekend_morning, weekend_day, weekend_evening]
+  x-extensible-enum: true
+PublicField:
+  type: string
+  description: >-
+    Необязательное поле, которое игрок разрешил показывать всем в публичной карточке (ядро карточки показывается
+    всегда): display_name, preferred_foot, height_cm, shirt_number, favourite_club, motto, preferred_times; age —
+    возраст в годах (только если ещё и включён show_age)
+  enum:
+    [
+      display_name,
+      preferred_foot,
+      height_cm,
+      shirt_number,
+      favourite_club,
+      motto,
+      preferred_times,
+      age,
+    ]
+  x-extensible-enum: true
+  # имена констант Go (oapi-codegen): без префикса значение preferred_foot совпало бы с типом PreferredFoot
+  x-enum-varnames:
+    - PublicFieldDisplayName
+    - PublicFieldPreferredFoot
+    - PublicFieldHeightCm
+    - PublicFieldShirtNumber
+    - PublicFieldFavouriteClub
+    - PublicFieldMotto
+    - PublicFieldPreferredTimes
+    - PublicFieldAge
+PlayerCardAccess:
+  type: string
+  description: >-
+    Почему виден этот набор полей: own — своя карточка (всё, возраст всегда); related — «по делу» (общая команда или
+    матч: все заполненные поля, возраст — при show_age); public — игрок показывает карточку всем (ядро и поля из
+    public_fields)
+  enum: [own, related, public]
+  x-extensible-enum: true
+
+# --- Части ---
+PlayerCity:
+  type: object
+  description: Город игрока — id, адрес в вебе и название на языке из Accept-Language
+  required: [id, slug, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id города (справочник geo)
+      example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+    slug:
+      type: string
+      description: Адрес города в вебе
+      example: stavropol
+    name:
+      type: string
+      description: Название на языке ответа; перевода нет — на языке страны
+      example: Ставрополь
+PlayerConsent:
+  type: object
+  description: >-
+    Текст согласия на распространение профиля (ст. 10.1 152-ФЗ): какую версию игрок принял и какая текущая. Пустые
+    current_version и url — текст согласия ещё не опубликован: включить показ всем нельзя (422
+    players.consent_outdated)
+  required: [accepted_version, current_version, url]
+  properties:
+    accepted_version:
+      type: string
+      nullable: true
+      description: Версия, которую игрок принял при последнем включении или смене набора полей; null — не принимал
+      example: '2026-12-01'
+    current_version:
+      type: string
+      description: Текущая версия текста — её передаёт setMyPlayerVisibility в consent_version; пусто — текста нет
+      example: '2026-12-01'
+    url:
+      type: string
+      description: Ссылка на текст согласия для экрана включения; пусто — текста нет
+      example: https://wherefootball.example/legal/public-profile-consent
+PlayerVisibility:
+  type: object
+  description: Показ карточки всем — согласие, набор полей и действует ли показ сейчас
+  required:
+    - public
+    - effective
+    - public_fields
+    - public_since
+    - consent
+    - public_consent_outdated
+    - public_allowed
+  properties:
+    public:
+      type: boolean
+      description: Игрок дал согласие показывать карточку всем (и не отозвал)
+      example: true
+    effective:
+      type: boolean
+      description: >-
+        Карточка видна всем сейчас: согласие есть, игрок совершеннолетний по стране города, аккаунт не скрыт и не
+        заблокирован, показ всем включён на платформе. При public = true бывает false — например, после переезда в
+        страну с более высоким возрастом совершеннолетия
+      example: true
+    public_fields:
+      type: array
+      uniqueItems: true
+      description: >-
+        Какие необязательные поля показываются всем; пусто — только ядро. Сохраняется и после отзыва: при повторном
+        включении клиент предлагает прежний выбор
+      items:
+        $ref: '../root.yaml#/components/schemas/PublicField'
+    public_since:
+      type: string
+      format: date-time
+      nullable: true
+      description: Дата последнего согласия (UTC); null — согласия нет
+      example: '2026-12-01T18:40:00Z'
+    consent:
+      $ref: '../root.yaml#/components/schemas/PlayerConsent'
+    public_consent_outdated:
+      type: boolean
+      description: >-
+        Карточка показывается по согласию на прежнюю версию текста — предложить принять текущую (показ не
+        выключается)
+      example: false
+    public_allowed:
+      type: boolean
+      description: >-
+        Включить показ всем можно: игрок совершеннолетний и функция включена на платформе. false — клиент прячет
+        переключатель
+      example: true
+
+# --- Свой профиль ---
+PlayerProfile:
+  type: object
+  description: >-
+    Свой игровой профиль — экран «Кто ты на поле» и настройки видимости. Профиля ещё нет — поля по умолчанию (всё
+    пусто, show_age false, profile_complete false), запись появляется при первом сохранении
+  required:
+    - primary_position
+    - secondary_position
+    - claimed_skill
+    - confirmed_skill
+    - confirmed_skill_matches
+    - effective_skill
+    - display_name
+    - show_age
+    - preferred_foot
+    - height_cm
+    - shirt_number
+    - favourite_club
+    - motto
+    - preferred_times
+    - avatar
+    - age_years
+    - profile_complete
+    - visibility
+    - share_url
+    - version
+  properties:
+    primary_position:
+      type: string
+      nullable: true
+      description: Основная позиция (значения PlayerPosition); null — профиль не заполнен, показать онбординг
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    secondary_position:
+      type: string
+      nullable: true
+      description: Вторая позиция (значения PlayerPosition, кроме ANY; не равна основной) или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    claimed_skill:
+      type: string
+      nullable: true
+      description: Уровень, который указал игрок (значения SkillLevel); null — не указан
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    confirmed_skill:
+      type: string
+      nullable: true
+      description: Уровень, подтверждённый результатами матчей (значения SkillLevel); null — матчей ещё нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    confirmed_skill_matches:
+      type: integer
+      minimum: 0
+      description: Сколько матчей учтено в подтверждённом уровне; с 10 он становится основным
+      example: 4
+    effective_skill:
+      type: string
+      nullable: true
+      description: >-
+        Уровень, который показывается рядом с ником (значения SkillLevel): подтверждённый, если учтено 10 матчей и
+        больше, иначе заявленный; null — уровня нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    display_name:
+      type: string
+      nullable: true
+      description: Имя («Как к тебе обращаться»), 1–40 символов; null — не указано
+      example: Костя
+    show_age:
+      type: boolean
+      description: Показывать возраст другим («по делу» и, если age в public_fields, всем)
+      example: false
+    preferred_foot:
+      type: string
+      nullable: true
+      description: Рабочая нога (значения PreferredFoot) или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PreferredFoot'
+    height_cm:
+      type: integer
+      nullable: true
+      minimum: 120
+      maximum: 230
+      description: Рост в сантиметрах или null
+      example: 181
+    shirt_number:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Игровой номер или null
+      example: 10
+    favourite_club:
+      type: string
+      nullable: true
+      description: Любимый клуб, 1–40 символов, или null
+      example: Динамо Ставрополь
+    motto:
+      type: string
+      nullable: true
+      description: Девиз, одна строка до 80 символов, или null
+      example: Играю до последнего свистка
+    preferred_times:
+      type: array
+      uniqueItems: true
+      description: Когда удобно играть, без повторов; пусто — не указано
+      items:
+        $ref: '../root.yaml#/components/schemas/PlayTime'
+    avatar:
+      type: object
+      nullable: true
+      description: >-
+        Аватар; null — стандартный аватар (один на всех, ассет клиента). Пока выбора аватара нет, поле всегда null;
+        его форму (схема PlayerAvatar) добавит магазин косметики аддитивно
+      example: null
+    age_years:
+      type: integer
+      nullable: true
+      minimum: 0
+      description: >-
+        Свой возраст в годах — себе виден всегда, независимо от show_age; null — у игрока нет города (возраст
+        считается по поясу города)
+      example: 27
+    profile_complete:
+      type: boolean
+      description: Профиль заполнен (задана основная позиция) — условие показа всем и капитанства
+      example: true
+    visibility:
+      $ref: '../root.yaml#/components/schemas/PlayerVisibility'
+    share_url:
+      type: string
+      format: uri
+      nullable: true
+      description: >-
+        Ссылка «Поделиться» на страницу карточки в вебе (https://<веб>/p/<ник>); null — делиться нельзя: карточка не
+        видна всем (visibility.effective = false)
+      example: https://wherefootball.example/p/kosta_10
+    version:
+      type: integer
+      format: int64
+      description: Версия профиля — растёт с каждым сохранением
+      example: 7
+PlayerProfileUpdate:
+  type: object
+  description: >-
+    Частичная правка своего профиля: отсутствующее поле не меняется, null — очищает поле (show_age: null — как false,
+    preferred_times: null — как пустой список). Хотя бы одно поле; основную позицию очистить нельзя. Неизвестное поле
+    — 400 validation.failed
+  minProperties: 1
+  additionalProperties: false
+  properties:
+    primary_position:
+      $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    secondary_position:
+      type: string
+      nullable: true
+      description: >-
+        Вторая позиция (значения PlayerPosition) или null — очистить. Равна основной или ANY — 422
+        validation.failed по полю body.secondary_position
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    claimed_skill:
+      type: string
+      nullable: true
+      description: Свой уровень (значения SkillLevel) или null — «не указан»
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    display_name:
+      type: string
+      nullable: true
+      maxLength: 160
+      description: >-
+        Имя: 1–40 символов после нормализации (NFKC) и обрезки пробелов, буквы, пробел, дефис, апостроф; без ссылок,
+        почты, телефонов, @упоминаний и нецензурного. Нарушение — 422 validation.failed по полю body.display_name
+        (правило content — без указания, что именно не так); строку длиннее 160 символов отвергает схема — 400. null
+        — очистить
+      example: Костя
+    show_age:
+      type: boolean
+      nullable: true
+      description: Показывать возраст другим; null — как false
+      example: true
+    preferred_foot:
+      type: string
+      nullable: true
+      description: Рабочая нога (значения PreferredFoot) или null — очистить
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PreferredFoot'
+    height_cm:
+      type: integer
+      nullable: true
+      minimum: 120
+      maximum: 230
+      description: Рост в сантиметрах (120–230) или null — очистить
+      example: 181
+    shirt_number:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Игровой номер (1–99) или null — очистить
+      example: 10
+    favourite_club:
+      type: string
+      nullable: true
+      maxLength: 160
+      description: >-
+        Любимый клуб: 1–40 символов после нормализации и обрезки, те же запреты, что у имени (422 validation.failed,
+        правило content); длиннее 160 символов — 400. null — очистить
+      example: Динамо Ставрополь
+    motto:
+      type: string
+      nullable: true
+      maxLength: 320
+      description: >-
+        Девиз: одна строка, 1–80 символов после нормализации и обрезки, те же запреты, что у имени (422
+        validation.failed, правило content); длиннее 320 символов — 400. null — очистить
+      example: Играю до последнего свистка
+    preferred_times:
+      type: array
+      nullable: true
+      uniqueItems: true
+      maxItems: 6
+      description: Когда удобно играть, без повторов; пустой список или null — очистить
+      items:
+        $ref: '../root.yaml#/components/schemas/PlayTime'
+PlayerVisibilityUpdate:
+  type: object
+  description: >-
+    Показ карточки всем. Включение (public: true) — с версией текста согласия и набором полей; отзыв (public: false)
+    — сразу, consent_version не нужен, набор полей сохраняется
+  required: [public, public_fields]
+  additionalProperties: false
+  properties:
+    public:
+      type: boolean
+      description: true — показывать карточку всем (согласие), false — отозвать согласие
+      example: true
+    consent_version:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: >-
+        Версия текста согласия, который игрок прочёл (visibility.consent.current_version); обязательна при public:
+        true — иначе или при другой версии 422 players.consent_outdated
+      example: '2026-12-01'
+    public_fields:
+      type: array
+      uniqueItems: true
+      maxItems: 8
+      description: Какие необязательные поля показывать всем; пусто — только ядро карточки
+      items:
+        $ref: '../root.yaml#/components/schemas/PublicField'
+
+# --- Карточки ---
+PlayerCard:
+  type: object
+  description: >-
+    Карточка игрока для вошедшего: ядро (ник, аватар, позиции, уровень, город) — всегда, необязательные поля — по
+    уровню доступа (access); поля, которые не видны или не заполнены, отсутствуют. Даты рождения нет никогда
+  required:
+    - user_id
+    - nickname
+    - avatar
+    - primary_position
+    - secondary_position
+    - claimed_skill
+    - effective_skill
+    - city
+    - access
+  properties:
+    user_id:
+      type: string
+      format: uuid
+      description: Id игрока
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    nickname:
+      type: string
+      description: Текущий ник
+      example: kosta_10
+    avatar:
+      type: object
+      nullable: true
+      description: Аватар; null — стандартный (пока выбора аватара нет, всегда null)
+      example: null
+    primary_position:
+      type: string
+      nullable: true
+      description: Основная позиция (значения PlayerPosition); null — профиль не заполнен
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    secondary_position:
+      type: string
+      nullable: true
+      description: Вторая позиция (значения PlayerPosition) или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    claimed_skill:
+      type: string
+      nullable: true
+      description: Заявленный уровень (значения SkillLevel) — показывается рядом с основным («две цифры») или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    effective_skill:
+      type: string
+      nullable: true
+      description: Основной уровень (значения SkillLevel) — подтверждённый после 10 матчей, иначе заявленный; или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    city:
+      type: object
+      nullable: true
+      description: Город игрока; null — города нет или он сейчас не виден (страна выключена)
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerCity'
+    access:
+      $ref: '../root.yaml#/components/schemas/PlayerCardAccess'
+    display_name:
+      type: string
+      description: Имя
+      example: Костя
+    preferred_foot:
+      $ref: '../root.yaml#/components/schemas/PreferredFoot'
+    height_cm:
+      type: integer
+      description: Рост в сантиметрах
+      example: 181
+    shirt_number:
+      type: integer
+      description: Игровой номер
+      example: 10
+    favourite_club:
+      type: string
+      description: Любимый клуб
+      example: Динамо Ставрополь
+    motto:
+      type: string
+      description: Девиз
+      example: Играю до последнего свистка
+    preferred_times:
+      type: array
+      description: Когда удобно играть
+      items:
+        $ref: '../root.yaml#/components/schemas/PlayTime'
+    age_years:
+      type: integer
+      minimum: 0
+      description: >-
+        Возраст в годах — в своей карточке всегда (если есть город), в чужой — только если игрок включил show_age
+      example: 27
+PublicPlayerCard:
+  type: object
+  description: >-
+    Публичная карточка для гостя (страница по ссылке, превью, приложение по ссылке): ядро и поля, которые игрок
+    разрешил показывать всем (public_fields); не заполненные — отсутствуют. Без id игрока и даты рождения
+  required:
+    - nickname
+    - via_old_nickname
+    - avatar
+    - primary_position
+    - secondary_position
+    - claimed_skill
+    - effective_skill
+    - city
+  properties:
+    nickname:
+      type: string
+      description: Текущий ник — по нему строится адрес страницы
+      example: kosta_10
+    via_old_nickname:
+      type: boolean
+      description: >-
+        Карточка найдена по прежнему нику игрока (сменил ник меньше 90 дней назад): веб отвечает временным
+        перенаправлением (307) на страницу с текущим ником. false — ник запроса и есть текущий (в любой форме записи)
+      example: false
+    avatar:
+      type: object
+      nullable: true
+      description: Аватар; null — стандартный (пока выбора аватара нет, всегда null)
+      example: null
+    primary_position:
+      $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    secondary_position:
+      type: string
+      nullable: true
+      description: Вторая позиция (значения PlayerPosition) или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    claimed_skill:
+      type: string
+      nullable: true
+      description: Заявленный уровень (значения SkillLevel) или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    effective_skill:
+      type: string
+      nullable: true
+      description: Основной уровень (значения SkillLevel) — подтверждённый после 10 матчей, иначе заявленный; или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/SkillLevel'
+    city:
+      type: object
+      nullable: true
+      description: Город игрока; null — города нет или он сейчас не виден (страна выключена)
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerCity'
+    display_name:
+      type: string
+      description: Имя (если в public_fields)
+      example: Костя
+    preferred_foot:
+      $ref: '../root.yaml#/components/schemas/PreferredFoot'
+    height_cm:
+      type: integer
+      description: Рост в сантиметрах (если в public_fields)
+      example: 181
+    shirt_number:
+      type: integer
+      description: Игровой номер (если в public_fields)
+      example: 10
+    favourite_club:
+      type: string
+      description: Любимый клуб (если в public_fields)
+      example: Динамо Ставрополь
+    motto:
+      type: string
+      description: Девиз (если в public_fields)
+      example: Играю до последнего свистка
+    preferred_times:
+      type: array
+      description: Когда удобно играть (если в public_fields)
+      items:
+        $ref: '../root.yaml#/components/schemas/PlayTime'
+    age_years:
+      type: integer
+      minimum: 0
+      description: Возраст в годах — только если age в public_fields и игрок включил show_age
+      example: 27

@@ -39,6 +39,7 @@ import (
 	"wf/backend/internal/platform/testkit/apitest"
 	"wf/backend/internal/platform/testkit/dbtest"
 	"wf/backend/internal/platform/token"
+	"wf/backend/internal/players"
 )
 
 // minVersionPath — анонимная операция класса default без базы (версии — подделка): на ней стоят
@@ -466,6 +467,45 @@ func TestIdentityCodesDocumented(t *testing.T) {
 	}
 	if want := slices.Sorted(slices.Values(identity.PublicCodes)); !slices.Equal(documented, want) {
 		t.Fatalf("коды identity.* операций identity %v, identity.PublicCodes %v", documented, want)
+	}
+}
+
+// Страж «коды модуля задокументированы» для players (спека players §6.4; план players, Task 1): коды players.* в
+// x-error-codes операций тега players публичного контракта и players.PublicCodes совпадают в обе стороны; кодов
+// players.* у операций других модулей нет. Админские коды — TestPlayersAdminCodesDocumented (internal/httpapi/admin).
+func TestPlayersPublicCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var documented []string
+	for _, c := range tagCodes(t, spec, "players") {
+		if strings.HasPrefix(c, "players.") {
+			documented = append(documented, c)
+		}
+	}
+	if len(documented) == 0 {
+		t.Fatal("в контракте нет кодов players.* у операций тега players — страж проверяет вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(players.PublicCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды players.* операций players %v, players.PublicCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"players"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "players.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
 	}
 }
 
