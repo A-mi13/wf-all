@@ -335,3 +335,27 @@ sql:
           # варианты представления — агрегат jsonb (тип coalesce sqlc не выводит); разбирает сервис media
           - column: media_read_objects.variants
             go_type: encoding/json.RawMessage
+  # players (план players, Task 4; Task 6, 7 дополняют queries/): без общего querier.go — задачи меняют только свои
+  # *.sql.go
+  - engine: postgresql
+    schema: migrations/
+    queries: internal/players/queries/
+    gen:
+      go:
+        package: playersdb
+        out: internal/players/internal/store/playersdb
+        sql_package: pgx/v5
+        emit_interface: false
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type: { import: github.com/google/uuid, type: UUID, pointer: true }
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: { type: time.Time, pointer: true }

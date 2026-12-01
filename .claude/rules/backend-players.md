@@ -34,3 +34,21 @@ paths:
 - **Профиль пишется в одной транзакции** ручки с `Idempotency-Key`: заготовка `INSERT … ON CONFLICT DO NOTHING`, затем
   `SELECT … FOR UPDATE`, слияние и проверка слитого, запись с `version + 1`; журнал согласий, событие и аудит — в той же
   транзакции. Нарушение CHECK (`23514`) переводится в `422 validation.failed`, не `500`.
+- **Устройство сервиса (Task 4).** `players.New(Deps) Service` собирает `internal/app`, поэтому `app` корень не
+  импортирует: типы ответов (`Profile`, `Card`, `PublicCard`, `ConsentText`, `VisibilityInput`), события и их
+  конструкторы живут в `app`, корень даёт их псевдонимами; `app` возвращает сигнальные ошибки (`app.ErrNotFound`…) и
+  `*domain.FieldError`, корень (`clientError`) переводит их в `players.Err*` (`*httpx.Error` по `codes.go`) и в `422
+  validation.failed` по `body.<поле>`. Новая ошибка сценария — сигнал в `app` + строка `codeErrors` в корне. Админские
+  сценарии (Task 6) — так же: `app/admin.go`, в корне `NewAdmin` и псевдонимы.
+- **Порядок проверок.** `SetVisibility`: отзыв (без условий; у скрытого — no-op) → флаг (`flags.NewStore(tx)`, строки нет —
+  выключен) → `adult` (`ReadPlayer` отдельным оператором после `FOR UPDATE`) → заполненность → версия согласия (пустая
+  текущая — всегда `consent_outdated`) → `ValidPublicFields` → то же состояние (версия и набор без учёта порядка) — без
+  записи; иначе профиль, строка журнала (`granted` из скрытого, `fields_changed` из публичного; `public_since` = дата
+  последнего согласия), событие последним. `Card`: нет/скрыт/забанен — 404 до портов; сам — `own`; порт — `related`
+  (полная и у публичного); `is_public` — `public`; ошибка порта — 500. `PublicCard`: форма ника (3–20 после NFKC, буквы,
+  цифры, `_.-`) — 404 без базы; `ReadPlayer` зовётся и для неразрешённого ника (`uuid.Nil`) — одна работа на ветках 404.
+- **Массив `play_time[]`** pgx без регистрации типа не читает: в SQL — `preferred_times::text[]`, запись —
+  `(@preferred_times::text[])::play_time[]`.
+- **Тесты.** Посев — `playerstest` (`SeedCity` — коды стран не из справочника, например `XQ`; `SeedUser`, `SeedProfile`),
+  порты — `RelatedTo`, `FailingAccess`; откат «после журнала» — триггер на `outbox` (`failOutbox` в тестах корня), не
+  хук в коде. Golden событий — `testdata/events` (`-update`, затем prettier).

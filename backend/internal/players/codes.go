@@ -1,5 +1,11 @@
 package players
 
+import (
+	"net/http"
+
+	"wf/backend/internal/platform/httpx"
+)
+
 // Коды ошибок модуля для клиентов (спека players §6.4, §7.2): x-error-codes операций players в контрактах, тексты —
 // errors.<код> в локалях фронтов (публичные — apps/web, админские — apps/admin). Каждая константа — хотя бы в одном
 // списке (TestCodeConstantsListed). Сверку с контрактами держат:
@@ -26,3 +32,13 @@ var PublicCodes = []string{CodeNotFound, CodeConsentOutdated, CodePublicNotAllow
 
 // AdminCodes — коды операций players контракта admin.
 var AdminCodes = []string{CodeNotFound, CodeSelfAction}
+
+// Ошибки-значения сценариев (*httpx.Error по кодам выше): корень переводит в них сигнальные ошибки internal/app.
+var (
+	ErrNotFound          = httpx.NewError(http.StatusNotFound, CodeNotFound)
+	ErrConsentOutdated   = httpx.NewError(http.StatusUnprocessableEntity, CodeConsentOutdated)
+	ErrPublicNotAllowed  = httpx.NewError(http.StatusConflict, CodePublicNotAllowed)
+	ErrPublicDisabled    = httpx.NewError(http.StatusConflict, CodePublicDisabled)
+	ErrProfileIncomplete = httpx.NewError(http.StatusConflict, CodeProfileIncomplete)
+	ErrSelfAction        = httpx.NewError(http.StatusConflict, CodeSelfAction) // админка (план players, Task 6)
+)
