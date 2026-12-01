@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -36,14 +37,17 @@ func TestCheckViolationTo422(t *testing.T) {
 	}
 }
 
-// Форма ника ссылки (спека identity §5.8, не строже её): 3–20 символов после NFKC, буквы любой письменности, цифры,
-// «_», «.», «-».
+// Предпроверка ника ссылки — только дешёвые границы (решение контроллера, раунд 1 ревью Task 4): не пусто, корректный
+// UTF-8, ≤ 64 символов после NFKC, без управляющих. Правила формы identity не повторяются — их решает ResolveNickname
+// (единый 404): ник любой письменности, в том числе с комбинирующими знаками (деванагари, тайский), и старые ники до
+// правил 0025 доходят до базы.
 func TestNicknameForm(t *testing.T) {
 	t.Parallel()
 	for s, want := range map[string]bool{
-		"tomcat": true, "Костя_10": true, "a.b-c": true, "ТОМСАТ": true, "abc": true, "abcdefghij0123456789": true,
-		"": false, "ab": false, "abcdefghij01234567890": false, "bad nick": false, "x@y.z": false, "../etc": false,
-		"a" + string(rune(0x200b)) + "bc": false, "ｔｏｍ": true, // полноширинные — после NFKC латиница
+		"tomcat": true, "Костя_10": true, "ТОМСАТ": true, "ｔｏｍ": true, "राहुल": true, "ปั้น": true,
+		"ab": true, "bad nick": true, "x@y.z": true, strings.Repeat("я", 64): true,
+		"": false, strings.Repeat("я", 65): false, "a\x00b": false, "a\nb": false,
+		"a\u0085b": false, "a\x7fb": false, "\xffab": false,
 	} {
 		if got := nicknameForm(s); got != want {
 			t.Errorf("%q: %v, ждали %v", s, got, want)

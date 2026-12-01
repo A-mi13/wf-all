@@ -121,21 +121,23 @@ func (a *App) PublicCard(ctx context.Context, nickname, locale string) (PublicCa
 		publicFields(r.PublicFields)), ViaOldNickname: !current}, nil
 }
 
-// Пределы формы ника (спека identity §5.8): 3–20 символов после NFKC, буквы, цифры, «_», «.», «-». Проверка не строже
-// правил identity — она лишь отсекает заведомо чужое до запроса к базе (остальное решает ResolveNickname).
-const (
-	nickMin = 3
-	nickMax = 20
-)
+// nickMax — предел ника ссылки в символах после NFKC (maxLength пути контракта getPublicPlayerCard).
+const nickMax = 64
 
-// nicknameForm — ник ссылки может быть ником.
+// nicknameForm — дешёвые границы ника ссылки до запроса к базе: не пусто, корректный UTF-8 (иначе Postgres ответит
+// 22021 — 500), не длиннее nickMax после NFKC, без управляющих символов. Правила формы ника identity (§5.8) здесь не
+// повторяются: ник любой письменности, в том числе с комбинирующими знаками, и ники до правил 0025 решает
+// ResolveNickname (единый 404; раунд 1 ревью Task 4).
 func nicknameForm(s string) bool {
+	if s == "" || !utf8.ValidString(s) {
+		return false
+	}
 	s = norm.NFKC.String(s)
-	if n := utf8.RuneCountInString(s); n < nickMin || n > nickMax {
+	if utf8.RuneCountInString(s) > nickMax {
 		return false
 	}
 	for _, c := range s {
-		if !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '_' && c != '.' && c != '-' {
+		if unicode.IsControl(c) {
 			return false
 		}
 	}

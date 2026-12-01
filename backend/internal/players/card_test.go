@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -191,6 +192,8 @@ func TestPublicCard(t *testing.T) {
 	gone := seed("ghost", playerstest.User{}, pub)
 	e.exec(t, `UPDATE users SET status = 'deleted' WHERE id = $1`, gone)
 	seed("hidden", playerstest.User{}, playerstest.Profile{Primary: "GK"})
+	// ник с комбинирующими знаками (деванагари) — формы identity, в users напрямую: предпроверка его не отсекает (I1)
+	seed("राहुल", playerstest.User{}, pub)
 	seed("kid", playerstest.User{Birth: testNow.AddDate(-15, 0, 0)}, pub)
 	svc := e.svc()
 
@@ -205,6 +208,7 @@ func TestPublicCard(t *testing.T) {
 		{"кириллица", "ТОМСАТ", "tomcat", false},
 		{"старый ник", "oldname", "newname", true},
 		{"старый ник в иной форме", "OLDNAME", "newname", true},
+		{"деванагари", "राहुल", "राहुल", false},
 	} {
 		card, err := svc.PublicCard(ctx, c.nick, "ru")
 		if err != nil {
@@ -233,7 +237,7 @@ func TestPublicCardBadFormNoDB(t *testing.T) {
 	pool := dbtest.NewPool(t)
 	pool.Close()
 	svc := players.New(players.Deps{DB: pool, Clock: clocktest.New(testNow), Geo: geo.New(pool)})
-	bad := []string{"", "ab", "bad nick", "x@y", "слишком_длинный_ник_для_ссылки", "../etc", "a" + string(rune(0x200b)) + "bc"}
+	bad := []string{"", strings.Repeat("я", 65), "a\x00b", "a\nb", "\xffab"}
 	for _, nick := range bad {
 		if _, err := svc.PublicCard(context.Background(), nick, "ru"); !errors.Is(err, players.ErrNotFound) {
 			t.Errorf("%q: %v, ждали ErrNotFound", nick, err)
