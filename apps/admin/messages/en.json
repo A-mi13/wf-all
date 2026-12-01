@@ -1200,6 +1200,10 @@
     "auth_passkeys_login": {
       "title": "Sign in with a passkey",
       "note": "Emergency: turns off passkey sign-in for everyone"
+    },
+    "players_public_profiles": {
+      "title": "Public player cards",
+      "note": "Emergency: hides cards shared by link for everyone; consents are kept"
     }
   },
   "flagsPage": {

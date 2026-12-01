@@ -363,51 +363,6 @@ func (ns NullLegalDocument) Value() (driver.Value, error) {
 	return string(ns.LegalDocument), nil
 }
 
-type PlayerPosition string
-
-const (
-	PlayerPositionGK  PlayerPosition = "GK"
-	PlayerPositionDEF PlayerPosition = "DEF"
-	PlayerPositionMID PlayerPosition = "MID"
-	PlayerPositionFWD PlayerPosition = "FWD"
-	PlayerPositionANY PlayerPosition = "ANY"
-)
-
-func (e *PlayerPosition) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = PlayerPosition(s)
-	case string:
-		*e = PlayerPosition(s)
-	default:
-		return fmt.Errorf("unsupported scan type for PlayerPosition: %T", src)
-	}
-	return nil
-}
-
-type NullPlayerPosition struct {
-	PlayerPosition PlayerPosition
-	Valid          bool // Valid is true if PlayerPosition is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullPlayerPosition) Scan(value interface{}) error {
-	if value == nil {
-		ns.PlayerPosition, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.PlayerPosition.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullPlayerPosition) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.PlayerPosition), nil
-}
-
 type RoleName string
 
 const (
@@ -488,53 +443,6 @@ func (ns NullRoleScope) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.RoleScope), nil
-}
-
-type SkillLevel string
-
-const (
-	SkillLevelNovice          SkillLevel = "novice"
-	SkillLevelNovicePlus      SkillLevel = "novice_plus"
-	SkillLevelAmateur         SkillLevel = "amateur"
-	SkillLevelAmateurPlus     SkillLevel = "amateur_plus"
-	SkillLevelExperienced     SkillLevel = "experienced"
-	SkillLevelExperiencedPlus SkillLevel = "experienced_plus"
-	SkillLevelSemiPro         SkillLevel = "semi_pro"
-)
-
-func (e *SkillLevel) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = SkillLevel(s)
-	case string:
-		*e = SkillLevel(s)
-	default:
-		return fmt.Errorf("unsupported scan type for SkillLevel: %T", src)
-	}
-	return nil
-}
-
-type NullSkillLevel struct {
-	SkillLevel SkillLevel
-	Valid      bool // Valid is true if SkillLevel is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullSkillLevel) Scan(value interface{}) error {
-	if value == nil {
-		ns.SkillLevel, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.SkillLevel.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullSkillLevel) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.SkillLevel), nil
 }
 
 type UserStatus string
@@ -801,21 +709,10 @@ type User struct {
 	PhoneVerifiedAt      *time.Time
 	Nickname             string
 	NicknameNormalized   *string
-	DisplayName          *string
 	BirthDate            pgtype.Date
 	CityID               *uuid.UUID
-	PrimaryPosition      PlayerPosition
-	SecondaryPosition    *PlayerPosition
-	ClaimedSkill         SkillLevel
-	ConfirmedSkill       *SkillLevel
-	PreferredFoot        *string
-	HeightCm             *int16
-	ShirtNumber          *int16
-	FavouriteClub        *string
-	Motto                *string
 	Locale               string
 	Timezone             *string
-	AvatarItemID         *uuid.UUID
 	Status               UserStatus
 	CreatedAt            time.Time
 	UpdatedAt            time.Time

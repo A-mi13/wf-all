@@ -44,6 +44,7 @@ PostGIS обязателен двум миграциям: `0005_pitches.sql` (п
 0026_identity_deletion.sql  удаление аккаунта: users.status_before_deletion (отмена возвращает прежний статус), birth_date NULL только у удалённого; затирание ПД удалённых до 0026
 0027_identity_captaincy.sql  капитанство и админка (план I-4): представление identity_read_auth_method_usage (статистика способов входа без user_id), индексы очереди и истории заявок, banned в status_before_deletion, живой код смены почты по (purpose, user_id, email)
 0028_media.sql           media (спека media §5): media_objects (состояния и поля — CHECK по §4, не больше одного загрузившего), media_uploads (билет, каскад), media_variants, представление media_read_objects без «кто загрузил» и заявленного; права — ветка media в grants.sql
+0029_players.sql         players (спека players §5): тип play_time, player_profiles, player_public_consents; перенос игровых полей из users (создать → скопировать → удалить); identity_read_users + adult, age_years; players_read_profiles (is_public); флаг players_public_profiles; права — ветка players в grants.sql
 ```
 
 Правка миграции: пока она не слита в `main` и не накатана на стенд (стенд накатывает `migrate up` из `main`,
@@ -117,6 +118,10 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 | Учётка игрока связана с двумя сотрудниками | `UNIQUE` `staff_player_links_user_id_key` |
 | Refresh-токен Apple у привязки Google или без ключа | `CHECK` `user_identities_apple_refresh` |
 | Отклонённая заявка в капитаны без кода причины, `other` без комментария, решённая без времени решения | `CHECK` `captain_applications_rejected_code`, `captain_applications_other_comment`, `captain_applications_reviewed` |
+| Вторая позиция равна основной или «универсал»; рост, номер, длина имени, клуба и девиза вне правил; повтор во времени игры; поле публичной карточки не из списка (с `0029`) | `CHECK` `player_profiles_secondary_differs`, `…_secondary_not_any`, `…_height`, `…_shirt`, `…_display_name`, `…_favourite_club`, `…_motto`, `…_foot`, `…_times_distinct`, `…_public_fields` |
+| Публичный профиль без версии согласия или без основной позиции; запись журнала согласий без версии (кроме отзыва) | `CHECK` `player_profiles_consent_pair`, `player_profiles_public_complete`, `player_public_consents_version` |
+| Публичная карточка несовершеннолетнего, скрытого или забаненного, при выключенном флаге | правило `is_public` — только в представлении `players_read_profiles` |
+| Сотрудник меняет позицию, видимость или согласие игрока | колоночный `UPDATE (display_name, favourite_club, motto, version, updated_at)` роли `admin` (`grants.sql`) |
 
 ## Решения, которые стоит знать
 
@@ -293,6 +298,30 @@ I-2. Форма почты — всё, что выдаёт `emailaddr.Normalize`
 старте кода (регистрация, сброс пароля, смена почты → 500). Откат релиза I-4 — только вместе с `migrate down` до
 `0026` (сначала снять `banned` в `status_before_deletion` и дубли живых кодов `email_change` — откат миграции назовёт
 их); окно выкатки (секунды, пока старый инстанс ещё обслуживает трафик) — принятые отказы стартов кода.
+
+**players (`0029`, спека `docs/superpowers/specs/2026-12-01-players-design.md` §5; план players, Task 2).** Игровые поля
+переехали из `users` в `player_profiles` одной транзакцией «создать → скопировать → удалить»: копия — только у живых
+(`status <> 'deleted'`) с хотя бы одним полем не по умолчанию `0003`; `primary_position = 'ANY'` и `claimed_skill =
+'amateur'` — умолчания, а не выбор (ручки не было), — `NULL`. Значение, не проходящее новый CHECK (в `users` их держали
+только `users_foot` и `users_shirt`), валит `0029` целиком: `23514` с именем ограничения, версия остаётся 28 — исправить
+данные и повторить `migrate up` (тест `TestPlayersMigrationRejectsBadData`). Тип `play_time` — сетка «будни/выходные ×
+утро/день/вечер» (6 значений); `preferred_times` хранится в порядке значений типа (сервис нормализует при записи),
+«не указано» — пустой массив; CHECK `player_profiles_times_distinct` перечисляет значения поимённо (подзапрос в CHECK
+нельзя) — новое значение `play_time` требует строки в нём. `identity_read_users` получила в конце `adult` и `age_years`
+(`CREATE OR REPLACE`: права сохраняются): возраст на дату `now() AT TIME ZONE` пояса города, порог — `age_of_majority`
+страны города (`geo_read_city_settings`); без города, без даты рождения и у удалённого — `adult = false`, `age_years =
+NULL`. Пояс считает база (`now()`), не `clock.Clock` — как `identity_read_restrictions`. `players_read_profiles.is_public`
+— единственное место правила публичности: согласие (`public_since`), `adult`, не скрыт, не `banned`, глобальный флаг
+`players_public_profiles` (строки флага нет — `false`). **Откат `0029`** возвращает схему `0028` в точности (тест
+`migrations/players_0029_test.go`): поля возвращаются в `users` (`coalesce` к `ANY`/`amateur`), `identity_read_users`
+пересоздаётся без новых колонок и снова получает `SELECT` ролей в той же миграции; теряются `show_age`,
+`preferred_times`, `confirmed_skill_matches`, видимость и журнал согласий.
+
+**Перенос колонок между выкатками (правило, спека players §5.1, ревью m12).** На Render миграция идёт при старте нового
+инстанса, пока старый ещё обслуживает трафик: его `SELECT * FROM users` и анонимизация с удалёнными колонками падают до
+переключения. На стенде это допустимо (секунды, тестовые данные). Для боевого запуска удаление и перенос колонок, которые
+читает живой код, — в **две выкатки**: сначала код, который их не читает и не пишет (и миграция, создающая новое место и
+копирующая данные), затем отдельной выкаткой — миграция с `DROP COLUMN`.
 
 **Запланированные изменения.** Спека бэкенда (`docs/superpowers/specs/2026-10-01-backend-architecture-design.md`,
 §11) перечисляет миграции, которые добавят план «фундамента» и спеки модулей: таблицы входа и устройств, `player_profiles`,

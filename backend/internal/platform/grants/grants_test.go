@@ -362,6 +362,99 @@ func TestMediaGrants(t *testing.T) {
 	}
 }
 
+// playersMatrix — права ролей на объекты players по спеке players §5.3 (обозначения — как у mediaMatrix). Колоночный
+// UPDATE admin на player_profiles has_table_privilege не видит — он проверяется исполнением ниже.
+var playersMatrix = map[string][3]string{ // api, worker, admin
+	"player_profiles":        {"SIU", "SD", "S"},
+	"player_public_consents": {"SI", "SD", "S"},
+	"players_read_profiles":  {"S", "S", "S"},
+	"identity_read_users":    {"S", "S", "S"},
+}
+
+// Страж спеки players §5.3: каждая клетка — ровно по матрице; под ролью разрешённое проходит, запрещённое — 42501:
+// api не удаляет профиль и не правит журнал согласий, admin очищает только свободный текст (колоночный UPDATE) и не
+// меняет позицию, worker не вставляет. Перед Apply всем ролям выдано всё: отказ доказывает, что Apply отзывает.
+func TestPlayersGrants(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, "GRANT ALL ON player_profiles, player_public_consents, players_read_profiles "+
+		"TO api, admin, worker"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := grants.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	privs := map[byte]string{'S': "SELECT", 'I': "INSERT", 'U': "UPDATE", 'D': "DELETE", 'T': "TRUNCATE"}
+	for table, row := range playersMatrix {
+		for i, role := range [3]string{"api", "worker", "admin"} {
+			for _, p := range []byte("SIUDT") {
+				want := strings.IndexByte(row[i], p) >= 0
+				var got bool
+				if err := db.QueryRowContext(ctx, `SELECT has_table_privilege($1, $2, $3)`, role, "public."+table,
+					privs[p]).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Errorf("%s %s %s: есть %v, по §5.3 %v", role, privs[p], table, got, want)
+				}
+			}
+		}
+	}
+
+	const profile = `INSERT INTO player_profiles (user_id, primary_position, created_at, updated_at)
+		VALUES (gen_random_uuid(), 'MID', now(), now())`
+	const consent = `INSERT INTO player_public_consents (id, user_id, action, consent_version, public_fields, client_kind,
+		created_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'granted', 'v1', '{}', 'web', now())`
+	for _, c := range []struct {
+		role, sql string
+		allowed   bool
+	}{
+		// FK на users проверяется после прав: 23503 — право есть; WHERE false — без строк
+		{"api", "UPDATE player_profiles SET motto = NULL, primary_position = 'GK', version = version + 1 WHERE false", true},
+		{"api", "SELECT * FROM player_profiles FOR UPDATE", true},
+		{"api", "DELETE FROM player_profiles WHERE false", false},
+		{"api", "UPDATE player_public_consents SET action = action WHERE false", false},
+		{"api", "DELETE FROM player_public_consents WHERE false", false},
+		{"admin", "UPDATE player_profiles SET motto = NULL, display_name = NULL, favourite_club = NULL, version = version + 1, " +
+			"updated_at = now() WHERE user_id = gen_random_uuid()", true},
+		{"admin", "UPDATE player_profiles SET primary_position = 'GK' WHERE false", false},
+		{"admin", "UPDATE player_profiles SET public_since = NULL WHERE false", false},
+		{"admin", profile, false},
+		{"admin", consent, false},
+		{"admin", "DELETE FROM player_profiles WHERE false", false},
+		{"worker", profile, false},
+		{"worker", consent, false},
+		{"worker", "UPDATE player_profiles SET motto = NULL WHERE false", false},
+		{"worker", "DELETE FROM player_profiles WHERE user_id IN (SELECT id FROM identity_read_users WHERE deleted)", true},
+		{"worker", "DELETE FROM player_public_consents WHERE user_id = gen_random_uuid()", true},
+		{"api", "SELECT user_id, is_public, effective_skill FROM players_read_profiles", true},
+		{"api", "SELECT adult, age_years FROM identity_read_users", true},
+	} {
+		t.Run(c.role+": "+c.sql, func(t *testing.T) {
+			err := asRole(ctx, t, db, c.role, c.sql)
+			var pg *pgconn.PgError
+			denied := errors.As(err, &pg) && pg.Code == "42501"
+			switch {
+			case c.allowed && err != nil:
+				t.Fatalf("ждали доступ, получили: %v", err)
+			case !c.allowed && !denied:
+				t.Fatalf("ждали отказ в правах (42501), получили: %v", err)
+			}
+		})
+	}
+	// вставка api — право есть (отказ — только по FK, не 42501)
+	for _, q := range []string{profile, consent} {
+		err := asRole(ctx, t, db, "api", q)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "23503" {
+			t.Errorf("api %s: ждали 23503 (право есть, нет игрока), получили: %v", q, err)
+		}
+	}
+}
+
 // asRole исполняет запрос под ролью в транзакции и откатывает её: проверки не меняют данные.
 func asRole(ctx context.Context, t *testing.T, db *sql.DB, role, query string) error {
 	t.Helper()

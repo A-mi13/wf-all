@@ -5327,6 +5327,7 @@ components:
         - auth_apple_login
         - auth_google_login
         - auth_passkeys_login
+        - players_public_profiles
       x-extensible-enum: true
     FeatureFlag:
       type: object

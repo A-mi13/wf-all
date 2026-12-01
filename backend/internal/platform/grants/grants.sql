@@ -135,6 +135,14 @@ BEGIN
         WHEN r.name = 'media_uploads' THEN CASE who WHEN 'worker' THEN 'SELECT, DELETE'
                                                     ELSE 'SELECT, INSERT, DELETE' END
         WHEN r.name = 'media_variants' THEN CASE who WHEN 'worker' THEN 'SELECT, INSERT, DELETE' ELSE 'SELECT' END
+        -- players (спека players §5.3): профиль пишет api (без DELETE), журнал согласий только дописывается; воркер
+        -- удаляет оба при анонимизации и сверке; admin читает и очищает свободный текст — колоночный UPDATE ниже.
+        -- Подтверждённый уровень (results, intx) — права выдаст план results. players_read_profiles — ветка
+        -- представлений ниже
+        WHEN r.name = 'player_profiles' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
+                                                      WHEN 'worker' THEN 'SELECT, DELETE' ELSE 'SELECT' END
+        WHEN r.name = 'player_public_consents' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT'
+                                                             WHEN 'worker' THEN 'SELECT, DELETE' ELSE 'SELECT' END
         WHEN r.kind IN ('v', 'm') THEN 'SELECT'
         ELSE 'SELECT, INSERT, UPDATE, DELETE'
       END;
@@ -158,6 +166,9 @@ BEGIN
         colpriv := 'UPDATE'; cols := ARRAY['meta_enc'];
       ELSIF who = 'admin' AND r.name = 'user_mfa' THEN
         colpriv := 'SELECT'; cols := ARRAY['user_id', 'confirmed_at'];
+      ELSIF who = 'admin' AND r.name = 'player_profiles' THEN
+        -- очистка свободного текста сотрудником (спека players §7): позиции, видимость и согласие admin не меняет
+        colpriv := 'UPDATE'; cols := ARRAY['display_name', 'favourite_club', 'motto', 'version', 'updated_at'];
       END IF;
       IF colpriv IS NOT NULL AND (
            SELECT count(*) FROM pg_attribute a

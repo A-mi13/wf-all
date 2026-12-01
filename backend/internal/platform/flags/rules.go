@@ -22,6 +22,8 @@ var rules = map[string]Rule{
 	"auth_apple_login":    {GlobalOnly: true},
 	"auth_google_login":   {GlobalOnly: true},
 	"auth_passkeys_login": {GlobalOnly: true},
+	// аварийный выключатель публичных карточек игроков (спека players §11.1): по городам не включается
+	"players_public_profiles": {GlobalOnly: true},
 }
 
 // RuleOf — правило флага; у флага без правила — пустое.
