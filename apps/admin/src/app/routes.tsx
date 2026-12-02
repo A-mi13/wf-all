@@ -121,6 +121,13 @@ export const routeTree = rootRoute.addChildren([
     }),
     createRoute({
       getParentRoute: () => shellRoute,
+      // профиль игрока (спека players §7.3): вложенный адрес «Игроков»; причина — только в памяти экрана
+      path: paths.player,
+      ...section,
+      component: lazyRouteComponent(() => import('../features/players/ProfilePage'), 'ProfilePage'),
+    }),
+    createRoute({
+      getParentRoute: () => shellRoute,
       path: paths.audit,
       // вкладка, фильтры, период и раскрытая запись журнала — search-параметры (перезагрузка, «Назад»)
       validateSearch: (s: Record<string, unknown>) => ({

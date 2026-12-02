@@ -11,6 +11,7 @@ import {
   PLAYER_EMAIL,
   SCHEDULED_RESET,
 } from '../../test/identity';
+import { meProfiles, PROFILE_ID, playerProfile, playersServer } from '../../test/players';
 import { problem } from '../../test/problem';
 import { sectionsServer } from '../../test/sections';
 import { http, server } from '../../test/server';
@@ -256,5 +257,61 @@ describe('сброс 2FA', () => {
     const c = await card();
     expect(within(c).queryByRole('button', { name: 'Отменить сброс' })).toBeNull();
     expect(within(c).queryByRole('button', { name: 'Запросить сброс 2FA' })).toBeNull();
+  });
+});
+
+// Поиск по нику (спека players §7.3; план players Task 8): ник и причина — заголовками в percent-encoding; найден —
+// переход на профиль, причина передаётся в памяти и второй раз не спрашивается; без права профиля формы нет.
+describe('поиск по нику', () => {
+  async function byNickname(nickname: string, reason = REASON) {
+    fireEvent.change(await screen.findByLabelText('Ник игрока'), { target: { value: nickname } });
+    fireEvent.change(screen.getByLabelText('Причина просмотра профиля'), {
+      target: { value: reason },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть профиль' }));
+  }
+
+  test('найден — профиль без повторного вопроса о причине, заголовки в percent-encoding', async () => {
+    sectionsServer();
+    const { seen } = playersServer({ profiles: [playerProfile({ nickname: 'Костя_10' })] });
+    // StrictMode: двойной эффект перехода и двойной монтаж профиля не теряют переданную причину и не шлют второй запрос
+    const app = renderApp('/players', { me: meProfiles, strict: true });
+    await byNickname('костя_10');
+    await screen.findByRole('heading', { level: 1, name: 'Костя_10' });
+    expect(app.at()).toBe(`/players/${PROFILE_ID}`);
+    expect(screen.queryByRole('dialog', { name: 'Причина просмотра профиля' })).toBeNull();
+    expect(seen.lookups).toEqual([
+      { nickname: encodeURIComponent('костя_10'), reason: encodeURIComponent(REASON) },
+    ]);
+    expect(seen.profiles).toEqual([{ userId: PROFILE_ID, reason: encodeURIComponent(REASON) }]);
+  });
+
+  test('404 — «Игрок не найден» в форме, перехода нет', async () => {
+    sectionsServer();
+    const { seen } = playersServer();
+    const app = renderApp('/players', { me: meProfiles });
+    await byNickname('nobody');
+    expect(await screen.findByText('Игрок не найден')).toBeInTheDocument();
+    expect(app.at()).toBe('/players');
+    expect(seen.profiles).toEqual([]);
+  });
+
+  test('профиль из поиска: «Назад», затем «Вперёд» — причину спрашивает снова', async () => {
+    sectionsServer();
+    const { seen } = playersServer();
+    const app = renderApp('/players', { me: meProfiles });
+    await byNickname('kosta_10');
+    await screen.findByRole('heading', { level: 1, name: 'kosta_10' });
+    act(() => app.history.back());
+    await screen.findByLabelText('Ник игрока');
+    act(() => app.history.forward());
+    await screen.findByRole('dialog', { name: 'Причина просмотра профиля' });
+    expect(seen.profiles).toHaveLength(1);
+  });
+
+  test('без players.profiles.read — формы поиска по нику нет', async () => {
+    setup();
+    await screen.findByLabelText('Почта игрока');
+    expect(screen.queryByLabelText('Ник игрока')).toBeNull();
   });
 });

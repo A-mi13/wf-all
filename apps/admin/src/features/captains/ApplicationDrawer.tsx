@@ -4,6 +4,8 @@ import { useTranslations } from 'use-intl';
 import { type ApiError, isApiError, unwrap } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { components } from '../../api/gen/admin';
+import { useLeavePanelTo } from '../../app/panels';
+import { paths } from '../../app/paths';
 import { can, type Me } from '../../app/permissions';
 import { useNumber } from '../../i18n/format';
 import {
@@ -17,6 +19,7 @@ import {
   useErrorText,
   useToast,
 } from '../../ui';
+import { PROFILE_READ } from '../players/profileQueries';
 import { cityLabel, useCityNames } from '../staff/cities';
 import { ApproveDialog } from './ApproveDialog';
 import { allChecksOk, hasUnavailable, useCheckView } from './checks';
@@ -197,6 +200,7 @@ function CardBody({
   const names = useCityNames([app.city_id], can(me, 'geo.cities.read'));
   const city = names.data?.items.find((c) => c.id === app.city_id);
   const headingId = useId();
+  const leavePanelTo = useLeavePanelTo();
   // Кнопки решения или «Показать» исчезли вместе с фокусом (перечитанная карточка, закрытое окно) — фокус на
   // панель, а не на body (ревью T8 I2, как StaffPanel). Только если панель — верхний диалог: под открытым окном
   // фокус не трогаем.
@@ -242,11 +246,22 @@ function CardBody({
           <dt>{t('card.linked_accounts')}</dt>
           <dd>{number(card.linked_accounts)}</dd>
         </dl>
-        {can(me, PII_PERMISSION, app.city_id) && (
+        {(can(me, PII_PERMISSION, app.city_id) || can(me, PROFILE_READ, app.city_id)) && (
           <div className={styles.row}>
-            <Button variant="secondary" onClick={onContacts}>
-              {t('contact.show')}
-            </Button>
+            {can(me, PII_PERMISSION, app.city_id) && (
+              <Button variant="secondary" onClick={onContacts}>
+                {t('contact.show')}
+              </Button>
+            )}
+            {/* профиль игрока (спека players §7.3): уход из панели — replace; причину спросит страница профиля */}
+            {can(me, PROFILE_READ, app.city_id) && (
+              <Button
+                variant="link"
+                onClick={() => leavePanelTo({ to: paths.player, params: { userId: app.user_id } })}
+              >
+                {t('card.profile')}
+              </Button>
+            )}
           </div>
         )}
       </section>

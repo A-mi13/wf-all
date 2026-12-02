@@ -12,6 +12,8 @@ export const paths = {
   captains: '/captains',
   // «Игроки» (I-4, R20): поиск игрока по почте и сброс 2FA; почта и причина — только в памяти экрана, не в адресе
   players: '/players',
+  // профиль игрока (план players Task 8): открывается только после причины — она в памяти экрана, не в адресе
+  player: '/players/$userId',
   // «Справочники» (план B): города и страница города, страны, импорт GeoNames, версии, флаги
   cities: '/geo/cities',
   city: '/geo/cities/$cityId',

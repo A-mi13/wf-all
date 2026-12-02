@@ -16,19 +16,12 @@ import {
 } from '../../ui';
 import { cityLabel, useCityNames } from '../staff/cities';
 import { useCancelMfaReset } from './mutations';
+import { useStatusView } from './profileLabels';
 import { RESET_PERMISSION } from './queries';
 import { RequestResetDialog } from './RequestResetDialog';
 import styles from './players.module.css';
 
 type Player = components['schemas']['IdentityPlayerLookup'];
-
-const STATUS_TONE = {
-  active: 'success',
-  suspended: 'warning',
-  banned: 'danger',
-  pending_deletion: 'neutral',
-} as const;
-const isKnownStatus = (s: string): s is keyof typeof STATUS_TONE => Object.hasOwn(STATUS_TONE, s);
 
 // Карточка найденного игрока (план I-4, Task 9): ник, город, статус (незнакомый — общим текстом), создан, 2FA,
 // назначенный сброс. Действия — право identity.mfa.reset («вдвоём» — тоже разрешение, §7.2): «Запросить сброс 2FA»
@@ -55,9 +48,7 @@ export function PlayerCard({
   const [requested, setRequested] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const cancel = useCancelMfaReset(p.mfa_reset?.id ?? '');
-  const status = isKnownStatus(p.status)
-    ? { tone: STATUS_TONE[p.status], text: t(`status.${p.status}`) }
-    : { tone: 'neutral' as const, text: t('status.unknown') };
+  const status = useStatusView()(p.status);
   // Действие исполнено — его кнопка исчезает, а с ней и открыватель, которому окно вернуло фокус: фокус не должен
   // падать на body — он уходит на карточку (только если поверх нет окна: читалка объявила бы карточку вместо него).
   const self = useRef<HTMLElement>(null);

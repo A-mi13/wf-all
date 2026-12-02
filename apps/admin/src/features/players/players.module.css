@@ -119,3 +119,61 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Поиск по почте и по нику — колонкой форм слева от карточки (план players Task 8). */
+.forms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-4);
+  min-width: 0;
+}
+
+/* Профиль игрока (план players Task 8; макета нет — по UI-фундаменту): блоки сеткой, журнал согласий — во всю
+   ширину, действие — в подвале страницы. */
+.sections {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--wf-space-4);
+  align-items: start;
+}
+
+@container (min-width: 720px) {
+  .sections {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.wide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-3);
+  min-width: 0;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--wf-space-4);
+  border-top: 1px solid var(--wf-color-border);
+}
+
+.muted {
+  color: var(--wf-color-text-subtle);
+}
+
+.pre {
+  white-space: pre-wrap;
+}
+
+/* заголовок формы поиска: две формы рядом — по почте и по нику */
+.panelTitle {
+  margin: 0;
+  color: var(--wf-color-text);
+  font-size: var(--wf-text-base);
+  line-height: var(--wf-text-base-line);
+  font-weight: 700;
+}
