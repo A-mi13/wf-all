@@ -72,9 +72,10 @@ paths:
   `PlayerProfileUpdate` — имя в `patchFields` и строка `opt` (страж `TestPatchFieldsMatchContract`).
 - **Кэш:** свои операции и `getPlayerCard` — `Cache-Control: private, no-store`; `getPublicPlayerCard` — `no-store`
   (кэш только у страницы веба). Стражи — `TestOwnNoStore`, `TestPublicCardNoStore`.
-- **Ник в пути публичной карточки** — валидатор контракта видит параметры пути в percent-encoding (роутер kin-openapi),
-  поэтому `maxLength` параметра — 768 (64 × 12, как `X-WF-Lookup-Nickname`); предел 64 символа после декодирования даёт
-  форма ника в сервисе — единый 404 (`TestPublicCardEncodedNickname`).
+- **Ник в пути публичной карточки** — валидатор контракта проверяет параметры пути после percent-decoding
+  (`httpx.Routes`), поэтому предел 64 символа — схема (`maxLength: 64`): длиннее — 400 `validation.failed`
+  `path.nickname` `maxLength`; неверная форма в пределе — единый 404 сервиса (`TestPublicCardEncodedNickname`: 20
+  кириллических букв — 200, 65 — 400).
 - **Вид клиента в журнале согласий** — только `peer.From(ctx).ViaBFF` (`web`, иначе `mobile`), не тело и не principal
   (`TestPlayersHTTPClientKind`). Язык города — `i18n.Negotiate(Accept-Language)`; нет поддерживаемого — `""`.
 - **Конфиг:** `API_PUBLIC_PROFILE_CONSENT` (`<версия 1–32>|<https>`) и `API_WEB_PUBLIC_ORIGIN` (`http(s)://хост[:порт]`

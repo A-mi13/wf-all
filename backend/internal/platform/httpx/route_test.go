@@ -90,6 +90,15 @@ func TestRouteParam(t *testing.T) {
 	if v, ok := got.Param("cityId"); ok || v != "" {
 		t.Fatalf("Param(cityId) = %q, %v", v, ok)
 	}
+	// значение — после percent-decoding, как его получит хендлер (и проверит валидатор): %2F — «/» внутри значения
+	got = nil
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/things/%D0%B0%2Fb%20c", nil))
+	if got == nil {
+		t.Fatal("нет маршрута у закодированного пути")
+	}
+	if v, ok := got.Param("id"); !ok || v != "а/b c" {
+		t.Fatalf("Param(id) закодированный = %q, %v", v, ok)
+	}
 }
 
 // securedSpec — спека, где часть операций требует bearer. Имя без «bearer»: иначе gosec G101 принимает константу за секрет.

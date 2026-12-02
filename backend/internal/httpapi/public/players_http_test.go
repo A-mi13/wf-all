@@ -298,14 +298,14 @@ func TestPublicCardSame404(t *testing.T) {
 			t.Errorf("%s: заголовки %v, у %s — %v", nick, got, baseName, want)
 		}
 	}
-	// длиннее 768 символов в percent-encoding (64 × 12) — 400 валидатора; 64 символа после декодирования держит сервис
-	wantField(t, "длиннее 768 в кодировке", invalid(t, e, http.MethodGet,
-		"/v1/public/players/"+strings.Repeat("%D0%B0", 129), "", ""), http.StatusBadRequest, "path.nickname")
+	// длиннее 64 символов — 400 валидатора по схеме (maxLength 64), а не 404 сервиса
+	wantField(t, "длиннее 64 символов", invalid(t, e, http.MethodGet,
+		"/v1/public/players/"+strings.Repeat("a", 65), "", ""), http.StatusBadRequest, "path.nickname")
 }
 
-// Ник в пути — в percent-encoding (кириллица — 6 символов на букву): предел схемы 768 символов кодировки (64 × 12), 64
-// символа после декодирования — форма ника сервиса (единый 404). Ник из 20 кириллических букв (предел identity)
-// открывает карточку, 65 букв — 404 players.not_found, а не 400 валидатора.
+// Ник в пути — в percent-encoding (кириллица — 6 символов на букву), валидатор проверяет его после декодирования, как
+// получит хендлер: ник из 20 кириллических букв (предел identity, 120 символов кодировки) открывает карточку, 65 букв —
+// 400 validation.failed path.nickname maxLength по схеме (maxLength 64).
 func TestPublicCardEncodedNickname(t *testing.T) {
 	t.Parallel()
 	e := newCoreEnv(t, withPlayers(nil))
@@ -316,8 +316,11 @@ func TestPublicCardEncodedNickname(t *testing.T) {
 		t.Fatalf("карточка: %v", m)
 	}
 	long := url.PathEscape(strings.Repeat("ж", 65))
-	wantCode(t, "65 кириллических букв", e.do(t, http.MethodGet, "/v1/public/players/"+long, "", ""),
-		http.StatusNotFound, players.CodeNotFound)
+	rec := invalid(t, e, http.MethodGet, "/v1/public/players/"+long, "", "")
+	wantField(t, "65 кириллических букв", rec, http.StatusBadRequest, "path.nickname")
+	if !strings.Contains(rec.Body.String(), `"code":"maxLength"`) {
+		t.Errorf("65 кириллических букв: правило не maxLength: %s", rec.Body.String())
+	}
 }
 
 // bffSecret — секрет BFF тестов (≥ 32 символов).

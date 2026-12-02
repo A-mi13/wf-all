@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -46,6 +47,13 @@ func (v *Validator) Do(t testing.TB, h http.Handler, req *http.Request) *httptes
 	route, params, err := v.router.FindRoute(req)
 	if err != nil {
 		t.Fatalf("маршрута нет в контракте: %s %s: %v", req.Method, req.URL.Path, err)
+	}
+	// роутер отдаёт параметры пути в percent-encoding; сервер (httpx.Routes) и хендлер проверяют раскодированные —
+	// сверка с контрактом тоже, иначе maxLength считался бы по кодировке
+	for k, p := range params {
+		if params[k], err = url.PathUnescape(p); err != nil {
+			t.Fatalf("параметр пути %s: %v", k, err)
+		}
 	}
 	in := &openapi3filter.RequestValidationInput{
 		Request: req, PathParams: params, Route: route,

@@ -133,13 +133,12 @@ for (const [id, [verb, path, codes, ok, cache, anonymous, rate]] of Object.entri
   });
 }
 
-test('public getPublicPlayerCard: ник в пути — percent-encoding до 768 (64 символа × 12; неверная форма и длиннее 64 после декодирования — 404 сервиса, не 400)', () => {
+test('public getPublicPlayerCard: ник в пути — 1–64 символа (валидатор проверяет после percent-decoding; неверная форма — 404 сервиса, не 400)', () => {
   const nick = paramsOf(pub, pubOps.get('getPublicPlayerCard').op).find((p) => p.in === 'path');
   assert.equal(nick.name, 'nickname');
   assert.equal(nick.schema.type, 'string');
   assert.equal(nick.schema.minLength, 1);
-  // валидатор видит значение в кодировке: кириллическая буква — 6 символов, 4-байтный символ — 12
-  assert.equal(nick.schema.maxLength, 768);
+  assert.equal(nick.schema.maxLength, 64);
   assert.match(nick.description, /64 символ/);
   assert.match(nick.description, /404 players\.not_found/);
   assert.equal(nick.schema.pattern, undefined);
