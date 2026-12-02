@@ -1,0 +1,62 @@
+---
+paths:
+  - "apps/web/src/api/**"
+  - "apps/web/src/app/p/**"
+  - "apps/web/src/app/.well-known/**"
+  - "apps/web/src/proxy.ts"
+  - "apps/web/e2e/**"
+  - "apps/web/playwright.prod-card.config.ts"
+---
+
+# Веб: карточка игрока /p/<ник>, превью, ссылки в приложение
+
+Спека — `docs/superpowers/specs/2026-12-01-players-design.md` §3.6, §8; проверки Next 16.4 (шаг 1) — отчёт Task 9
+`.superpowers/sdd/2026-12-01-players/task-9-report.md`.
+
+## Серверный клиент API (`src/api/server.ts`)
+- Только сервер: `import 'server-only'`; типы API (`gen/public`) — только в серверных файлах.
+- Каждый запрос — как BFF: `X-WF-BFF-Secret` (`WEB_BFF_SECRET`, пусто — не ставится), `X-WF-Client-IP`,
+  `Accept-Language` по локали страницы. Запрос к API — `cache: 'no-store'`, никогда `next: { revalidate }`: отзыв
+  согласия действует со следующего запроса (ревью спеки C1).
+- **IP гостя обязателен, когда CDN дал валидный адрес** (ревью Task 5): без `X-WF-Client-IP` все гости веба делят
+  один лимит `public_read` на адресе BFF. Адрес — только из `WEB_CLIENT_IP_HEADER` (`src/api/client-ip.ts`, правила
+  `peer.fromCDN` API: одна строка, голый публичный IP, IPv4-mapped → IPv4); `X-Forwarded-For` не читается никогда.
+- Тело ответа-ошибки дочитывать (`arrayBuffer()`), не `body.cancel()`: в собранном Next 16.4 `cancel()` у fetch не
+  завершается, и ответ страницы висит.
+
+## Страница и превью
+- `dynamic = 'force-dynamic'`, без ISR и SWR. Решение о редиректе — поле API `via_old_nickname` → `redirect()` (307),
+  не сравнение строк. Ник > 64 символов (кодовые точки) — 404 без запроса к API (API ответил бы 400).
+- **Сегмент `[nickname]`**: странице Next отдаёт его percent-encoded — раскодировать один раз (`decodeSegment`);
+  `opengraph-image` получает уже раскодированным — не раскодировать.
+- `Cache-Control` страницы ставит Next: `private, no-cache, no-store, …` на 200, 404 и 307. В `proxy.ts` его не
+  ставить — перезапишет `no-store` у 404 и 307 (proxy не знает статус). У превью — явно: 200 — `public,
+  max-age=60`, 404 — `no-store` (без заголовка `ImageResponse` ставит свой).
+- `X-Robots-Tag: noindex, nofollow` — `src/proxy.ts` на `/p/*`; `robots` в `generateMetadata`.
+- `og:image` — абсолютный от `WEB_PUBLIC_ORIGIN` (`metadataBase`, `meta.ts` `previewBase`). Пусто или не http(s) —
+  `openGraph.images: []`: og:image нет вовсе (без `metadataBase` Next в проде подставил бы `http://localhost:<порт>`).
+- Стандартный аватар — иконка `avatar` из `@wf/icons` (`PlayerAvatar`, цвет — классами по роли слоя); в превью —
+  та же иконка, цвет атрибутом из `tokens` (Satori не знает CSS). Своих SVG и картинок аватара в вебе нет.
+- Кнопки магазинов — `store_url` из `getAppMinVersion` (ios, android; `apiServer.getAppMinVersion`, `no-store`),
+  только https; ошибка, не-200 или пусто — кнопки нет, страница не падает (`Promise.allSettled`); на 404 карточки
+  ручку версий не звать. «Открыть в приложении» нет: своей схемы у приложения нет, а Universal Link на тот же
+  домен из открытой страницы iOS не перехватывает.
+- В превью и `og:*` — только ядро (ник, позиция, уровень, город); необязательные поля — только на странице.
+- Шрифты превью — `.woff` (Satori не читает `.woff2`) из `fonts/`, путь от `process.cwd()` (`new URL(…,
+  import.meta.url)` Turbopack не отдаёт fs); каждое подмножество — своё имя семейства, `fontFamily` — список
+  (под одним именем Satori второй файл не использует). Новый файл — и в `outputFileTracingIncludes`.
+- Логи веба без ПД: ни ника, ни IP, ни секрета в `console.*` и текстах ошибок (`unexpected(status)`).
+
+## Ссылки в приложение
+`/.well-known/apple-app-site-association` (`WEB_IOS_APP_IDS`) и `/.well-known/assetlinks.json` (`WEB_ANDROID_APPS`,
+`package|sha256`): конфиг читается на запросе, пусто — 404, битая запись Android — ошибка (500), а не урезанный файл.
+Пути — только `/p/*`.
+
+## Тесты
+- Vitest: `client-ip.test.ts`, `server.test.ts` (заглушки `server-only` и `next/headers`), `app/well-known.test.ts`
+  (каталоги с точкой глоб Vitest не обходит).
+- e2e — `playwright.prod-card.config.ts` (второй шаг `./task web:e2e`): мок API `e2e/mock-api.ts` (порт 3191; карточки
+  и ручка версий), та же сборка без `WEB_PUBLIC_ORIGIN` (порт 3192) и
+  `next build && next start` (`e2e/next-prod.ts`, порт 3190, сборка в `.next/e2e-card` без проверки типов). На
+  `next dev` кэша данных нет — стражи отзыва там вакуумны. Вывод `next start` пишется в
+  `.next/e2e-card/next-start.log`, последний сценарий ищет в нём ники, IP и секрет.

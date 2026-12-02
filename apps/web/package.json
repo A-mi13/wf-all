@@ -19,6 +19,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.104.5",
     "@wf/i18n": "workspace:*",
+    "@wf/icons": "workspace:*",
     "@wf/tokens": "workspace:*",
     "next": "16.4.6",
     "next-intl": "4.14.9",
