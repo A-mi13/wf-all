@@ -40,6 +40,8 @@ import (
 	"wf/backend/internal/platform/risk"
 	"wf/backend/internal/platform/server"
 	"wf/backend/internal/platform/token"
+	"wf/backend/internal/players"
+	playershttp "wf/backend/internal/players/httpapi"
 )
 
 func main() {
@@ -84,6 +86,15 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// players: текст согласия и origin веба — до базы (спека players §11.2): битое значение — отказ старта
+	consent, err := players.ParseConsent(cfg.Players.Consent)
+	if err != nil {
+		return err
+	}
+	webOrigin, err := players.ParseWebOrigin(cfg.Players.WebOrigin)
+	if err != nil {
+		return err
+	}
 	// /.well-known до веба (К4): битый API_WELLKNOWN_ANDROID — отказ старта здесь, до базы
 	wellKnown, err := identityhttp.WellKnown(cfg.WellKnown.AppleAppIDs, cfg.WellKnown.Android)
 	if err != nil {
@@ -117,9 +128,11 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 		}
 		tokens := token.NewIssuer(jwtKeys, clock.System)
 		limiter := ratelimit.NewPG(pool, clock.System, ratelimit.Players)
+		// один справочник городов на сборку: geo-ручки, identity и карточки players
+		g := geo.New(pool)
 		idh, err := buildIdentity(log, pool, identity.Deps{Clock: clock.System, Secrets: secrets, Devices: devices,
 			Limiter: limiter, LimiterTx: func(tx pgx.Tx) ratelimit.Limiter { return ratelimit.NewPG(tx, clock.System, ratelimit.Players) },
-			Human: pow, Geo: geo.New(pool), Flags: flags.NewStore(pool), IPGeo: loc, Legal: legal,
+			Human: pow, Geo: g, Flags: flags.NewStore(pool), IPGeo: loc, Legal: legal,
 			Tokens: tokens, TOTPIssuer: cfg.Identity.TOTPIssuer, CaptainChecks: captainChecks()})
 		if err != nil {
 			return nil, err
@@ -135,12 +148,15 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 			DB:             pool,
 			Tokens:         tokens,
 			Identity:       idh,
-			WellKnown:      wellKnown,
+			// порты «по делу» (CardAccess) появятся с teams и matches (план players R5)
+			Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g, Consent: consent,
+				WebOrigin: webOrigin})),
+			WellKnown: wellKnown,
 			// загрузчик identity (статус, отзыв, сроки, ограничения, допуски) под кэшем 5 с: отзыв действует ≤ 5 с
 			Sessions:    auth.NewCachedLoader(identity.NewSessionLoader(pool, clock.System), 5*time.Second, clock.System, 100_000),
 			Limiter:     limiter,
 			RateRules:   rules,
-			Geo:         geo.New(pool),
+			Geo:         g,
 			AppVersions: appversion.NewReader(pool),
 			Media:       mk.devMedia(log),
 			E2E:         mediaE2E(mk, pool, log),

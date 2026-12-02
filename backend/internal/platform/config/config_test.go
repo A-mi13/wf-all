@@ -384,6 +384,24 @@ func TestAPIIdentityRequired(t *testing.T) {
 	}
 }
 
+// Ключи players у api (спека players §11.2, план R7): необязательные строки — пусто по умолчанию (текста согласия нет,
+// share_url — null); разбор и проверка — players.ParseConsent / ParseWebOrigin в cmd/api до базы (config не импортирует
+// модули).
+func TestAPIPlayersConfig(t *testing.T) {
+	base := append([]string{"API_HTTP_ADDR=:8080", "API_DATABASE_URL=postgres://api@localhost/wf", "API_JWT_SEEDS=a",
+		"API_HUMANCHECK_KEYS=k"}, apiIdentity...)
+	c, err := config.Load[config.API]("API_", base)
+	if err != nil || c.Players.Consent != "" || c.Players.WebOrigin != "" {
+		t.Fatalf("по умолчанию пусто: %v %+v", err, c.Players)
+	}
+	c, err = config.Load[config.API]("API_", append(append([]string{}, base...),
+		"API_PUBLIC_PROFILE_CONSENT=draft-1|https://wf.example/legal/consent", "API_WEB_PUBLIC_ORIGIN=https://wf.example"))
+	if err != nil || c.Players.Consent != "draft-1|https://wf.example/legal/consent" ||
+		c.Players.WebOrigin != "https://wf.example" {
+		t.Fatalf("значения: %v %+v", err, c.Players)
+	}
+}
+
 // Кольцо identity воркера (WORKER_IDENTITY_SECRET_KEYS) — отдельный конфиг, как почта: его читает только режим
 // воркера (письма с кодами), разовым командам (events replay, geo import) оно не нужно. Нет или пусто — ошибка.
 func TestWorkerIdentityRequired(t *testing.T) {

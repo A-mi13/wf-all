@@ -40,6 +40,7 @@ import (
 	"wf/backend/internal/platform/testkit/dbtest"
 	"wf/backend/internal/platform/token"
 	"wf/backend/internal/players"
+	playershttp "wf/backend/internal/players/httpapi"
 )
 
 // minVersionPath — анонимная операция класса default без базы (версии — подделка): на ней стоят
@@ -59,6 +60,7 @@ func testOptions(t *testing.T) public.Options {
 		t.Fatal(err)
 	}
 	pool := dbtest.NewPool(t)
+	g := &fakeGeo{}
 	tokens := token.NewIssuer(k, clock.System)
 	return public.Options{
 		DB:          pool,
@@ -67,8 +69,10 @@ func testOptions(t *testing.T) public.Options {
 		Sessions:    auth.NoSessions,
 		Limiter:     ratelimit.Unlimited,
 		RateRules:   ratelimit.DefaultRules(),
-		Geo:         &fakeGeo{},
+		Geo:         g,
 		AppVersions: &fakeVersions{},
+		// players — настоящие ручки на подделке geo (тот же geo, что Options.Geo, как в cmd/api)
+		Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g})),
 	}
 }
 

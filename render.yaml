@@ -83,6 +83,13 @@ services:
       - key: API_LEGAL_DOCUMENTS
         value: terms=0.1.0|https://example.com/legal/terms,privacy=0.1.0|https://example.com/legal/privacy
       # API_IPGEO_DB и API_WELLKNOWN_* не задаются: файла DB-IP и приложений в сторах ещё нет (.well-known — 404)
+      # players (спека players §11.2–§11.3): черновик текста согласия на показ карточки всем; настоящий текст — новой
+      # версией (страж TestRenderYAMLPlayersEnv). Origin веба для share_url — адрес стенда, только в панели; пуст до
+      # деплоя веба (план players, Task 10): share_url — null
+      - key: API_PUBLIC_PROFILE_CONSENT
+        value: draft-1|https://example.com/legal/public-profile-consent
+      - key: API_WEB_PUBLIC_ORIGIN
+        sync: false
       # Фон стенда — встроенный воркер в процессе wf-api (спека 2026-11-16-embedded-worker; Task 21 плана I-2 заменён):
       # фонового воркера на бесплатном тарифе Render нет. Только стенд — на своём сервере фон исполняет отдельный
       # сервис worker (deploy/server). WORKER_* ниже читает только встроенный воркер (страж TestRenderYAMLEmbeddedWorker).

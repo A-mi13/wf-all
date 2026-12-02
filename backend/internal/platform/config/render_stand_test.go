@@ -532,7 +532,7 @@ func TestRenderYAMLSecretsNotInFile(t *testing.T) {
 // (спека встроенного воркера §4): строка Neon роли worker, кольцо identity и SMTP.
 var apiPanel = []string{"API_DATABASE_URL", "MIGRATOR_DATABASE_URL", "API_IDENTITY_SECRET_KEYS", "API_IDENTITY_DEVICE_KEYS",
 	"WORKER_DATABASE_URL", "WORKER_IDENTITY_SECRET_KEYS", "WORKER_MAIL_SMTP_ADDR", "WORKER_MAIL_FROM",
-	"WORKER_MAIL_SMTP_USERNAME", "WORKER_MAIL_SMTP_PASSWORD"}
+	"WORKER_MAIL_SMTP_USERNAME", "WORKER_MAIL_SMTP_PASSWORD", "API_WEB_PUBLIC_ORIGIN"}
 
 // Ключи identity на стенде (план I-2, Task 4; R10, U2–U4): кольца — только из панели (sync: false — потеря кольца
 // стирает секреты TOTP и опознание устройств, generateValue их перегенерировал бы, и воркеру нужен тот же ключ);
@@ -570,6 +570,19 @@ func TestRenderYAMLIdentityEnv(t *testing.T) {
 	c := apiConfig(t)
 	if len(c.Identity.SecretKeys) != 1 || len(c.Identity.DeviceKeys) != 1 || c.Identity.TOTPIssuer != "WF dev" {
 		t.Errorf("wf-api: identity стенда разобран неверно: %d %d %q", len(c.Identity.SecretKeys), len(c.Identity.DeviceKeys), c.Identity.TOTPIssuer)
+	}
+}
+
+// Ключи players на стенде (спека players §11.2, §11.3): черновик текста согласия draft-1 значением в файле (его же
+// разбирает players.TestParseConsent — standConsent); origin веба — адрес стенда, только панель (sync: false, apiPanel),
+// пуст до деплоя веба (Task 10 плана players).
+func TestRenderYAMLPlayersEnv(t *testing.T) {
+	const consent = "draft-1|https://example.com/legal/public-profile-consent"
+	if got, ok := renderEnv(t)["API_PUBLIC_PROFILE_CONSENT"]; !ok || got != consent {
+		t.Errorf("wf-api: API_PUBLIC_PROFILE_CONSENT = %q (%v), нужно %q в файле", got, ok, consent)
+	}
+	if c := apiConfig(t).Players; c.Consent != consent || c.WebOrigin != "" {
+		t.Errorf("wf-api: players стенда разобраны неверно: %+v", c)
 	}
 }
 
@@ -678,6 +691,8 @@ var apiFill = map[string]string{
 	"WORKER_MAIL_FROM":            "WF <noreply@wf.example>",
 	"WORKER_MAIL_SMTP_USERNAME":   "resend",
 	"WORKER_MAIL_SMTP_PASSWORD":   "x",
+	// origin веба (адрес стенда — панель): пуст до деплоя веба (план players, Task 10) — share_url null
+	"API_WEB_PUBLIC_ORIGIN": "",
 }
 
 // workerOf — настройки встроенного воркера wf-api (префикс WORKER_) так, как их соберёт процесс на стенде.

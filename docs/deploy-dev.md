@@ -45,6 +45,8 @@ River держит её бодрой (опросы и `LISTEN`) — вычисл
 | `API_IDENTITY_TOTP_ISSUER` | `WF dev` (в `render.yaml`) — имя в приложении-аутентификаторе; на проде — имя бренда (не финален) |
 | `API_LEGAL_DOCUMENTS` | заглушки `terms=0.1.0\|https://example.com/legal/terms,privacy=0.1.0\|https://example.com/legal/privacy` (в `render.yaml`; версия — semver, спека identity §3.16); настоящие тексты — сменой версии (игроки примут заново, спека identity §3.16). Пусто — отказ старта |
 | `API_IPGEO_DB` | не задана — файла DB-IP «IP to City Lite» на стенде нет, город по IP не определяется (спека identity §11.2 п. 8) |
+| `API_PUBLIC_PROFILE_CONSENT` | `draft-1\|https://example.com/legal/public-profile-consent` (в `render.yaml`) — версия и ссылка текста согласия на показ карточки игрока всем (спека players §11.2, план R7); настоящий текст юриста — новой версией. Пусто — включить показ всем нельзя (`422 players.consent_outdated`), уже публичные остаются; версия не 1–32 символа или ссылка не https — отказ старта |
+| `API_WEB_PUBLIC_ORIGIN` | `sync: false`, пуст до деплоя веба (план players, Task 10) — `share_url` в профиле `null`. Origin веба: схема и хост без пути, запроса и «/» в конце, иначе отказ старта |
 | `API_WELLKNOWN_APPLE_APP_IDS`, `API_WELLKNOWN_ANDROID` | не заданы — приложений в сторах нет, `/.well-known/*` отвечает 404 (спека identity §9.4, К4) |
 | `API_EMBED_WORKER` | `true` (в `render.yaml`) — встроенный воркер (раздел «Встроенный воркер»); **только стенд**, на своём сервере — `false` |
 | `API_SHUTDOWN_TIMEOUT` | `8s` (в `render.yaml`): остановка 8 + relay 2 + River мягко 8 + жёстко 5 = 23 с ≤ бюджета 25 с (`config.APIEmbeddedStopTime`, окно Render 30 с) |

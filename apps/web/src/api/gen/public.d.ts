@@ -5820,7 +5820,7 @@ export interface operations {
             };
             path: {
                 /**
-                 * @description Ник игрока из ссылки, как есть (форму проверяет сервер: неверная — тот же 404, а не 400); длиннее 64 символов — 400 validation.failed по полю path.nickname
+                 * @description Ник игрока из ссылки, как есть. Значение — percent-encoding UTF-8 по RFC 3986 (encodeURIComponent: кириллица и пробел кодируются); после декодирования — не длиннее 64 символов. Форму проверяет сервер: неверная или длиннее 64 символов после декодирования — тот же 404 players.not_found, а не 400. Длиннее 768 символов в кодировке (64 символа × 12) — 400 validation.failed по полю path.nickname
                  * @example kosta_10
                  */
                 nickname: string;

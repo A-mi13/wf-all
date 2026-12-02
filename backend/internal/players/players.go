@@ -6,6 +6,6 @@
 // собирает их в New, поэтому app корень не импортирует), правила — internal/domain, SQL — queries/ → internal/store.
 //
 // Ручки: публичные — internal/players/httpapi (встроены в internal/httpapi/public.Server), админские —
-// internal/players/admin (встроены в internal/httpapi/admin.Server); нулевые хендлеры отвечают 501 на каждую операцию,
-// пока этап плана её не реализует (pendingPlayers стражей TestNoStubOperations).
+// internal/players/admin (встроены в internal/httpapi/admin.Server); нулевые хендлеры (тесты конвейера) отвечают
+// 501 на каждую операцию, собранные сервер и admin-api — настоящие (страж TestNoStubOperations).
 package players

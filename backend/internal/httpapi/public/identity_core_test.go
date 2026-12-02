@@ -112,7 +112,10 @@ type coreCall struct {
 	rec *httptest.ResponseRecorder
 }
 
-func newCoreEnv(t *testing.T) *coreEnv {
+// coreOption — правка Options сборки coreEnv до NewHandler (часы — те же, что у сценариев identity): ручки players и др.
+type coreOption func(o *public.Options, clk *clocktest.Fake)
+
+func newCoreEnv(t *testing.T, opts ...coreOption) *coreEnv {
 	t.Helper()
 	pool := dbtest.NewPool(t)
 	clk := clocktest.New(time.Now().UTC().Truncate(time.Second))
@@ -159,9 +162,13 @@ func newCoreEnv(t *testing.T) *coreEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := public.NewHandler(log, public.Options{DB: pool, Tokens: tokens, Identity: ih,
+	o := public.Options{DB: pool, Tokens: tokens, Identity: ih,
 		Sessions: identity.NewSessionLoader(pool, clk), Limiter: ratelimit.Unlimited, RateRules: ratelimit.DefaultRules(),
-		Geo: &fakeGeo{}, AppVersions: &fakeVersions{}})
+		Geo: &fakeGeo{}, AppVersions: &fakeVersions{}}
+	for _, opt := range opts {
+		opt(&o, clk)
+	}
+	h, err := public.NewHandler(log, o)
 	if err != nil {
 		t.Fatal(err)
 	}
