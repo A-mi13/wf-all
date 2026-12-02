@@ -51,6 +51,12 @@ paths:
   import.meta.url)` Turbopack не отдаёт fs); каждое подмножество — своё имя семейства, `fontFamily` — список
   (под одним именем Satori второй файл не использует). Новый файл — и в `outputFileTracingIncludes`.
 - Логи веба без ПД: ни ника, ни IP, ни секрета в `console.*` и текстах ошибок (`unexpected(status)`).
+- **Превью не ходит в сеть.** Для символа вне переданных шрифтов `next/og` сам запрашивает `fonts.googleapis.com` с
+  этим текстом (ник — ПД третьему лицу), эмодзи — с CDN, а при сбое пишет текст в stderr; отключить это у
+  `ImageResponse` нельзя. Поэтому любой текст картинки (данные и подписи) рисуется, только если каждая кодовая точка
+  есть в cmap загруженных `.woff` его начертания (`glyphs.ts`: `woffCodepoints`, `covered`); иначе этого текста на
+  картинке нет (ник остаётся в `og:title`). `unicode-range` подмножеств для этого не годится — он шире реальных
+  глифов. Новая подпись превью — в тест «подписи превью из локалей покрыты» (`glyphs.test.ts`).
 
 ## Ссылки в приложение
 `/.well-known/apple-app-site-association` (`WEB_IOS_APP_IDS`) и `/.well-known/assetlinks.json` (`WEB_ANDROID_APPS`,
@@ -64,4 +70,6 @@ paths:
   и ручка версий), та же сборка без `WEB_PUBLIC_ORIGIN` (порт 3192) и
   `next build && next start` (`e2e/next-prod.ts`, порт 3190, сборка в `.next/e2e-card` без проверки типов). На
   `next dev` кэша данных нет — стражи отзыва там вакуумны. Вывод `next start` пишется в
-  `.next/e2e-card/next-start.log`, последний сценарий ищет в нём ники, IP и секрет.
+  `.next/e2e-card/next-start.log`, последний сценарий ищет в нём ники, IP и секрет. Серверы `next start` идут с
+  `NODE_OPTIONS=--import=e2e/outbound-hook.ts`: исходящий http(s)-запрос не к моку записывается в
+  `.next/e2e-card/outbound.log` и обрывается; сценарий «превью ника вне шрифтов» требует пустой файл.

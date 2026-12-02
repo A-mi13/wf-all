@@ -4,7 +4,16 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import type { components } from '../src/api/gen/public';
-import { BARE_ORIGIN, BFF_SECRET, CARD_LOG, CARD_ORIGIN, CDN_HEADER, IOS_APP_ID } from './card-env';
+import { existsSync } from 'node:fs';
+import {
+  BARE_ORIGIN,
+  BFF_SECRET,
+  CARD_LOG,
+  CARD_ORIGIN,
+  CDN_HEADER,
+  IOS_APP_ID,
+  OUTBOUND_LOG,
+} from './card-env';
 import { MOCK_API, type MockReply, type MockRequest } from './mock-api';
 
 type PublicPlayerCard = components['schemas']['PublicPlayerCard'];
@@ -353,6 +362,26 @@ test('превью: допустимый ник из 20 символов (сам
   }
 });
 
+// Ники письменностей вне шрифтов превью (identity разрешает любые буквы) и эмодзи: next/og догрузил бы для них шрифт
+// из Google Fonts или картинку с CDN, отправив ник третьему лицу (ревью Task 9, раунд 2).
+const FOREIGN_NICKS = ['Αλέξανδρος', '李小龙', 'kosta⚽'];
+
+test('превью ника вне шрифтов — 200 без исходящих запросов сервера (Google Fonts, CDN эмодзи)', async ({
+  request,
+}) => {
+  for (const nick of FOREIGN_NICKS) {
+    await mock.set(nick, card(nick, { city: { id: 'x', slug: 'athina', name: 'Αθήνα' } }));
+    const res = await request.get(`/p/${encodeURIComponent(nick)}/opengraph-image`);
+    expect(res.status(), nick).toBe(200);
+    expect(pngSize(await res.body())).toEqual({ width: 1200, height: 630 });
+    // ник остаётся в og:title страницы — это мета-текст, без сетевых запросов
+    const html = await (await request.get(`/p/${encodeURIComponent(nick)}`)).text();
+    expect(html).toContain(`content="${ru.player.title.replace('{nickname}', nick)}"`);
+  }
+  const outbound = existsSync(OUTBOUND_LOG) ? readFileSync(OUTBOUND_LOG, 'utf8') : '';
+  expect(outbound).toBe('');
+});
+
 // Последним: лог накоплен всеми сценариями выше.
 test('в выводе сервера Next нет ников, IP гостя и секрета BFF', async () => {
   const log = readFileSync(CARD_LOG, 'utf8');
@@ -366,6 +395,8 @@ test('в выводе сервера Next нет ников, IP гостя и с
     'костя_10',
     encodeURIComponent('Костя_10'),
     'ghost_404',
+    ...FOREIGN_NICKS,
+    ...FOREIGN_NICKS.map(encodeURIComponent),
     GUEST_IP,
     FORGED_IP,
     BFF_SECRET,

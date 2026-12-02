@@ -9,6 +9,7 @@ import { tokens } from '@wf/tokens';
 import { getTranslations } from 'next-intl/server';
 import { ImageResponse } from 'next/og';
 import { loadCard, unexpected } from './card';
+import { covered, woffCodepoints } from './glyphs';
 import { NICK_BOX, nickFontSize } from './meta';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,9 @@ const FACES = [
 const familyList = (family: string) => SUBSETS.map((sub) => `'${family} ${sub}'`).join(', ');
 
 type Font = { name: string; data: Buffer; weight: 500 | 600 | 700; style: 'normal' };
-let assets: Promise<Font[]> | undefined;
+// глифы начертания — объединение cmap его подмножеств: текст рисуется, только если весь в них (glyphs.ts)
+type Glyphs = Record<'oswald600' | 'manrope500' | 'manrope700', Set<number>>;
+let assets: Promise<{ fonts: Font[]; glyphs: Glyphs }> | undefined;
 
 function loadAssets() {
   assets ??= (async () => {
@@ -44,7 +47,21 @@ function loadAssets() {
         })),
       ),
     );
-    return fonts;
+    const glyphsOf = (file: string, weight: number) => {
+      const set = new Set<number>();
+      for (const f of fonts) {
+        if (f.weight === weight && f.name.toLowerCase().startsWith(file)) {
+          for (const c of woffCodepoints(f.data)) set.add(c);
+        }
+      }
+      return set;
+    };
+    const glyphs: Glyphs = {
+      oswald600: glyphsOf('oswald', 600),
+      manrope500: glyphsOf('manrope', 500),
+      manrope700: glyphsOf('manrope', 700),
+    };
+    return { fonts, glyphs };
   })();
   // сбой чтения не залипает: следующий запрос прочитает файлы заново
   assets.catch(() => (assets = undefined));
@@ -84,15 +101,28 @@ export default async function Image({ params }: { params: Promise<{ nickname: st
     throw unexpected(res.status);
   }
   const { card } = res;
-  const [fonts, t, app] = await Promise.all([
+  const [{ fonts, glyphs }, t, app] = await Promise.all([
     loadAssets(),
     getTranslations('player'),
     getTranslations('app'),
   ]);
-  const skill = card.effective_skill ? t(`skill.${card.effective_skill}`) : null;
-  const line = [t(`position.${card.primary_position}`), card.city?.name]
-    .filter(Boolean)
-    .join(t('separator'));
+  // Текст вне глифов загруженных шрифтов в картинку не попадает: иначе next/og запросит для него Google Fonts
+  // (ник, город — ПД третьему лицу) или CDN эмодзи и при сбое сети напишет текст в лог (ревью Task 9, раунд 2).
+  // Ник остаётся в og:title страницы — это мета-текст без сетевых запросов.
+  const fit = (text: string | null | undefined, set: Set<number>) =>
+    text && covered(text, set) ? text : null;
+  const nickname = fit(card.nickname, glyphs.oswald600);
+  const skill = fit(card.effective_skill && t(`skill.${card.effective_skill}`), glyphs.manrope700);
+  const line = fit(
+    [
+      fit(t(`position.${card.primary_position}`), glyphs.manrope500),
+      fit(card.city?.name, glyphs.manrope500),
+    ]
+      .filter(Boolean)
+      .join(t('separator')),
+    glyphs.manrope500,
+  );
+  const brand = fit(app('title'), glyphs.oswald600);
 
   return new ImageResponse(
     <div
@@ -135,21 +165,27 @@ export default async function Image({ params }: { params: Promise<{ nickname: st
           <img src={AVATAR} width={180} height={180} alt="" />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', width: NICK_BOX }}>
-          <div
-            style={{
-              fontFamily: familyList('Oswald'),
-              fontWeight: 600,
-              // кегль по длине: ник одной строкой целиком в колонке (ревью I1)
-              fontSize: nickFontSize(card.nickname),
-              lineHeight: 1.1,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {card.nickname}
-          </div>
-          <div style={{ marginTop: 12, fontWeight: 500, fontSize: 40, color: dark('text-muted') }}>
-            {line}
-          </div>
+          {nickname && (
+            <div
+              style={{
+                fontFamily: familyList('Oswald'),
+                fontWeight: 600,
+                // кегль по длине: ник одной строкой целиком в колонке (ревью I1)
+                fontSize: nickFontSize(nickname),
+                lineHeight: 1.1,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {nickname}
+            </div>
+          )}
+          {line && (
+            <div
+              style={{ marginTop: 12, fontWeight: 500, fontSize: 40, color: dark('text-muted') }}
+            >
+              {line}
+            </div>
+          )}
           {skill && (
             <div style={{ display: 'flex', marginTop: 24 }}>
               <div
@@ -176,7 +212,7 @@ export default async function Image({ params }: { params: Promise<{ nickname: st
           color: dark('accent-ink'),
         }}
       >
-        {app('title')}
+        {brand}
       </div>
     </div>,
     { ...size, fonts, headers: { 'Cache-Control': 'public, max-age=60' } },

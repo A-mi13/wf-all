@@ -16,7 +16,10 @@ if (!port || !logPath) throw new Error('next-prod: нужны NEXT_PORT и NEXT_
 // чтобы прогон e2e не оставлял правку в рабочем дереве
 const nextEnv = new URL('../next-env.d.ts', import.meta.url);
 const nextEnvBefore = readFileSync(nextEnv);
-const build = spawnSync(process.execPath, [next, 'build'], { stdio: 'inherit' });
+// сборка — без хука сети из NODE_OPTIONS (он нужен только серверу, e2e/outbound-hook.ts)
+const buildEnv = { ...process.env };
+delete buildEnv.NODE_OPTIONS;
+const build = spawnSync(process.execPath, [next, 'build'], { stdio: 'inherit', env: buildEnv });
 writeFileSync(nextEnv, nextEnvBefore);
 if (build.status !== 0) process.exit(build.status ?? 1);
 
