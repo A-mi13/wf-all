@@ -64,6 +64,26 @@ paths:
   три колонки + `version`, `updated_at` — колоночный `UPDATE` роли `admin`) → событие `fields_cleared` → аудит. Уже пустые
   поля — `200` без записи версии и события, журнал пишется. `other` без комментария (пусто или пробелы) — `422
   body.comment required`.
+- **HTTP-слой (Task 5).** `players/httpapi`: `New(players.Service) Handler`, нулевой — 501. PATCH профиля
+  разбирается по `json.RawMessage` (`parsePatch`, R1): поля нет — не `Set`, `null` — `Set+Null`, значение — `Set+V`;
+  `show_age: null` — `false` (контракт). Сырое тело кладёт в ctx звено `RawBody` chi-обёртки public
+  (`ChiServerOptions.Middlewares`) — только у `updateMyPlayerProfile` (`operationId` сравнивается без учёта регистра:
+  oapi-codegen зашивает его с заглавной); strict-сервер тело не отдаёт, без звена — 500 (`errNoRawBody`). Новое поле
+  `PlayerProfileUpdate` — имя в `patchFields` и строка `opt` (страж `TestPatchFieldsMatchContract`).
+- **Кэш:** свои операции и `getPlayerCard` — `Cache-Control: private, no-store`; `getPublicPlayerCard` — `no-store`
+  (кэш только у страницы веба). Стражи — `TestOwnNoStore`, `TestPublicCardNoStore`.
+- **Ник в пути публичной карточки** — валидатор контракта видит параметры пути в percent-encoding (роутер kin-openapi),
+  поэтому `maxLength` параметра — 768 (64 × 12, как `X-WF-Lookup-Nickname`); предел 64 символа после декодирования даёт
+  форма ника в сервисе — единый 404 (`TestPublicCardEncodedNickname`).
+- **Вид клиента в журнале согласий** — только `peer.From(ctx).ViaBFF` (`web`, иначе `mobile`), не тело и не principal
+  (`TestPlayersHTTPClientKind`). Язык города — `i18n.Negotiate(Accept-Language)`; нет поддерживаемого — `""`.
+- **Конфиг:** `API_PUBLIC_PROFILE_CONSENT` (`<версия 1–32>|<https>`) и `API_WEB_PUBLIC_ORIGIN` (`http(s)://хост[:порт]`
+  без пути) — строки `config.API.Players`; разбор — `players.ParseConsent` / `ParseWebOrigin` в `cmd/api` до базы,
+  ошибка — с именем ключа. На стенде origin — в панели (`sync: false`: `*ORIGIN*` считается адресом); в
+  `deploy/server/api.env.example` origin только комментарием (CI копирует шаблон и стартует api).
+- **Тесты конвейера public:** сборка — `newCoreEnv(t, withPlayers(geo))` (`public/players_http_test.go`); посев — SQL
+  (`seedPlayer`): `playerstest` из `httpapi` не импортируется (archtest проверяет и тестовые импорты); запрос,
+  нарушающий контракт, — через `invalid(…)` мимо `e.v`.
 - **Тесты.** Посев — `playerstest` (`SeedCity` — коды стран не из справочника, например `XQ`; `SeedUser`, `SeedProfile`),
   порты — `RelatedTo`, `FailingAccess`; откат «после журнала» — триггер на `outbox` (`failOutbox` в тестах корня), не
   хук в коде. Golden событий — `testdata/events` (`-update`, затем prettier).

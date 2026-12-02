@@ -126,7 +126,7 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
   (план identity I-1, R2, R17) — их удаляет последняя задача плана I-3. `players`: `public.Server` встраивает
   `players/httpapi.Handler` (`Options.Players`), `admin.Server` — `*players/admin.Handler` (`Options.Players` =
   `playersadmin.New(players.NewAdmin(…))`, nil — нулевой) через псевдонимы `playersHandler`; нулевые отвечают 501;
-  admin-часть `pendingPlayers` удалена (Task 6 плана players), в public — до Task 5. Тест прав и `TestNoStubOperations`
+  `pendingPlayers` удалён: admin — Task 6, public — Task 5 плана players. Тест прав и `TestNoStubOperations`
   идут на настоящем `livePlayers`. Тест прав admin передаёт
   обязательные заголовки операций (`opsHeaders`: `X-WF-Lookup-Email`, `X-WF-Lookup-Nickname`, `X-WF-Access-Reason` — иначе валидатор отвечает 400
   до права); кодировку заголовков стережёт `TestLookupHeadersEncoding`. Значения `X-WF-Lookup-Email`,
