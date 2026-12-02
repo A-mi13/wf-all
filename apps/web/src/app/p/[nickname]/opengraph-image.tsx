@@ -9,6 +9,7 @@ import { tokens } from '@wf/tokens';
 import { getTranslations } from 'next-intl/server';
 import { ImageResponse } from 'next/og';
 import { loadCard, unexpected } from './card';
+import { NICK_BOX, nickFontSize } from './meta';
 
 export const dynamic = 'force-dynamic';
 export const size = { width: 1200, height: 630 };
@@ -133,13 +134,15 @@ export default async function Image({ params }: { params: Promise<{ nickname: st
           {/* eslint-disable-next-line @next/next/no-img-element -- Satori рисует только <img>, next/image здесь нет */}
           <img src={AVATAR} width={180} height={180} alt="" />
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', width: NICK_BOX }}>
           <div
             style={{
               fontFamily: familyList('Oswald'),
               fontWeight: 600,
-              fontSize: 96,
+              // кегль по длине: ник одной строкой целиком в колонке (ревью I1)
+              fontSize: nickFontSize(card.nickname),
               lineHeight: 1.1,
+              whiteSpace: 'nowrap',
             }}
           >
             {card.nickname}

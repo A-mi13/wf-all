@@ -2,9 +2,6 @@
 // Без ISR и кэша данных: страница динамическая, запрос к API — no-store; отзыв согласия действует со следующего
 // запроса. Заголовки ответа: X-Robots-Tag — src/proxy.ts; Cache-Control ставит Next (`no-store` на 200, 404 и 307 —
 // шаг 1 плана; `public, max-age=60` страницы, разрешённый спекой, Next перезаписывает, и для отзыва это безопаснее).
-import '@fontsource/oswald/600.css';
-import '@fontsource/manrope/500.css';
-import '@fontsource/manrope/700.css';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { notFound, redirect } from 'next/navigation';

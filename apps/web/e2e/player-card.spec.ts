@@ -215,6 +215,16 @@ test('404 — статус 404, noindex, no-store, текст из локали'
   expect(res?.headers()['cache-control']).toContain('no-store');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(ru.player.notFound.title);
   await expectNoindexMeta(page);
+  // шрифт дизайна загружен и на 404 (CSS @fontsource — в layout маршрута /p), у body нет отступа браузера
+  // fonts.check без объявленного @font-face тоже true — проверяется загруженное начертание
+  const oswald = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(
+      (f) => f.family.replace(/["']/g, '') === 'Oswald' && f.status === 'loaded',
+    );
+  });
+  expect(oswald).toBe(true);
+  expect(await page.evaluate(() => getComputedStyle(document.body).margin)).toBe('0px');
   expect(await mock.requests('ghost_404')).toHaveLength(1);
   // на 404 карточки ручку версий не зовут
   expect((await mock.requests()).filter((r) => r.path.startsWith('/v1/app/'))).toHaveLength(0);
@@ -306,6 +316,41 @@ test('без WEB_PUBLIC_ORIGIN — og:image нет (а не ссылка на lo
   expect(html).toContain('property="og:title"');
   expect(html).not.toContain('og:image');
   expect(html).not.toContain('localhost');
+});
+
+// Светлые пиксели правее x: ник набран цветом text (#EAF2EC), фон, рамка и подписи — темнее.
+async function brightPixelsRightOf(page: Page, png: Buffer, fromX: number): Promise<number> {
+  await page.setContent('<canvas></canvas>');
+  return page.evaluate(
+    async ([src, x0]) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const cv = document.querySelector('canvas')!;
+      cv.width = img.width;
+      cv.height = img.height;
+      const ctx = cv.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(x0, 0, img.width - x0, img.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i]! + d[i + 1]! + d[i + 2]! > 600) n++;
+      return n;
+    },
+    ['data:image/png;base64,' + png.toString('base64'), fromX] as const,
+  );
+}
+
+test('превью: допустимый ник из 20 символов (самые широкие буквы) целиком внутри карточки', async ({
+  page,
+  request,
+}) => {
+  // внутренний край карточки: 1200 − поле страницы 64 − отступ карточки 56 = 1080
+  for (const nick of ['Ш'.repeat(20), 'W'.repeat(20), 'Константин_Иванов_10']) {
+    await mock.set(nick, card(nick));
+    const res = await request.get(`/p/${encodeURIComponent(nick)}/opengraph-image`);
+    expect(res.status()).toBe(200);
+    expect(await brightPixelsRightOf(page, await res.body(), 1080), nick).toBe(0);
+  }
 });
 
 // Последним: лог накоплен всеми сценариями выше.

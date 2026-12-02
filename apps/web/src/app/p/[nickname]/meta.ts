@@ -15,6 +15,18 @@ export function previewBase(origin: string | undefined): { metadataBase: URL } |
   return { noImage: true };
 }
 
+// Ширина колонки текста превью: 1200 − поля 2×64 − отступы карточки 2×56 − аватар 240 − зазор 56.
+export const NICK_BOX = 664;
+const NICK_MAX = 96;
+
+// Кегль ника в превью: ник одной строкой целиком в колонке при любом допустимом нике (identity — до 20 символов).
+// Расчёт на худший случай — каждый символ шириной 1 em (самые широкие буквы Oswald 600 в Satori — до 0,97 em),
+// поэтому ширина ≤ NICK_BOX без измерения текста; короткий ник — 96 px, как в макете.
+export function nickFontSize(nickname: string): number {
+  const n = Math.max(1, [...nickname].length);
+  return Math.min(NICK_MAX, Math.floor(NICK_BOX / n));
+}
+
 export type StoreLink = { platform: AppPlatform; url: string };
 
 // Кнопка магазина — только по непустому https store_url из успешного ответа ручки версий; ошибка, не-200 или
