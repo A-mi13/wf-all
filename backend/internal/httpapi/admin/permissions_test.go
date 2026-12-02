@@ -322,7 +322,10 @@ var liveOps = map[string]struct{}{"listAppVersions": {}, "putAppVersions": {}, "
 	"findPlayerByEmail": {}, "getAuthMethodsUsage": {},
 	// заявки в капитаны — план I-4, Task 4: заявки anyID нет — 404 сценария; поддержка на решениях — 403 конвейера
 	"listCaptainApplications": {}, "getCaptainApplication": {}, "getCaptainApplicationContact": {},
-	"approveCaptainApplication": {}, "rejectCaptainApplication": {}}
+	"approveCaptainApplication": {}, "rejectCaptainApplication": {},
+	// players (план players, Task 6, livePlayers): игрока anyID и ника kosta_10 нет — 404 сценария; поддержка на очистке
+	// — 403 конвейера
+	"findPlayerByNickname": {}, "getPlayerProfileAdmin": {}, "clearPlayerProfileFields": {}}
 
 func TestPermissionsAllOperations(t *testing.T) {
 	t.Parallel()
@@ -343,6 +346,7 @@ func TestPermissionsAllOperations(t *testing.T) {
 	o.Sessions = &fakeSessions{staff: sessions}
 	o.Geo = liveGeo(t, pools.As, o.Clock)
 	o.Identity = liveIdentity(t, pools.As, o.Clock)
+	o.Players = livePlayers(pools.As, o.Clock)
 	h := newHandler(t, o)
 
 	for _, v := range cityRowViolations(spec, cityRows) {

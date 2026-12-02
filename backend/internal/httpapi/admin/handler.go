@@ -53,8 +53,8 @@ type Options struct {
 	// Identity — операции тега identity (identityadmin.New; действия подтверждения — RegisterApprovals в том же реестре
 	// до Validate). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Identity *identityHandler
-	// Players — операции тега players (план players, Task 6). nil — нулевой хендлер: 501 на каждую операцию
-	// (pendingPlayers).
+	// Players — операции тега players (playersadmin.New, план players Task 6). nil — нулевой хендлер: 501 на каждую
+	// операцию (тесты конвейера).
 	Players *playersHandler
 	Clock   clock.Clock // негативный кэш сессий
 	// Approvals — подтверждения вдвоём (*approvals.Service после RegisterApprovals модулей, сборка 10c):
@@ -185,8 +185,7 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	if idh == nil {
 		idh = &identityHandler{}
 	}
-	// players — собранный хендлер или нулевой (501 на каждую операцию до реализации: план players, Task 1;
-	// pendingPlayers в pending_players_test.go)
+	// players — собранный хендлер или нулевой (501 на каждую операцию: тесты конвейера; cmd/admin-api собирает настоящий)
 	ph := o.Players
 	if ph == nil {
 		ph = &playersHandler{}

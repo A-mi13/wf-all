@@ -1,37 +1,43 @@
 // Package admin — ручки модуля players в админке (тег players контракта admin, спека players §7.2): поиск игрока по
 // нику, игровой профиль без ПД, очистка свободного текста профиля. Handler встраивается в internal/httpapi/admin.Server
-// указателем: тег операции = модуль-реализатор (apitest.TagViolations).
-//
-// План players, Task 1 (контракт до кода): нулевое значение Handler — каждая операция отвечает 501
-// http.not_implemented; такие операции — в pendingPlayers стража TestNoStubOperations (internal/httpapi/admin).
-// Настоящие ручки на админском сервисе players — Task 6.
+// указателем: тег операции = модуль-реализатор (apitest.TagViolations). Тонкие ручки: сотрудник и заголовки ПД
+// (platform/pdheader) → players.AdminService → ответ контракта. Ник и причина — только в памяти запроса: в журнал
+// запросов заголовки не пишутся, причина — только audit_log.reason.
 package admin
 
 import (
 	"context"
 	"net/http"
 
-	"wf/backend/internal/httpapi/admin/oapi"
+	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
+	"wf/backend/internal/players"
 )
 
-// Handler — админские ручки players. Нулевое значение — заглушка: каждая операция отвечает 501.
-type Handler struct{}
+// Handler — админские ручки players. Нулевое значение — заглушка: каждая операция отвечает 501 (тесты конвейера с
+// нулевыми хендлерами); собранный New — на players.AdminService.
+type Handler struct{ svc players.AdminService }
 
-// errNotImplemented — ответ операции, которую этап плана ещё не реализовал.
-var errNotImplemented = httpx.NewError(http.StatusNotImplemented, httpx.CodeNotImplemented)
+// New — ручки на админском сервисе players (cmd/admin-api: players.NewAdmin на пуле admin).
+func New(svc players.AdminService) *Handler { return &Handler{svc: svc} }
 
-// FindPlayerByNickname — GET /v1/players/lookup.
-func (*Handler) FindPlayerByNickname(context.Context, oapi.FindPlayerByNicknameRequestObject) (oapi.FindPlayerByNicknameResponseObject, error) {
-	return nil, errNotImplemented
+// cachePrivate — ответы с ПД не кэшируются (контракт: CachePrivate).
+const cachePrivate = "private, no-store"
+
+var (
+	errNotImplemented  = httpx.NewError(http.StatusNotImplemented, httpx.CodeNotImplemented)
+	errUnauthenticated = httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthenticated)
+	errNoBody          = httpx.NewFieldError("body", "required") // тело обязательно — валидатор отверг бы раньше
+)
+
+// staffOf — сотрудник запроса (конвейер ставит его до хендлера; нет — 401).
+func staffOf(ctx context.Context) (*auth.Staff, error) {
+	st, ok := auth.StaffFrom(ctx)
+	if !ok || st == nil {
+		return nil, errUnauthenticated
+	}
+	return st, nil
 }
 
-// GetPlayerProfileAdmin — GET /v1/players/profiles/{userId}.
-func (*Handler) GetPlayerProfileAdmin(context.Context, oapi.GetPlayerProfileAdminRequestObject) (oapi.GetPlayerProfileAdminResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-// ClearPlayerProfileFields — POST /v1/players/profiles/{userId}/clear-fields.
-func (*Handler) ClearPlayerProfileFields(context.Context, oapi.ClearPlayerProfileFieldsRequestObject) (oapi.ClearPlayerProfileFieldsResponseObject, error) {
-	return nil, errNotImplemented
-}
+// ready — собран ли хендлер (нулевой — 501).
+func (h *Handler) ready() bool { return h != nil && h.svc != nil }

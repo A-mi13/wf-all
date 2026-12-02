@@ -59,8 +59,8 @@ func TestStubAnswersNotImplementedThroughPipeline(t *testing.T) {
 	}
 }
 
-// Все 54 операции (33 плана A и 21 плана B) собраны в Server (операции platform — свои, staff и geo — встроенные
-// хендлеры модулей). У нулевого Server{} (нулевые хендлеры — тесты конвейера; cmd/admin-api собирает
+// Все 68 операций (33 плана A, 21 плана B, 11 identity, 3 players) собраны в Server (операции platform — свои, staff,
+// geo, identity и players — встроенные хендлеры модулей). У нулевого Server{} (нулевые хендлеры — тесты конвейера; cmd/admin-api собирает
 // настоящие) каждая — через strict-middleware модуля staff, который подключает NewHandler, — отвечает 501
 // http.not_implemented: операции staff — из Middleware нулевого хендлера (Task 10a), остальные — проверка
 // нулевого хендлера geo и операций платформы.

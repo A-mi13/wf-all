@@ -57,7 +57,7 @@ func identityDeps(pool *pgxpool.Pool, clk clock.Clock, rc *river.Client[pgx.Tx])
 // staff (сессии, LinkedUserID, хук замка акторов), geo и identity в одном реестре подтверждений — как в сборке
 // cmd/admin-api; пул сценариев — роль admin.
 
-// newIdentityStaffEnv — staffEnv с собранными geo и identity (действия обоих — в реестре staff до Validate).
+// newIdentityStaffEnv — staffEnv с собранными geo, identity (действия обоих — в реестре staff до Validate) и players.
 func newIdentityStaffEnv(t *testing.T) *staffEnv {
 	t.Helper()
 	var (
@@ -76,6 +76,7 @@ func newIdentityStaffEnv(t *testing.T) *staffEnv {
 			t.Fatal(err)
 		}
 		o.Identity = ih
+		o.Players = livePlayers(o.DB, o.Clock) // players админки (план players, Task 6)
 	})
 	gh.RegisterApprovals(e.reg, e.approvals)
 	ih.RegisterApprovals(e.reg, e.approvals)

@@ -89,7 +89,7 @@ paths:
   MAC устройства (`API_IDENTITY_DEVICE_KEYS`) переписывается текущим ключом лениво — при refresh (`rekeyDevice`) и
   входе (`upsertDevice`). Порядок ротации — `docs/deploy-dev.md`.
 - **Капитанство (план I-4, спека §3.12, §7, §10; решения плана R1–R42).** Порты условий — на этапе сборки, не env:
-  прод (`captaincy_prod.go`, `!wf_e2e`) — `UnavailableCheck` по обоим именам, тег `wf_e2e` (`captaincy_e2e.go` в
+  прод (`captaincy_prod.go`, `!wf_e2e`) — `players.ProfileCompleteCheck()` и `UnavailableCheck(teams.city_captaincy)` (план players R6), тег `wf_e2e` (`captaincy_e2e.go` в
   `cmd/api`, `cmd/admin-api`) — тестовые; набор сверяет `ValidateCaptainChecks` при старте; в `backend/Dockerfile` тега
   нет. Проверка файлов с тегом — `go vet -tags wf_e2e ./cmd/api ./cmd/admin-api` (в `backend:lint`), тесты —
   `go test -tags wf_e2e -run TestCaptainChecksE2EBuild ./cmd/api ./cmd/admin-api` (в `backend:test`). Условия — одно правило `evaluateCaptaincy` (экран, подача, карточка, одобрение);
@@ -98,7 +98,7 @@ paths:
   перечитанные в tx; версия ≠ `auth.Staff.Version` — 403), затем `role_assignments`; тот же порт — у исполнителя
   `identity.mfa_reset`. Порядок замков (R7): `users` → `sessions` → … → `captain_applications` → `role_assignments` →
   `mfa_resets` → коды. Свободные поля заявки и комментарий решения — без управляющих и невидимых (`\n`, `\t` — только в
-  `note`); заголовки `X-WF-*` — `admin/headers.go`. Бан и статус: один предикат «заблокирован» `a.blocked` (R36);
+  `note`); заголовки `X-WF-*` — `admin/headers.go` поверх общего `platform/pdheader` (план players R2). Бан и статус: один предикат «заблокирован» `a.blocked` (R36);
   истечение бана — `expireBanTx` в чистке, входе (`finishLoginAs`) и отмене удаления (R12; истёкший бан — не блок);
   живая `login` ⇔ `banned` (R42). Вставка кода — `ON CONFLICT DO NOTHING` без цели (предикаты индексов не повторять:
   `42P10`); письмо «вы капитан» — только при живом допуске по заявке.

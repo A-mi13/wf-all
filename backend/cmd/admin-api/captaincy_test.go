@@ -11,26 +11,59 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"wf/backend/internal/identity"
+	"wf/backend/internal/platform/testkit/dbtest"
 )
 
-// Прод-сборка (без тега wf_e2e) подключает для обоих портов условий капитанства только «недоступно» (спека identity
-// §10.3, К1, R4 плана I-4): ровно RequiredCaptainChecks, каждый — checks_unavailable; пакет identitytest в
-// зависимостях бинарника отсутствует.
+// Прод-сборка (без тега wf_e2e; спека players §10.2, план players R6): ровно RequiredCaptainChecks;
+// players.profile_complete — настоящая проверка (на транзакции тестовой базы под ролью admin: нет строки профиля —
+// profile_incomplete, основная позиция задана — выполнено), teams.city_captaincy — «недоступно» до teams (к базе не
+// обращается). Тестовые пакеты identitytest и playerstest в зависимостях бинарника отсутствуют.
 func TestCaptainChecksProdBuild(t *testing.T) {
 	t.Parallel()
 	cs := captainChecks()
 	if err := identity.ValidateCaptainChecks(cs); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range cs {
-		reason, ok, err := c.Check(context.Background(), nil, uuid.New(), uuid.New())
-		if err != nil || ok || reason != "checks_unavailable" {
-			t.Errorf("%s: %q %v %v — прод-сборка обходит правило капитанства", c.Name(), reason, ok, err)
+	pools := dbtest.NewPoolsAs(t, "admin")
+	ctx := context.Background()
+	var bare, done uuid.UUID
+	for nick, id := range map[string]*uuid.UUID{"cap_bare": &bare, "cap_done": &done} {
+		if err := pools.Owner.QueryRow(ctx, `INSERT INTO users (email, email_verified_at, nickname, birth_date)
+			VALUES ($1 || '@example.com', now(), $1, '2000-01-01') RETURNING id`, nick).Scan(id); err != nil {
+			t.Fatal(err)
 		}
 	}
-	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", ".")
+	if _, err := pools.Owner.Exec(ctx, `INSERT INTO player_profiles (user_id, primary_position, created_at, updated_at)
+		VALUES ($1, 'MID', now(), now())`, done); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cs {
+		switch c.Name() {
+		case identity.CheckProfileComplete:
+			if err := pgx.BeginTxFunc(ctx, pools.As, pgx.TxOptions{}, func(tx pgx.Tx) error {
+				reason, ok, err := c.Check(ctx, tx, bare, uuid.New())
+				if err != nil || ok || reason != "profile_incomplete" {
+					t.Errorf("%s без профиля: %q %v %v", c.Name(), reason, ok, err)
+				}
+				reason, ok, err = c.Check(ctx, tx, done, uuid.New())
+				if err != nil || !ok || reason != "" {
+					t.Errorf("%s с позицией: %q %v %v — прод-сборка не проверяет профиль", c.Name(), reason, ok, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			reason, ok, err := c.Check(ctx, nil, uuid.New(), uuid.New())
+			if err != nil || ok || reason != "checks_unavailable" {
+				t.Errorf("%s: %q %v %v — прод-сборка обходит правило капитанства", c.Name(), reason, ok, err)
+			}
+		}
+	}
+	cmd := exec.CommandContext(ctx, "go", "list", "-deps", ".")
 	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0")
 	out, err := cmd.Output()
 	if err != nil {
@@ -40,10 +73,14 @@ func TestCaptainChecksProdBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := strings.Fields(string(out))
-	if !slices.Contains(deps, "wf/backend/internal/identity") {
-		t.Fatal("go list не вернул identity — проверка вхолостую")
+	for _, want := range []string{"wf/backend/internal/identity", "wf/backend/internal/players"} {
+		if !slices.Contains(deps, want) {
+			t.Fatalf("go list не вернул %s — проверка вхолостую", want)
+		}
 	}
-	if slices.Contains(deps, "wf/backend/internal/identity/identitytest") {
-		t.Fatal("прод-бинарник тянет identity/identitytest")
+	for _, bad := range []string{"wf/backend/internal/identity/identitytest", "wf/backend/internal/players/playerstest"} {
+		if slices.Contains(deps, bad) {
+			t.Fatalf("прод-бинарник тянет %s", bad)
+		}
 	}
 }

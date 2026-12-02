@@ -117,20 +117,22 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
 - `admin.Server` встраивает `*staff/admin.Handler` и `*geo/admin.Handler` указателями через псевдонимы (`staffHandler`,
   `geoHandler`: оба типа называются `Handler`; методы — с указателем-получателем); `Options.Staff`/`Options.Geo`
   обязательны. Заглушек в собранном сервере нет (страж `TestNoStubOperations`: каждая операция контракта на
-  собранных staff, geo, identity и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его Task 16,
-  список identity admin — в Task 12 плана I-4, R1: admin строгий, без списка; временное исключение — `pendingPlayers`
-  плана players, ниже). `public.Server` встраивает
+  собранных staff, geo, identity, players и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его
+  Task 16, список identity admin — в Task 12 плана I-4, R1, `pendingPlayers` admin — в Task 6 плана players: admin
+  строгий, без списка). `public.Server` встраивает
   `identity/httpapi.Handler`, `admin.Server` — `*identity/admin.Handler` (с Task 17 плана I-2) через псевдоним
   `identityHandler` — нулевой отвечает `501 http.not_implemented`. В public временный `pendingOps` = ровно `pendingI3`
   (14 операций I-3; `TestCoreOpsNotStub`) с `pendingOpsAtFreeze`, хэшем и стражем истечения `TestPendingOpsExpire`
   (план identity I-1, R2, R17) — их удаляет последняя задача плана I-3. `players`: `public.Server` встраивает
-  `players/httpapi.Handler` (`Options.Players`), `admin.Server` — `*players/admin.Handler` (`Options.Players`, nil —
-  нулевой) через псевдонимы `playersHandler`; нулевые отвечают 501, операции — во временных `pendingPlayers`
-  (`pending_players_test.go` public и admin, страж `TestPendingPlayersExpire`; опустошают Task 5 и Task 6 плана players). Тест прав admin передаёт
-  обязательные заголовки операций (`opsHeaders`: `X-WF-Lookup-Email`, `X-WF-Access-Reason` — иначе валидатор отвечает 400
-  до права); кодировку заголовков стережёт `TestLookupHeadersEncoding`. Значения `X-WF-Lookup-Email` и
-  `X-WF-Access-Reason` (ПД не в URL — план I-1, R19) декодирует модуль, а не конвейер (`identity/admin/headers.go`:
-  percent-decoding, битая кодировка — 400, управляющие и невидимые — 422 `format`); в журнал сервера и ошибки они не
+  `players/httpapi.Handler` (`Options.Players`), `admin.Server` — `*players/admin.Handler` (`Options.Players` =
+  `playersadmin.New(players.NewAdmin(…))`, nil — нулевой) через псевдонимы `playersHandler`; нулевые отвечают 501;
+  admin-часть `pendingPlayers` удалена (Task 6 плана players), в public — до Task 5. Тест прав и `TestNoStubOperations`
+  идут на настоящем `livePlayers`. Тест прав admin передаёт
+  обязательные заголовки операций (`opsHeaders`: `X-WF-Lookup-Email`, `X-WF-Lookup-Nickname`, `X-WF-Access-Reason` — иначе валидатор отвечает 400
+  до права); кодировку заголовков стережёт `TestLookupHeadersEncoding`. Значения `X-WF-Lookup-Email`,
+  `X-WF-Lookup-Nickname` и `X-WF-Access-Reason` (ПД не в URL — план I-1, R19) декодирует модуль, а не конвейер, общим
+  `platform/pdheader` (план players R2; identity — `identity/admin/headers.go` поверх него): percent-decoding, битая
+  кодировка — 400, управляющие и невидимые — 422 `format`, предел почты — 254 байта, ника — 64 руны; в журнал сервера и ошибки они не
   попадают — причина только в `audit_log.reason`, почта — нигде (спека identity §7.1).
   нулевые хендлеры и нулевой `Server{}` (тесты конвейера; cmd/admin-api с 10c собирает настоящие) —
   `501 http.not_implemented` без паники. Strict-middleware — `o.Staff.Middleware()` (операции тега staff: перевод

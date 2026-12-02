@@ -39,7 +39,7 @@ type Server struct {
 	// каждую операцию, ещё не реализованную этапом спеки (план I-1, R2; pendingOps)
 	*identityHandler
 	// тег players: поиск игрока по нику, профиль, очистка текста (Options.Players); нулевой хендлер отвечает 501 на
-	// каждую операцию (план players, Task 1; pendingPlayers)
+	// каждую операцию (тесты конвейера); собранный — playersadmin.New (план players, Task 6)
 	*playersHandler
 
 	// операции платформы; нулевые (Server{} в тестах конвейера) — 501 http.not_implemented

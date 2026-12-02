@@ -50,6 +50,20 @@ paths:
   `ResolveNickname`; `ReadPlayer` зовётся и для неразрешённого ника (`uuid.Nil`) — одна работа на ветках 404.
 - **Массив `play_time[]`** pgx без регистрации типа не читает: в SQL — `preferred_times::text[]`, запись —
   `(@preferred_times::text[])::play_time[]`.
+- **Админка (Task 6, спека §7).** `players.NewAdmin(AdminDeps{DB, Clock, StaffLinks}) AdminService` — сценарии
+  `internal/app/admin.go` под ролью `admin`, хендлер `players/admin` (`playersadmin.New`, сборка — `cmd/admin-api`).
+  Сотрудник — `auth.StaffFrom(ctx)`: права нет вовсе — `403`; игрок не найден, `deleted`, без города или
+  `Decide(право, город игрока) != Allow` — единый `404 players.not_found` (один `ReadPlayer` на каждой ветке; поиск зовёт
+  его и для неразрешённого ника с `uuid.Nil`). Заголовки ПД — `platform/pdheader` (ник — ≤ 64 **рун**, `pdheader.Runes`).
+  Журнал: `players.profile_read` и `players.lookup` — `audit.WriteRead` с причиной заголовка в `reason` (поиск без
+  результата — запись без объекта, `after {"result":"not_found"}`; ника в записи нет; профиль 404 — без записи);
+  `players.fields_cleared` — `after {fields, reason_code, version?}`, комментарий сотрудника — в `reason` (свободный
+  текст в `before/after` нельзя), прежнего текста нет. Очистка — одна `db.InTx`: игрок → `LockProfile` (строки нет — всё
+  пусто, заготовку `admin` не создаёт: `INSERT` у него нет) → `StaffLinks.LinkedUser` (связь и версия под `FOR SHARE`
+  учётки) → своя учётка `409 players.self_action` → версия ≠ `auth.Staff.Version` — `403` → `ClearProfileFields` (только
+  три колонки + `version`, `updated_at` — колоночный `UPDATE` роли `admin`) → событие `fields_cleared` → аудит. Уже пустые
+  поля — `200` без записи версии и события, журнал пишется. `other` без комментария (пусто или пробелы) — `422
+  body.comment required`.
 - **Тесты.** Посев — `playerstest` (`SeedCity` — коды стран не из справочника, например `XQ`; `SeedUser`, `SeedProfile`),
   порты — `RelatedTo`, `FailingAccess`; откат «после журнала» — триггер на `outbox` (`failOutbox` в тестах корня), не
   хук в коде. Golden событий — `testdata/events` (`-update`, затем prettier).
