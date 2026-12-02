@@ -12,6 +12,7 @@ import (
 	mediajobs "wf/backend/internal/media/jobs"
 	"wf/backend/internal/platform/periodic"
 	"wf/backend/internal/platform/queue"
+	playersjobs "wf/backend/internal/players/jobs"
 )
 
 // Непредвиденное 1 финального ревью: исполняющий клиент admin-api — от queue.MaintenanceConfig, как у воркера
@@ -24,7 +25,7 @@ func TestAdminRiverMaintenance(t *testing.T) {
 		t.Fatalf("настройки River admin-api мимо queue.MaintenanceConfig: %v", d)
 	}
 	if c.Workers != workers || len(c.Queues) != 1 || c.Queues[queue.Staff].MaxWorkers != staffMailWorkers ||
-		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic()) {
+		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic())+len(playersjobs.Periodic()) {
 		t.Fatalf("поля admin-api: %+v", c)
 	}
 }
@@ -40,13 +41,13 @@ func periodicIDs(jobs []*river.PeriodicJob) []string {
 }
 
 // R7 плана I-2: admin-api бывает лидером River и ставит периодику по своему списку — он равен общему (платформа +
-// identity + media), как у воркера (зеркало — TestPeriodicSameInBothBinaries в cmd/internal/workerhost): иначе, пока
-// лидер — admin-api, анонимизация, сбросы 2FA, чистка identity и media не ставились бы.
+// identity + media + players), как у воркера (зеркало — TestPeriodicSameInBothBinaries в cmd/internal/workerhost): иначе, пока
+// лидер — admin-api, анонимизация, сбросы 2FA, чистка identity и media, сверка удалённых players не ставились бы.
 func TestPeriodicSameInBothBinaries(t *testing.T) {
 	t.Parallel()
 	c := riverConfig(river.NewWorkers(), slog.New(slog.DiscardHandler))
-	want := periodicIDs(append(append(periodic.Jobs(), identityjobs.Periodic()...), mediajobs.Periodic()...))
-	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 8 {
+	want := periodicIDs(slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic()))
+	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 9 {
 		t.Fatalf("периодика admin-api %v, ждали %v", got, want)
 	}
 }

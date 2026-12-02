@@ -29,6 +29,7 @@ import (
 	"wf/backend/internal/platform/ratelimit"
 	"wf/backend/internal/platform/testkit/clocktest"
 	"wf/backend/internal/platform/testkit/rivertest"
+	playersjobs "wf/backend/internal/players/jobs"
 	"wf/backend/locales"
 )
 
@@ -55,7 +56,7 @@ func TestWorkerKinds(t *testing.T) {
 	}
 	idd := lazyIdentityDeps(t)
 	md := lazyMediaDeps(t, idd)
-	own, err := realWorkers(nil, reg, geojobs.Config{}, log, nil, idd, md)
+	own, err := realWorkers(idd.Pool, reg, geojobs.Config{}, log, nil, idd, md)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +78,7 @@ func TestWorkerKinds(t *testing.T) {
 		"media.process":              (&mediajobs.ProcessWorker{}).Timeout(nil),
 		"media.purge":                (&mediajobs.PurgeWorker{}).Timeout(nil),
 		"media.cleanup":              (&mediajobs.CleanupWorker{}).Timeout(nil),
+		"players.reconcile_deleted":  (&playersjobs.ReconcileWorker{}).Timeout(nil),
 	}
 	for _, k := range queue.WorkerKinds() {
 		d, ok := timeouts[k.Name]
@@ -84,7 +86,7 @@ func TestWorkerKinds(t *testing.T) {
 			t.Errorf("%s: срок в queue.WorkerKinds %s, у исполнителя %s (есть в таблице теста: %v)", k.Name, k.Timeout, d, ok)
 		}
 	}
-	all, err := allWorkers(nil, reg, geojobs.Config{}, log, nil, idd, md)
+	all, err := allWorkers(idd.Pool, reg, geojobs.Config{}, log, nil, idd, md)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,8 @@ func TestWorkerKindsQueues(t *testing.T) {
 		humancheck.CleanupArgs{}, idempotency.CleanupArgs{}, geojobs.ImportArgs{}, mail.SendArgs{},
 		identityjobs.MaintenanceArgs{}, identityjobs.AnonymizeArgs{}, identityjobs.MfaResetExecuteArgs{},
 		withOpts{mediajobs.ProcessArgs{}, mediajobs.ProcessInsertOpts()},
-		withOpts{mediajobs.PurgeArgs{}, mediajobs.PurgeInsertOpts()}, mediajobs.CleanupArgs{})
+		withOpts{mediajobs.PurgeArgs{}, mediajobs.PurgeInsertOpts()}, mediajobs.CleanupArgs{},
+		playersjobs.ReconcileDeletedArgs{})
 	c := defaultWorker(t)
 	if !c.GeoImportEnabled {
 		t.Fatal("по умолчанию импорт выключен")
@@ -192,7 +195,7 @@ func TestWorkerRiverMaintenance(t *testing.T) {
 		t.Fatalf("настройки River воркера мимо queue.MaintenanceConfig: %v", d)
 	}
 	if c.Workers != workers || c.Queues[queue.Events].MaxWorkers != 3 ||
-		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic()) {
+		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic())+len(playersjobs.Periodic()) {
 		t.Fatalf("поля воркера: %+v", c)
 	}
 }
@@ -209,13 +212,13 @@ func periodicIDs(jobs []*river.PeriodicJob) []string {
 }
 
 // R7 плана I-2: лидер River ставит периодику по своему списку, лидером бывает и admin-api — списки двух бинарников
-// равны общему: платформа + identity + media (план media, Task 10). Зеркало — TestPeriodicSameInBothBinaries в cmd/admin-api (оба сверяются с
+// равны общему: платформа + identity + media (план media, Task 10) + players (план players, Task 7). Зеркало — TestPeriodicSameInBothBinaries в cmd/admin-api (оба сверяются с
 // одним эталоном, значит, и между собой).
 func TestPeriodicSameInBothBinaries(t *testing.T) {
 	t.Parallel()
 	c := riverConfig(queue.Config(config.Queues{Maintenance: 1}), river.NewWorkers(), slog.New(slog.DiscardHandler))
-	want := periodicIDs(append(append(periodic.Jobs(), identityjobs.Periodic()...), mediajobs.Periodic()...))
-	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 8 {
+	want := periodicIDs(slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic()))
+	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 9 {
 		t.Fatalf("периодика воркера %v, ждали %v", got, want)
 	}
 }
@@ -258,15 +261,18 @@ func lazyMediaDeps(t *testing.T, idd identity.WorkerDeps) mediajobs.WorkerDeps {
 	return mediajobs.WorkerDeps{Pool: idd.Pool, Clock: idd.Clock, Registry: reg, Check: mediapurposes.Check(), Log: idd.Log}
 }
 
-// Подписчики воркера: media на удаление аккаунта (спека media §3.10) — в реестре relay и переигровки.
+// Подписчики воркера: media и players на удаление аккаунта (спека media §3.10, players §3.8) — в реестре relay и
+// переигровки (один реестр у отдельного воркера и встроенного режима api: оба собирает workerhost.Run).
 func TestWorkerSubscriptions(t *testing.T) {
 	t.Parallel()
 	reg, err := Subscriptions(slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := reg.Get("media.uploaders", "identity.user_deleted"); !ok {
-		t.Fatal("подписки media.uploaders на identity.user_deleted нет в реестре воркера")
+	for _, sub := range []string{"media.uploaders", "players.profiles"} {
+		if _, ok := reg.Get(sub, "identity.user_deleted"); !ok {
+			t.Fatalf("подписки %s на identity.user_deleted нет в реестре воркера", sub)
+		}
 	}
 }
 

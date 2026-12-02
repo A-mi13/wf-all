@@ -85,6 +85,17 @@ paths:
 - **Тесты конвейера public:** сборка — `newCoreEnv(t, withPlayers(geo))` (`public/players_http_test.go`); посев — SQL
   (`seedPlayer`): `playerstest` из `httpapi` не импортируется (archtest проверяет и тестовые импорты); запрос,
   нарушающий контракт, — через `invalid(…)` мимо `e.v`.
+- **Удаление (Task 7, спека §3.8, R8).** Период отмены (`pending_deletion`) — данные не трогаем (карточку скрывает
+  `hidden`). `identity.user_deleted` → подписчик `players.profiles` (`players/subscribers`, имя — ключ `event_inbox`, не
+  менять; `EveryEvent`) в транзакции доставки удаляет журнал согласий и профиль игрока; пустой `user_id` — ошибка
+  payload. Сверка — `players.reconcile_deleted` (`players/jobs`, очередь `maintenance`, периодика раз в сутки, уникальность
+  `ByPeriod` сутки, аргументы `{v: 1}`): профили и журналы пользователей со статусом `deleted` по `identity_read_users`
+  пачками по `ReconcileBatch` (500) **без замка** — `DELETE … WHERE user_id IN (SELECT … LIMIT n)` до пустой пачки
+  (`FOR UPDATE`/`SKIP LOCKED` требуют `UPDATE`, у `worker` его нет); параллельный подписчик безвреден. SQL —
+  `queries/cleanup.sql`. Регистрация — `cmd/internal/workerhost` (`Subscriptions`, `realWorkers`, `periodicJobs`: один код у
+  отдельного воркера и встроенного режима api), периодика — и в `riverConfig` `cmd/admin-api`; вид — строка в
+  `queue.WorkerKinds()`. Стражи — `TestSubscriberDeletesProfileAndConsents`, `TestReconcileDeleted` (под ролью `worker`),
+  `TestWorkerKinds`, `TestWorkerSubscriptions`, `TestPeriodicSameInBothBinaries` (оба бинарника).
 - **Тесты.** Посев — `playerstest` (`SeedCity` — коды стран не из справочника, например `XQ`; `SeedUser`, `SeedProfile`),
   порты — `RelatedTo`, `FailingAccess`; откат «после журнала» — триггер на `outbox` (`failOutbox` в тестах корня), не
   хук в коде. Golden событий — `testdata/events` (`-update`, затем prettier).
