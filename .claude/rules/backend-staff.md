@@ -185,11 +185,11 @@ paths:
   комментарий ≤ 500 — только в `audit_log.reason` («код: комментарий»), не в before/after. `display_name` приглашаемого
   (`validateInvitee`): 1–80 символов без крайних пробелов и `domain.DisplayNameOK` — отказ управляющих (Cc),
   форматирующих (Cf: bidi U+202A–202E и U+2066–2069, LRM/RLM, мягкий перенос, BOM, U+200B, теговые), Zl/Zp и невидимых
-  «пустых» символов (`isInvisible`, как у домена почты) → `400 validation.failed` по `body.display_name`, правило
+  «пустых» символов (`emailaddr.IsInvisible`, как у домена почты) → `400 validation.failed` по `body.display_name`, правило
   `format`; имя попадает в письма, подписи подтверждений и журнал. Невидимые допустимы только внутри эмодзи (волна 2,
   m1): ZWJ — между пиктограммами `Extended_Pictographic` (слева — с необязательными VS15/VS16 и модификатором тона, как
   GB11), VS15/VS16 — сразу после пиктограммы или основы кейкапа `0–9 # *`; прочие селекторы варианта — отказ; хотя бы
-  один видимый символ. Таблица свойства — `domain/pictographic.go` (в stdlib её нет; Unicode 15.0, страж формы
+  один видимый символ. Правило — `platform/displayname.OK` (общее с карточкой игрока, `DisplayNameOK` — обёртка), таблица свойства — `platform/displayname/pictographic.go` (в stdlib её нет; Unicode 15.0, страж формы
   `TestPictographicTable`). Исполнитель `staff.invite` повторяет `validateInvitee` после `execLocks` на обоих путях
   (новая учётка и `existing_id`): запрос мог ждать, пока правила ужесточили, — отказ `ErrStale` (`failed`, 409
   `platform.approval_stale`), не `FieldError` (`TestApproveInviteInvalidPayloadFails`). Исполнитель `staff.role_change`

@@ -41,6 +41,8 @@ func TestRulesConsistent(t *testing.T) {
 		"auth_apple": {GlobalOnly: true}, "auth_passkeys": {GlobalOnly: true}, "auth_apple_login": {GlobalOnly: true},
 		"auth_google_login": {GlobalOnly: true}, "auth_passkeys_login": {GlobalOnly: true},
 		"auth_google": {GlobalOnly: true, Requires: "auth_apple"},
+		// аварийный выключатель публичных карточек (спека players §11.1, R4)
+		"players_public_profiles": {GlobalOnly: true},
 	}
 	for k, r := range want {
 		if RuleOf(k) != r {

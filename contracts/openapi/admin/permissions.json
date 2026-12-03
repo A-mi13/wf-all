@@ -167,6 +167,16 @@
       "mutating": true
     },
     {
+      "key": "players.profiles.read",
+      "draft": false,
+      "mutating": false
+    },
+    {
+      "key": "players.profiles.moderate",
+      "draft": false,
+      "mutating": true
+    },
+    {
       "key": "pitches.pitches.moderate",
       "draft": true,
       "mutating": true

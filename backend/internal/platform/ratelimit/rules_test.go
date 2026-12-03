@@ -152,6 +152,25 @@ func TestDefaultRulesMediaClasses(t *testing.T) {
 	}
 }
 
+// Спека players §6.3 (план players, Task 1, значения — Task 5 «Interfaces»): profile_write — 30 в минуту игроку,
+// public_read — 600 в минуту адресу гостя (анонимная публичная карточка, краулеры превью из общих пулов адресов).
+func TestDefaultRulesPlayersClasses(t *testing.T) {
+	t.Parallel()
+	want := map[string]ratelimit.ClassPolicy{
+		"profile_write": {User: ratelimit.Policy{Limit: 30, Period: time.Minute, Burst: 10}},
+		"public_read":   {IP: ratelimit.Policy{Limit: 600, Period: time.Minute, Burst: 120}},
+	}
+	r := ratelimit.DefaultRules()
+	for class, w := range want {
+		if got, ok := r[class]; !ok || got != w {
+			t.Errorf("%s = %+v (есть: %v), want %+v", class, got, ok, w)
+		}
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseRules(t *testing.T) {
 	t.Parallel()
 	got, err := ratelimit.ParseRules("auth.ip=10/1m:5, default.device=off, upload.user=30/1h", ratelimit.DefaultRules())

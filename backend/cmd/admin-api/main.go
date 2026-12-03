@@ -48,6 +48,9 @@ import (
 	"wf/backend/internal/platform/queue"
 	"wf/backend/internal/platform/ratelimit"
 	"wf/backend/internal/platform/server"
+	playersmod "wf/backend/internal/players"
+	playersadmin "wf/backend/internal/players/admin"
+	playersjobs "wf/backend/internal/players/jobs"
 	"wf/backend/internal/staff"
 	staffadmin "wf/backend/internal/staff/admin"
 	"wf/backend/internal/staff/jobs"
@@ -203,6 +206,7 @@ type assembly struct {
 	geo       *geoadmin.Handler
 	geoDeps   geoadmin.Deps
 	identity  *identityadmin.Handler
+	players   *playersadmin.Handler
 	reg       *approvals.Registry
 	approvals *approvals.Service
 }
@@ -249,7 +253,10 @@ func assemble(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, ring *keys
 	if err := reg.Validate(); err != nil {
 		return assembly{}, fmt.Errorf("admin-api: реестр подтверждений: %w", err)
 	}
-	return assembly{deps: d, staff: h, geo: gh, geoDeps: gd, identity: ih, reg: reg, approvals: svc}, nil
+	// players (план players, Task 6): поиск по нику, профиль, очистка текста на пуле admin; связь «сотрудник → игрок»
+	// под замком очистки — тот же staffLinks (U5)
+	ph := playersadmin.New(playersmod.NewAdmin(playersmod.AdminDeps{DB: pool, Clock: d.Clock, StaffLinks: staffLinks{}}))
+	return assembly{deps: d, staff: h, geo: gh, geoDeps: gd, identity: ih, players: ph, reg: reg, approvals: svc}, nil
 }
 
 // background — фон сервера: исполняющий River-клиент (очередь staff — письма; периодика платформы
@@ -551,11 +558,11 @@ func checkKeys(ctx context.Context, h *staffadmin.Handler, keysLost bool, errOut
 
 // riverConfig — исполняющий клиент admin-api: обслуживание — общее с воркером (queue.ClientConfig от
 // queue.MaintenanceConfig, страж TestAdminRiverMaintenance), очередь — только staff, периодика — платформа, identity
-// и media, как у воркера (R7 плана I-2: став лидером, admin-api ставит и чистку, анонимизацию, сбросы 2FA identity — исполняет
+// media и players, как у воркера (R7 плана I-2: став лидером, admin-api ставит и чистку, анонимизацию, сбросы 2FA identity — исполняет
 // воркер; страж TestPeriodicSameInBothBinaries).
 func riverConfig(workers *river.Workers, log *slog.Logger) *river.Config {
-	return queue.ClientConfig(staffQueues(), workers, append(append(periodic.Jobs(), identityjobs.Periodic()...),
-		mediajobs.Periodic()...), log)
+	return queue.ClientConfig(staffQueues(), workers, append(append(append(periodic.Jobs(), identityjobs.Periodic()...),
+		mediajobs.Periodic()...), playersjobs.Periodic()...), log)
 }
 
 // staffQueues — очереди исполняющего клиента admin-api: только staff (у воркера её нет — TestAdminKindsQueues).
@@ -587,7 +594,9 @@ func newAdminHandler(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, pc 
 		Geo: a.geo,
 		// identity (сброс 2FA поддержкой, план I-2 Task 17): действие identity.mfa_reset — в том же реестре
 		Identity: a.identity,
-		Clock:    a.deps.Clock,
+		// players (план players, Task 6)
+		Players: a.players,
+		Clock:   a.deps.Clock,
 		// побудка wf-api (dev-стенд): команды оператора её не получают
 		Wake: admin.NewWaker(cfg.WakeAPIURL, nil, log),
 		// домен медиа — в img-src CSP статики (none — без него); тестовые ручки — только сборка wf_e2e

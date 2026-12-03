@@ -80,6 +80,7 @@ func allEvents() map[string]events.Event {
 
 // Конверт и payload каждого события равны golden-файлу: подписчики будущих модулей читают ровно эту схему.
 func TestEventPayloadsGolden(t *testing.T) {
+	t.Parallel()
 	evs := allEvents()
 	if len(evs) != len(identity.EventTypes()) {
 		t.Fatalf("конструкторов %d, событий в каталоге %d", len(evs), len(identity.EventTypes()))
@@ -135,6 +136,7 @@ func TestEventPayloadsGolden(t *testing.T) {
 // Payload — только идентификаторы (спека §8.1): ни почты, ни телефона, ни даты рождения, ни ника, ни IP — по ключам
 // JSON любой вложенности.
 func TestEventPayloadsNoPII(t *testing.T) {
+	t.Parallel()
 	banned := []string{"email", "phone", "birth", "nickname", "ip", "install", "token", "password"}
 	for name, e := range allEvents() {
 		raw, err := json.Marshal(e.Payload)
@@ -176,6 +178,7 @@ func jsonKeys(v any) []string {
 
 // Сверх 100 идентификаторов сессий в payload нет (спека §8.1): лишние отбрасываются, порядок сохраняется.
 func TestSessionsRevokedCap(t *testing.T) {
+	t.Parallel()
 	ids := make([]uuid.UUID, 150)
 	for i := range ids {
 		ids[i] = uuid.New()

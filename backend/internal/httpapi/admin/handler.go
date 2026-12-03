@@ -53,7 +53,10 @@ type Options struct {
 	// Identity — операции тега identity (identityadmin.New; действия подтверждения — RegisterApprovals в том же реестре
 	// до Validate). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Identity *identityHandler
-	Clock    clock.Clock // негативный кэш сессий
+	// Players — операции тега players (playersadmin.New, план players Task 6). nil — нулевой хендлер: 501 на каждую
+	// операцию (тесты конвейера).
+	Players *playersHandler
+	Clock   clock.Clock // негативный кэш сессий
 	// Approvals — подтверждения вдвоём (*approvals.Service после RegisterApprovals модулей, сборка 10c):
 	// операции тега platform listApprovals, approve, reject, cancel. Обязателен вместе с собранным Staff
 	// (подпись решившего — Staff.Label) и только с ним: nil при нулевом Staff — эти операции отвечают 501.
@@ -182,7 +185,12 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	if idh == nil {
 		idh = &identityHandler{}
 	}
-	srv := Server{staffHandler: o.Staff, geoHandler: o.Geo, identityHandler: idh, approvals: o.Approvals,
+	// players — собранный хендлер или нулевой (501 на каждую операцию: тесты конвейера; cmd/admin-api собирает настоящий)
+	ph := o.Players
+	if ph == nil {
+		ph = &playersHandler{}
+	}
+	srv := Server{staffHandler: o.Staff, geoHandler: o.Geo, identityHandler: idh, playersHandler: ph, approvals: o.Approvals,
 		audit: o.DB, clock: o.Clock, flags: flags.NewStore(o.DB), cities: geo.New(o.DB).ExistingCityIDs}
 	if o.Approvals != nil {
 		srv.label = o.Staff.Label

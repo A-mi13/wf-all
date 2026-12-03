@@ -195,12 +195,26 @@ const expected = {
     'staff',
     'staff.player_links.manage',
   ],
+  // план players, Task 1 (спека players §7.2); подробности — test/players.test.mjs
+  findPlayerByNickname: ['get', '/v1/players/lookup', 'players', 'players.profiles.read'],
+  getPlayerProfileAdmin: [
+    'get',
+    '/v1/players/profiles/{userId}',
+    'players',
+    'players.profiles.read',
+  ],
+  clearPlayerProfileFields: [
+    'post',
+    '/v1/players/profiles/{userId}/clear-fields',
+    'players',
+    'players.profiles.moderate',
+  ],
 };
 
-test('65 операций: 33 плана A, 21 плана B, 11 identity I-1 — и только они', () => {
-  assert.equal(Object.keys(expected).length, 65);
+test('68 операций: 33 плана A, 21 плана B, 11 identity I-1, 3 players — и только они', () => {
+  assert.equal(Object.keys(expected).length, 68);
   assert.deepEqual([...ops.keys()].sort(), Object.keys(expected).sort());
-  assert.equal(operations(doc).length, 65);
+  assert.equal(operations(doc).length, 68);
 });
 
 for (const [id, [verb, path, tag, perm, any]] of Object.entries(expected)) {
@@ -665,6 +679,8 @@ test('план B: FeatureFlagKey — открытый enum ключей сида
     'auth_apple_login',
     'auth_google_login',
     'auth_passkeys_login',
+    // аварийный выключатель публичных карточек — миграция 0029 (спека players §11.1, R4)
+    'players_public_profiles',
   ]);
   assert.equal(key['x-extensible-enum'], true);
   assert.equal(refName(schema('FeatureFlag').properties.key), 'FeatureFlagKey');

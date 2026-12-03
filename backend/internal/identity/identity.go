@@ -201,6 +201,22 @@ func (s *service) User(ctx context.Context, id uuid.UUID) (UserSummary, error) {
 	return u, nil
 }
 
+// ResolveNickname — владелец ника из ссылки карточки (спека players §3.6, §10.4) в транзакции вызывающего: форма
+// normalize_text (регистр, двойники латиница/кириллица); текущий ник живого аккаунта — current=true (в том числе ник,
+// который после карантина занял другой); иначе живой карантин живого прежнего владельца — current=false; иначе ok=false.
+// Аккаунт со статусом deleted — ok=false и как текущий, и как прежний. Срок карантина — по now() транзакции базы. Ника
+// в тексте ошибки нет.
+func ResolveNickname(ctx context.Context, tx pgx.Tx, nick string) (userID uuid.UUID, current, ok bool, err error) {
+	r, err := identitydb.New(tx).ResolveNickname(ctx, nick)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, false, fmt.Errorf("identity: владелец ника: %w", err)
+	}
+	return r.ID, r.IsCurrent, true, nil
+}
+
 // CaptainPermits — живые допуски игрока из экспортированного представления identity_read_captain_permits (по времени
 // выдачи); отозванные не видны.
 func (s *service) CaptainPermits(ctx context.Context, userID uuid.UUID) ([]CaptainPermit, error) {

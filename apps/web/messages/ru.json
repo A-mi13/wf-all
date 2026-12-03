@@ -79,6 +79,62 @@
       "application_not_found": "Заявка не найдена",
       "application_closed": "Заявка уже рассмотрена или отозвана",
       "application_cooldown": "Новую заявку можно подать чуть позже"
+    },
+    "players": {
+      "not_found": "Игрок не найден",
+      "consent_outdated": "Текст согласия обновился. Прочитайте его и подтвердите снова",
+      "public_not_allowed": "Показывать профиль всем можно только с совершеннолетия",
+      "public_disabled": "Показ профиля всем сейчас недоступен",
+      "profile_incomplete": "Сначала заполните профиль: выберите основную позицию"
+    }
+  },
+  "player": {
+    "title": "{nickname} — ГДЕФУТБОЛ",
+    "separator": " · ",
+    "position": {
+      "GK": "Вратарь",
+      "DEF": "Защитник",
+      "MID": "Полузащитник",
+      "FWD": "Нападающий",
+      "ANY": "Любая позиция"
+    },
+    "skill": {
+      "novice": "Новичок",
+      "novice_plus": "Новичок+",
+      "amateur": "Любитель",
+      "amateur_plus": "Любитель+",
+      "experienced": "Опытный",
+      "experienced_plus": "Опытный+",
+      "semi_pro": "Полупрофи"
+    },
+    "foot": { "left": "Левая", "right": "Правая", "both": "Обе" },
+    "time": {
+      "weekday_morning": "Будни, утро",
+      "weekday_day": "Будни, день",
+      "weekday_evening": "Будни, вечер",
+      "weekend_morning": "Выходные, утро",
+      "weekend_day": "Выходные, день",
+      "weekend_evening": "Выходные, вечер"
+    },
+    "field": {
+      "display_name": "Имя",
+      "secondary_position": "Вторая позиция",
+      "preferred_foot": "Рабочая нога",
+      "height_cm": "Рост",
+      "shirt_number": "Номер",
+      "favourite_club": "Любимый клуб",
+      "motto": "Девиз",
+      "preferred_times": "Когда удобно играть",
+      "age": "Возраст"
+    },
+    "value": {
+      "height": "{cm} см",
+      "age": "{years, plural, one {# год} few {# года} many {# лет} other {# года}}"
+    },
+    "store": { "label": "Приложение", "ios": "App Store", "android": "Google Play" },
+    "notFound": {
+      "title": "Профиль скрыт или не существует",
+      "home": "На главную"
     }
   }
 }

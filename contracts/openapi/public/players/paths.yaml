@@ -1,0 +1,196 @@
+# Операции модуля players публичного контракта (спека players §6.2): свой игровой профиль и его видимость, карточка
+# игрока для вошедшего и публичная карточка для гостя. Тег players — реализует internal/players/httpapi (встроен в
+# internal/httpapi/public.Server).
+# Cache-Control — у каждого 2xx с телом.
+
+me-player-profile:
+  get:
+    operationId: getMyPlayerProfile
+    tags: [players]
+    x-error-codes: []
+    summary: Мой игровой профиль
+    description: |
+      Свой профиль «Кто ты на поле»: позиции, уровень, имя, рост, номер, клуб, девиз, когда удобно играть, возраст
+      (себе — всегда), видимость карточки и согласие, ссылка «Поделиться». Профиля ещё нет — ответ с полями по
+      умолчанию (`profile_complete: false` — показать онбординг), запись при чтении не создаётся.
+    responses:
+      '200':
+        description: Профиль
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PlayerProfile'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  patch:
+    operationId: updateMyPlayerProfile
+    tags: [players]
+    x-rate-limit: profile_write
+    x-error-codes: []
+    summary: Изменить игровой профиль
+    description: |
+      Частичная правка своего профиля (онбординг и экран профиля): прислать только изменённые поля; `null` —
+      очистить поле; основную позицию очистить нельзя. Первое сохранение создаёт профиль. Ответ — профиль целиком.
+
+      Ошибки (разбирайте по `code` и полю в `errors`):
+      - 400 `validation.failed` — пустое тело (`{}`), неизвестное поле, значение вне перечисления или диапазона
+        схемы, `primary_position: null` (основную позицию очистить нельзя).
+      - 422 `validation.failed` по полю `body.<поле>` — правило поля: вторая позиция равна основной или `ANY`
+        (`conflict`), длина текста после нормализации (`length`), запрещённые символы имени (`format`), ссылки,
+        почта, телефон, @упоминание или нецензурное в имени, клубе, девизе (`content` — без уточнения, что именно).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Изменяемые поля профиля
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PlayerProfileUpdate'
+    responses:
+      '200':
+        description: Профиль после правки
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PlayerProfile'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-player-visibility:
+  put:
+    operationId: setMyPlayerVisibility
+    tags: [players]
+    x-rate-limit: profile_write
+    x-error-codes:
+      - players.consent_outdated
+      - players.public_not_allowed
+      - players.public_disabled
+      - players.profile_incomplete
+    summary: Показывать карточку всем
+    description: |
+      Переключатель «Показывать всем» и выбор полей публичной карточки. Включение — согласие на распространение
+      профиля (ст. 10.1 152-ФЗ): каждое включение, смена набора полей и отзыв пишутся в журнал согласий (кто, когда,
+      версия текста, набор полей). Отзыв (`public: false`) действует сразу и без условий; выбор полей сохраняется.
+      Повтор того же состояния — без новой записи журнала, ответ с текущим профилем. Ответ — профиль целиком.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 422 `players.consent_outdated` — при включении нет `consent_version` или она не равна текущей
+        (`visibility.consent.current_version`; пустая — текст согласия ещё не опубликован): перечитайте профиль и
+        покажите текст заново.
+      - 409 `players.public_not_allowed` — игрок не совершеннолетний по стране своего города.
+      - 409 `players.public_disabled` — показ всем выключен на платформе (отзыв работает всегда).
+      - 409 `players.profile_incomplete` — профиль не заполнен (нет основной позиции).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Согласие (или отзыв) и набор полей
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PlayerVisibilityUpdate'
+    responses:
+      '200':
+        description: Профиль после изменения видимости
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PlayerProfile'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+player-card:
+  get:
+    operationId: getPlayerCard
+    tags: [players]
+    x-error-codes: [players.not_found]
+    summary: Карточка игрока
+    description: |
+      Карточка игрока по id — из состава команды, матча, списка. Набор полей зависит от того, кто смотрит (`access`):
+      своя — всё; «по делу» (общая команда или матч) — все заполненные поля, возраст — если игрок его показывает;
+      игрок показывает карточку всем — ядро и выбранные им поля. Город — на языке из `Accept-Language`.
+
+      Коды ошибок: 404 `players.not_found` — игрока нет, его карточка не видна вам (не «по делу» и не показывается
+      всем), он несовершеннолетний, удаляется, удалён или заблокирован — один ответ без различий.
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        description: Id игрока (user_id из составов, матчей, списков)
+        schema:
+          type: string
+          format: uuid
+        example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    responses:
+      '200':
+        description: Карточка игрока
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PlayerCard'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+public-player-card:
+  get:
+    operationId: getPublicPlayerCard
+    tags: [players]
+    security: []
+    x-rate-limit: public_read
+    x-error-codes: [players.not_found]
+    summary: Публичная карточка игрока
+    description: |
+      Карточка игрока по нику для гостя: страница `/p/<ник>` веба, превью ссылки в мессенджерах, приложение по ссылке
+      (Universal Link). Без аутентификации; лимит — по адресу гостя. Ник регистронезависим и в любой форме записи;
+      прежний ник игрока (сменил меньше 90 дней назад) находит его текущую карточку — с `via_old_nickname: true` и
+      текущим ником в `nickname` (веб перенаправляет на `/p/<nickname>`). API ответ не кэширует. Город — на языке из
+      `Accept-Language`.
+
+      Коды ошибок: 404 `players.not_found` — ника нет (в том числе неверной формы), карантин прежнего ника истёк или
+      ник занят другим, игрок не показывает карточку всем, несовершеннолетний, удаляется, удалён или заблокирован,
+      показ всем выключен на платформе — один ответ без различий.
+    parameters:
+      - name: nickname
+        in: path
+        required: true
+        description: >-
+          Ник игрока из ссылки, как есть: 1–64 символа, длиннее 64 — 400 validation.failed по полю path.nickname.
+          Форму проверяет сервер: неверная — тот же 404 players.not_found, а не 400
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+        example: kosta_10
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    responses:
+      '200':
+        description: Публичная карточка
+        headers:
+          Cache-Control:
+            description: >-
+              Не кэшируется нигде: отзыв согласия должен действовать сразу (единственный кэш — у страницы веба, его
+              срок считает веб)
+            required: true
+            schema:
+              type: string
+            example: no-store
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PublicPlayerCard'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

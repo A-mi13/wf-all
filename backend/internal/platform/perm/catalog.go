@@ -126,6 +126,11 @@ var rows = []row{
 	// решение пользователя 13.11 (В1): сброс 2FA — только вдвоём; отмена назначенного сброса — по тому же праву сразу
 	changing("identity.mfa.reset", "сбросить 2FA игрока, потерявшего все факторы; отмена назначенного сброса", dual, dual,
 		deny, deny),
+	// players — профиль игрока без контактов и даты рождения (спека players §7.1); чтение — с причиной и журналом
+	city(reading("players.profiles.read", "профиль игрока без ПД: поля, видимость, журнал согласий (даты, версии, наборы)",
+		allow, allow, scoped, allow)),
+	city(changing("players.profiles.moderate", "очистить свободный текст профиля (имя, клуб, девиз) с причиной", allow,
+		allow, scoped, deny)),
 
 	// черновые строки будущих модулей (макет 07, «Роли и доступ»)
 	draft(city(changing("pitches.pitches.moderate", "публиковать и объединять площадки", allow, allow, scoped, deny))),

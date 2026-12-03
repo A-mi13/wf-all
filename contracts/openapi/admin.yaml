@@ -71,6 +71,8 @@ tags:
     description: Справочник geo в админке — города (активация из GeoNames, правка, привязка), районы, страны и их правила, регионы, импорт GeoNames; выбор городов модератора
   - name: identity
     description: Игроки в админке — заявки в капитаны, поиск игрока по почте для поддержки, сброс 2FA игрока через поддержку, статистика способов входа для экрана флагов
+  - name: players
+    description: Игровые профили в админке — поиск игрока по нику, профиль без контактов и даты рождения (с причиной и журналом), очистка имени, клуба или девиза с причиной
   - name: platform
     description: Механизмы платформы админки — журнал действий, подтверждения вдвоём, версии нативного приложения и флаги функций
 paths:
@@ -2689,6 +2691,142 @@ paths:
                 $ref: '#/components/schemas/IdentityMfaResetCancelled'
         default:
           $ref: '#/components/responses/Problem'
+  /v1/players/lookup:
+    get:
+      operationId: findPlayerByNickname
+      tags:
+        - players
+      x-permission: players.profiles.read
+      x-error-codes:
+        - players.not_found
+      summary: Найти игрока по нику
+      description: |
+        Точный поиск игрока по нику — без учёта регистра и формы записи; прежний ник из 90-дневного карантина находит
+        текущего владельца, ник удалённого аккаунта не находится. Ник (`X-WF-Lookup-Nickname`) и причина
+        (`X-WF-Access-Reason`) обязательны всем и идут заголовками, не в query (URL и журналы прокси не несут ПД,
+        CWE-598); значения — UTF-8 в percent-encoding (`encodeURIComponent`). Каждый поиск, в том числе без
+        результата, пишется в журнал с причиной. Модератору — только игроки его городов.
+
+        Коды ошибок:
+        - 404 `players.not_found` — игрока с таким ником нет (в том числе ник неверной формы); у игрока нет города;
+          модератору — и игрок чужого города.
+        - 400 `validation.failed` по полю `header.X-WF-Lookup-Nickname` или `header.X-WF-Access-Reason` — нет
+          заголовка, значение не закодировано или кодировка битая; 422 `validation.failed` по тому же полю — после
+          декодирования ник длиннее 64 символов или с управляющими и невидимыми символами, причина короче 3 или
+          длиннее 200 символов.
+      parameters:
+        - name: X-WF-Lookup-Nickname
+          in: header
+          required: true
+          description: 'Ник игрока для точного поиска. Значение — percent-encoding UTF-8 по RFC 3986 (encodeURIComponent: кириллица и пробел кодируются); после декодирования — не длиннее 64 символов, без управляющих и невидимых символов (иначе 422 validation.failed по полю header.X-WF-Lookup-Nickname), битая кодировка — 400. Заголовок, а не query: ник — персональные данные, они не попадают в URL и журналы прокси (CWE-598)'
+          schema:
+            type: string
+            maxLength: 768
+            pattern: ^[A-Za-z0-9%._~!*()'-]+$
+          example: kosta_10
+        - $ref: '#/components/parameters/AccessReason'
+      responses:
+        '200':
+          description: Игрок
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerLookup'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/players/profiles/{userId}:
+    get:
+      operationId: getPlayerProfileAdmin
+      tags:
+        - players
+      x-permission: players.profiles.read
+      x-error-codes:
+        - players.not_found
+      summary: Игровой профиль игрока
+      description: |
+        Профиль игрока для модерации и поддержки: поля профиля, видимость (дано ли согласие и действует ли показ
+        всем), совершеннолетие, последние 20 записей журнала согласий (даты, версии, наборы полей). Без почты,
+        телефона, даты рождения и возраста. Причина (`X-WF-Access-Reason`) обязательна всем: имя игрока — тоже
+        персональные данные; каждое открытие пишется в журнал с причиной. Модератору — только игроки его городов.
+
+        Коды ошибок:
+        - 404 `players.not_found` — игрока нет или у него нет города; модератору — и игрок чужого города.
+        - 400 `validation.failed` по полю `header.X-WF-Access-Reason` — нет причины, значение не закодировано или
+          кодировка битая; 422 `validation.failed` по тому же полю — причина короче 3 или длиннее 200 символов.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Id игрока — из findPlayerByNickname или findPlayerByEmail
+          schema:
+            type: string
+            format: uuid
+          example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+        - $ref: '#/components/parameters/AccessReason'
+      responses:
+        '200':
+          description: Профиль игрока
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPlayerProfile'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/players/profiles/{userId}/clear-fields:
+    post:
+      operationId: clearPlayerProfileFields
+      tags:
+        - players
+      x-permission: players.profiles.moderate
+      x-error-codes:
+        - players.not_found
+        - players.self_action
+      summary: Очистить текст профиля
+      description: |
+        Модерация: очистить имя, любимый клуб или девиз игрока с кодом причины. Сразу, без второго сотрудника; запись в
+        журнал (имена полей и причина, без прежнего текста), событие для других модулей. Уже пустое поле — не ошибка.
+        Модератор — только в своих городах. Ответ — профиль после очистки.
+
+        Комментарий обязателен при `reason_code = other`: без него — 422 `validation.failed` по полю `body.comment`
+        (правило `required`).
+
+        Коды ошибок:
+        - 404 `players.not_found` — игрока нет или у него нет города; модератору — и игрок чужого города.
+        - 409 `players.self_action` — игрок — ваша собственная учётка игрока (связь «сотрудник → игрок»): решение о
+          себе принимает другой сотрудник.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Id игрока — из findPlayerByNickname или профиля
+          schema:
+            type: string
+            format: uuid
+          example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AdminHeader'
+      requestBody:
+        description: Поля, код причины и комментарий
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClearPlayerFieldsRequest'
+      responses:
+        '200':
+          description: Профиль после очистки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPlayerProfile'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   securitySchemes:
     session:
@@ -5189,6 +5327,7 @@ components:
         - auth_apple_login
         - auth_google_login
         - auth_passkeys_login
+        - players_public_profiles
       x-extensible-enum: true
     FeatureFlag:
       type: object
@@ -5911,6 +6050,359 @@ components:
           format: binary
           description: Байты файла — последним полем формы; имя файла клиента не принимается и не хранится
           example: (байты PNG)
+    PlayerPosition:
+      type: string
+      description: 'Позиция на поле: GK — вратарь, DEF — защитник, MID — полузащитник, FWD — нападающий, ANY — универсал'
+      enum:
+        - GK
+        - DEF
+        - MID
+        - FWD
+        - ANY
+      x-extensible-enum: true
+    SkillLevel:
+      type: string
+      description: 'Уровень игры — 7 ступеней от слабого к сильному: novice, novice_plus, amateur, amateur_plus, experienced, experienced_plus, semi_pro'
+      enum:
+        - novice
+        - novice_plus
+        - amateur
+        - amateur_plus
+        - experienced
+        - experienced_plus
+        - semi_pro
+      x-extensible-enum: true
+    PreferredFoot:
+      type: string
+      description: 'Рабочая нога: left — левая, right — правая, both — обе'
+      enum:
+        - left
+        - right
+        - both
+      x-extensible-enum: true
+    PlayTime:
+      type: string
+      description: Когда удобно играть — будни или выходные × утро, день, вечер
+      enum:
+        - weekday_morning
+        - weekday_day
+        - weekday_evening
+        - weekend_morning
+        - weekend_day
+        - weekend_evening
+      x-extensible-enum: true
+    PublicField:
+      type: string
+      description: 'Необязательное поле, которое игрок показывает всем (ядро публичной карточки — всегда): display_name, preferred_foot, height_cm, shirt_number, favourite_club, motto, preferred_times, age'
+      enum:
+        - display_name
+        - preferred_foot
+        - height_cm
+        - shirt_number
+        - favourite_club
+        - motto
+        - preferred_times
+        - age
+      x-extensible-enum: true
+      x-enum-varnames:
+        - PublicFieldDisplayName
+        - PublicFieldPreferredFoot
+        - PublicFieldHeightCm
+        - PublicFieldShirtNumber
+        - PublicFieldFavouriteClub
+        - PublicFieldMotto
+        - PublicFieldPreferredTimes
+        - PublicFieldAge
+    PlayerConsentAction:
+      type: string
+      description: 'Запись журнала согласий: granted — игрок включил показ всем, fields_changed — сменил набор полей при включённом показе, revoked — отозвал согласие'
+      enum:
+        - granted
+        - fields_changed
+        - revoked
+      x-extensible-enum: true
+    PlayerClientKind:
+      type: string
+      description: 'Откуда дано согласие: mobile — приложение, web — сайт'
+      enum:
+        - mobile
+        - web
+      x-extensible-enum: true
+    PlayerClearableField:
+      type: string
+      description: 'Свободный текст профиля, который сотрудник может очистить: display_name — имя, favourite_club — клуб, motto — девиз'
+      enum:
+        - display_name
+        - favourite_club
+        - motto
+      x-extensible-enum: true
+    PlayerClearReason:
+      type: string
+      description: 'Причина очистки: profanity — нецензурное, spam — реклама и ссылки, personal_data — чужие или свои персональные данные, impersonation — выдаёт себя за другого, other — иное (комментарий обязателен)'
+      enum:
+        - profanity
+        - spam
+        - personal_data
+        - impersonation
+        - other
+      x-extensible-enum: true
+    PlayerLookup:
+      type: object
+      description: Игрок, найденный по нику, — для перехода к профилю
+      required:
+        - user_id
+        - nickname
+        - city_id
+        - status
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: Id игрока — для getPlayerProfileAdmin
+          example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+        nickname:
+          type: string
+          description: Текущий ник (поиск по прежнему нику из карантина находит текущего владельца)
+          example: kosta_10
+        city_id:
+          type: string
+          format: uuid
+          description: Город игрока
+          example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        status:
+          type: string
+          description: 'Статус аккаунта: active, suspended, banned, pending_deletion (список открытый — незнакомое значение показывайте общим текстом)'
+          example: active
+    AdminPlayerVisibility:
+      type: object
+      description: Показ карточки всем — согласие и действует ли показ сейчас
+      required:
+        - public
+        - effective
+        - public_fields
+        - public_since
+        - consent_version
+      properties:
+        public:
+          type: boolean
+          description: Игрок дал согласие показывать карточку всем (и не отозвал)
+          example: true
+        effective:
+          type: boolean
+          description: Карточка видна всем сейчас (согласие, совершеннолетие, аккаунт не скрыт и не заблокирован, показ всем включён на платформе)
+          example: true
+        public_fields:
+          type: array
+          uniqueItems: true
+          description: Какие необязательные поля игрок показывает всем; пусто — только ядро
+          items:
+            $ref: '#/components/schemas/PublicField'
+        public_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: Дата последнего согласия (UTC); null — согласия нет
+          example: '2026-12-01T18:40:00Z'
+        consent_version:
+          type: string
+          nullable: true
+          description: Версия текста согласия, по которой показывается карточка; null — согласия нет
+          example: '2026-12-01'
+    AdminPlayerConsent:
+      type: object
+      description: Запись журнала согласий на распространение профиля — доказательство согласия (без IP и устройства)
+      required:
+        - action
+        - consent_version
+        - public_fields
+        - client_kind
+        - created_at
+      properties:
+        action:
+          $ref: '#/components/schemas/PlayerConsentAction'
+        consent_version:
+          type: string
+          nullable: true
+          description: Версия текста согласия; null — у отзыва
+          example: '2026-12-01'
+        public_fields:
+          type: array
+          description: Набор полей после действия
+          items:
+            $ref: '#/components/schemas/PublicField'
+        client_kind:
+          $ref: '#/components/schemas/PlayerClientKind'
+        created_at:
+          type: string
+          format: date-time
+          description: Когда (UTC)
+          example: '2026-12-01T18:40:00Z'
+    AdminPlayerProfile:
+      type: object
+      description: 'Игровой профиль для сотрудника: поля профиля, видимость, совершеннолетие и последние записи журнала согласий. Без почты, телефона, даты рождения и возраста (контакты — только по праву identity.pii.read)'
+      required:
+        - user_id
+        - nickname
+        - city_id
+        - status
+        - primary_position
+        - secondary_position
+        - claimed_skill
+        - confirmed_skill
+        - confirmed_skill_matches
+        - effective_skill
+        - display_name
+        - show_age
+        - preferred_foot
+        - height_cm
+        - shirt_number
+        - favourite_club
+        - motto
+        - preferred_times
+        - avatar
+        - profile_complete
+        - visibility
+        - adult
+        - consents
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: Id игрока
+          example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+        nickname:
+          type: string
+          description: Текущий ник
+          example: kosta_10
+        city_id:
+          type: string
+          format: uuid
+          description: Город игрока (по нему — доступ модератора)
+          example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        status:
+          type: string
+          description: 'Статус аккаунта: active, suspended, banned, pending_deletion (список открытый — незнакомое значение показывайте общим текстом)'
+          example: active
+        primary_position:
+          type: string
+          nullable: true
+          description: Основная позиция (значения PlayerPosition); null — профиль не заполнен
+          allOf:
+            - $ref: '#/components/schemas/PlayerPosition'
+        secondary_position:
+          type: string
+          nullable: true
+          description: Вторая позиция (значения PlayerPosition) или null
+          allOf:
+            - $ref: '#/components/schemas/PlayerPosition'
+        claimed_skill:
+          type: string
+          nullable: true
+          description: Заявленный игроком уровень (значения SkillLevel) или null
+          allOf:
+            - $ref: '#/components/schemas/SkillLevel'
+        confirmed_skill:
+          type: string
+          nullable: true
+          description: Уровень, подтверждённый матчами (значения SkillLevel), или null
+          allOf:
+            - $ref: '#/components/schemas/SkillLevel'
+        confirmed_skill_matches:
+          type: integer
+          minimum: 0
+          description: Сколько матчей учтено в подтверждённом уровне
+          example: 4
+        effective_skill:
+          type: string
+          nullable: true
+          description: Основной уровень (значения SkillLevel) — подтверждённый после 10 матчей, иначе заявленный; или null
+          allOf:
+            - $ref: '#/components/schemas/SkillLevel'
+        display_name:
+          type: string
+          nullable: true
+          description: Имя или null
+          example: Костя
+        show_age:
+          type: boolean
+          description: Игрок показывает возраст другим (сам возраст сотруднику не отдаётся)
+          example: false
+        preferred_foot:
+          type: string
+          nullable: true
+          description: Рабочая нога (значения PreferredFoot) или null
+          allOf:
+            - $ref: '#/components/schemas/PreferredFoot'
+        height_cm:
+          type: integer
+          nullable: true
+          description: Рост в сантиметрах или null
+          example: 181
+        shirt_number:
+          type: integer
+          nullable: true
+          description: Игровой номер или null
+          example: 10
+        favourite_club:
+          type: string
+          nullable: true
+          description: Любимый клуб или null
+          example: Динамо Ставрополь
+        motto:
+          type: string
+          nullable: true
+          description: Девиз или null
+          example: Играю до последнего свистка
+        preferred_times:
+          type: array
+          description: Когда удобно играть; пусто — не указано
+          items:
+            $ref: '#/components/schemas/PlayTime'
+        avatar:
+          type: object
+          nullable: true
+          description: Аватар; null — стандартный (пока выбора аватара нет, всегда null)
+          example: null
+        profile_complete:
+          type: boolean
+          description: Профиль заполнен (задана основная позиция)
+          example: true
+        visibility:
+          $ref: '#/components/schemas/AdminPlayerVisibility'
+        adult:
+          type: boolean
+          description: Игрок совершеннолетний по стране своего города (условие показа карточки всем)
+          example: true
+        consents:
+          type: array
+          maxItems: 20
+          description: Последние записи журнала согласий, новые сверху (не больше 20)
+          items:
+            $ref: '#/components/schemas/AdminPlayerConsent'
+    ClearPlayerFieldsRequest:
+      type: object
+      description: Очистка свободного текста профиля — какие поля и почему (прежний текст в журнал не пишется)
+      required:
+        - fields
+        - reason_code
+      additionalProperties: false
+      properties:
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          description: Какие поля очистить; уже пустое поле — не ошибка
+          items:
+            $ref: '#/components/schemas/PlayerClearableField'
+        reason_code:
+          $ref: '#/components/schemas/PlayerClearReason'
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Комментарий к причине — в журнал действий; обязателен при reason_code = other (иначе 422 validation.failed по полю body.comment)
+          example: Ссылка на чужой канал в девизе
 x-error-codes-common:
   - internal
   - request.invalid

@@ -1748,6 +1748,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/players/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Найти игрока по нику
+         * @description Точный поиск игрока по нику — без учёта регистра и формы записи; прежний ник из 90-дневного карантина находит
+         *     текущего владельца, ник удалённого аккаунта не находится. Ник (`X-WF-Lookup-Nickname`) и причина
+         *     (`X-WF-Access-Reason`) обязательны всем и идут заголовками, не в query (URL и журналы прокси не несут ПД,
+         *     CWE-598); значения — UTF-8 в percent-encoding (`encodeURIComponent`). Каждый поиск, в том числе без
+         *     результата, пишется в журнал с причиной. Модератору — только игроки его городов.
+         *
+         *     Коды ошибок:
+         *     - 404 `players.not_found` — игрока с таким ником нет (в том числе ник неверной формы); у игрока нет города;
+         *       модератору — и игрок чужого города.
+         *     - 400 `validation.failed` по полю `header.X-WF-Lookup-Nickname` или `header.X-WF-Access-Reason` — нет
+         *       заголовка, значение не закодировано или кодировка битая; 422 `validation.failed` по тому же полю — после
+         *       декодирования ник длиннее 64 символов или с управляющими и невидимыми символами, причина короче 3 или
+         *       длиннее 200 символов.
+         */
+        get: operations["findPlayerByNickname"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/players/profiles/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Игровой профиль игрока
+         * @description Профиль игрока для модерации и поддержки: поля профиля, видимость (дано ли согласие и действует ли показ
+         *     всем), совершеннолетие, последние 20 записей журнала согласий (даты, версии, наборы полей). Без почты,
+         *     телефона, даты рождения и возраста. Причина (`X-WF-Access-Reason`) обязательна всем: имя игрока — тоже
+         *     персональные данные; каждое открытие пишется в журнал с причиной. Модератору — только игроки его городов.
+         *
+         *     Коды ошибок:
+         *     - 404 `players.not_found` — игрока нет или у него нет города; модератору — и игрок чужого города.
+         *     - 400 `validation.failed` по полю `header.X-WF-Access-Reason` — нет причины, значение не закодировано или
+         *       кодировка битая; 422 `validation.failed` по тому же полю — причина короче 3 или длиннее 200 символов.
+         */
+        get: operations["getPlayerProfileAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/players/profiles/{userId}/clear-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Очистить текст профиля
+         * @description Модерация: очистить имя, любимый клуб или девиз игрока с кодом причины. Сразу, без второго сотрудника; запись в
+         *     журнал (имена полей и причина, без прежнего текста), событие для других модулей. Уже пустое поле — не ошибка.
+         *     Модератор — только в своих городах. Ответ — профиль после очистки.
+         *
+         *     Комментарий обязателен при `reason_code = other`: без него — 422 `validation.failed` по полю `body.comment`
+         *     (правило `required`).
+         *
+         *     Коды ошибок:
+         *     - 404 `players.not_found` — игрока нет или у него нет города; модератору — и игрок чужого города.
+         *     - 409 `players.self_action` — игрок — ваша собственная учётка игрока (связь «сотрудник → игрок»): решение о
+         *       себе принимает другой сотрудник.
+         */
+        post: operations["clearPlayerProfileFields"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3455,7 +3545,7 @@ export interface components {
          * @description Ключ флага функции — подпись в локалях админки (flags.<ключ>.title и .note). Список открытый: флаг из новой миграции, которого нет в этом списке, приходит своим ключом — экран показывает сам ключ. Только в ответах: путь updateFeatureFlag принимает любой ключ по шаблону
          * @enum {string}
          */
-        FeatureFlagKey: "subscriptions" | "economy" | "lootboxes" | "predictions" | "competitions" | "city_tables" | "challenges" | "match_comments" | "payment_flags" | "ads" | "gk_rotation" | "auth_apple" | "auth_google" | "auth_passkeys" | "auth_apple_login" | "auth_google_login" | "auth_passkeys_login";
+        FeatureFlagKey: "subscriptions" | "economy" | "lootboxes" | "predictions" | "competitions" | "city_tables" | "challenges" | "match_comments" | "payment_flags" | "ads" | "gk_rotation" | "auth_apple" | "auth_google" | "auth_passkeys" | "auth_apple_login" | "auth_google_login" | "auth_passkeys_login" | "players_public_profiles";
         /** @description Флаг функции. Функция включена в городе, если флаг включён везде или город в enabled_city_ids */
         FeatureFlag: {
             key: components["schemas"]["FeatureFlagKey"];
@@ -4033,6 +4123,223 @@ export interface components {
              * @example (байты PNG)
              */
             file: string;
+        };
+        /**
+         * @description Позиция на поле: GK — вратарь, DEF — защитник, MID — полузащитник, FWD — нападающий, ANY — универсал
+         * @enum {string}
+         */
+        PlayerPosition: "GK" | "DEF" | "MID" | "FWD" | "ANY";
+        /**
+         * @description Уровень игры — 7 ступеней от слабого к сильному: novice, novice_plus, amateur, amateur_plus, experienced, experienced_plus, semi_pro
+         * @enum {string}
+         */
+        SkillLevel: "novice" | "novice_plus" | "amateur" | "amateur_plus" | "experienced" | "experienced_plus" | "semi_pro";
+        /**
+         * @description Рабочая нога: left — левая, right — правая, both — обе
+         * @enum {string}
+         */
+        PreferredFoot: "left" | "right" | "both";
+        /**
+         * @description Когда удобно играть — будни или выходные × утро, день, вечер
+         * @enum {string}
+         */
+        PlayTime: "weekday_morning" | "weekday_day" | "weekday_evening" | "weekend_morning" | "weekend_day" | "weekend_evening";
+        /**
+         * @description Необязательное поле, которое игрок показывает всем (ядро публичной карточки — всегда): display_name, preferred_foot, height_cm, shirt_number, favourite_club, motto, preferred_times, age
+         * @enum {string}
+         */
+        PublicField: "display_name" | "preferred_foot" | "height_cm" | "shirt_number" | "favourite_club" | "motto" | "preferred_times" | "age";
+        /**
+         * @description Запись журнала согласий: granted — игрок включил показ всем, fields_changed — сменил набор полей при включённом показе, revoked — отозвал согласие
+         * @enum {string}
+         */
+        PlayerConsentAction: "granted" | "fields_changed" | "revoked";
+        /**
+         * @description Откуда дано согласие: mobile — приложение, web — сайт
+         * @enum {string}
+         */
+        PlayerClientKind: "mobile" | "web";
+        /**
+         * @description Свободный текст профиля, который сотрудник может очистить: display_name — имя, favourite_club — клуб, motto — девиз
+         * @enum {string}
+         */
+        PlayerClearableField: "display_name" | "favourite_club" | "motto";
+        /**
+         * @description Причина очистки: profanity — нецензурное, spam — реклама и ссылки, personal_data — чужие или свои персональные данные, impersonation — выдаёт себя за другого, other — иное (комментарий обязателен)
+         * @enum {string}
+         */
+        PlayerClearReason: "profanity" | "spam" | "personal_data" | "impersonation" | "other";
+        /** @description Игрок, найденный по нику, — для перехода к профилю */
+        PlayerLookup: {
+            /**
+             * Format: uuid
+             * @description Id игрока — для getPlayerProfileAdmin
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            /**
+             * @description Текущий ник (поиск по прежнему нику из карантина находит текущего владельца)
+             * @example kosta_10
+             */
+            nickname: string;
+            /**
+             * Format: uuid
+             * @description Город игрока
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            city_id: string;
+            /**
+             * @description Статус аккаунта: active, suspended, banned, pending_deletion (список открытый — незнакомое значение показывайте общим текстом)
+             * @example active
+             */
+            status: string;
+        };
+        /** @description Показ карточки всем — согласие и действует ли показ сейчас */
+        AdminPlayerVisibility: {
+            /**
+             * @description Игрок дал согласие показывать карточку всем (и не отозвал)
+             * @example true
+             */
+            public: boolean;
+            /**
+             * @description Карточка видна всем сейчас (согласие, совершеннолетие, аккаунт не скрыт и не заблокирован, показ всем включён на платформе)
+             * @example true
+             */
+            effective: boolean;
+            /** @description Какие необязательные поля игрок показывает всем; пусто — только ядро */
+            public_fields: components["schemas"]["PublicField"][];
+            /**
+             * Format: date-time
+             * @description Дата последнего согласия (UTC); null — согласия нет
+             * @example 2026-12-01T18:40:00Z
+             */
+            public_since: string | null;
+            /**
+             * @description Версия текста согласия, по которой показывается карточка; null — согласия нет
+             * @example 2026-12-01
+             */
+            consent_version: string | null;
+        };
+        /** @description Запись журнала согласий на распространение профиля — доказательство согласия (без IP и устройства) */
+        AdminPlayerConsent: {
+            action: components["schemas"]["PlayerConsentAction"];
+            /**
+             * @description Версия текста согласия; null — у отзыва
+             * @example 2026-12-01
+             */
+            consent_version: string | null;
+            /** @description Набор полей после действия */
+            public_fields: components["schemas"]["PublicField"][];
+            client_kind: components["schemas"]["PlayerClientKind"];
+            /**
+             * Format: date-time
+             * @description Когда (UTC)
+             * @example 2026-12-01T18:40:00Z
+             */
+            created_at: string;
+        };
+        /** @description Игровой профиль для сотрудника: поля профиля, видимость, совершеннолетие и последние записи журнала согласий. Без почты, телефона, даты рождения и возраста (контакты — только по праву identity.pii.read) */
+        AdminPlayerProfile: {
+            /**
+             * Format: uuid
+             * @description Id игрока
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            /**
+             * @description Текущий ник
+             * @example kosta_10
+             */
+            nickname: string;
+            /**
+             * Format: uuid
+             * @description Город игрока (по нему — доступ модератора)
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            city_id: string;
+            /**
+             * @description Статус аккаунта: active, suspended, banned, pending_deletion (список открытый — незнакомое значение показывайте общим текстом)
+             * @example active
+             */
+            status: string;
+            /** @description Основная позиция (значения PlayerPosition); null — профиль не заполнен */
+            primary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Вторая позиция (значения PlayerPosition) или null */
+            secondary_position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /** @description Заявленный игроком уровень (значения SkillLevel) или null */
+            claimed_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /** @description Уровень, подтверждённый матчами (значения SkillLevel), или null */
+            confirmed_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /**
+             * @description Сколько матчей учтено в подтверждённом уровне
+             * @example 4
+             */
+            confirmed_skill_matches: number;
+            /** @description Основной уровень (значения SkillLevel) — подтверждённый после 10 матчей, иначе заявленный; или null */
+            effective_skill: (string & components["schemas"]["SkillLevel"]) | null;
+            /**
+             * @description Имя или null
+             * @example Костя
+             */
+            display_name: string | null;
+            /**
+             * @description Игрок показывает возраст другим (сам возраст сотруднику не отдаётся)
+             * @example false
+             */
+            show_age: boolean;
+            /** @description Рабочая нога (значения PreferredFoot) или null */
+            preferred_foot: (string & components["schemas"]["PreferredFoot"]) | null;
+            /**
+             * @description Рост в сантиметрах или null
+             * @example 181
+             */
+            height_cm: number | null;
+            /**
+             * @description Игровой номер или null
+             * @example 10
+             */
+            shirt_number: number | null;
+            /**
+             * @description Любимый клуб или null
+             * @example Динамо Ставрополь
+             */
+            favourite_club: string | null;
+            /**
+             * @description Девиз или null
+             * @example Играю до последнего свистка
+             */
+            motto: string | null;
+            /** @description Когда удобно играть; пусто — не указано */
+            preferred_times: components["schemas"]["PlayTime"][];
+            /**
+             * @description Аватар; null — стандартный (пока выбора аватара нет, всегда null)
+             * @example null
+             */
+            avatar: Record<string, never> | null;
+            /**
+             * @description Профиль заполнен (задана основная позиция)
+             * @example true
+             */
+            profile_complete: boolean;
+            visibility: components["schemas"]["AdminPlayerVisibility"];
+            /**
+             * @description Игрок совершеннолетний по стране своего города (условие показа карточки всем)
+             * @example true
+             */
+            adult: boolean;
+            /** @description Последние записи журнала согласий, новые сверху (не больше 20) */
+            consents: components["schemas"]["AdminPlayerConsent"][];
+        };
+        /** @description Очистка свободного текста профиля — какие поля и почему (прежний текст в журнал не пишется) */
+        ClearPlayerFieldsRequest: {
+            /** @description Какие поля очистить; уже пустое поле — не ошибка */
+            fields: components["schemas"]["PlayerClearableField"][];
+            reason_code: components["schemas"]["PlayerClearReason"];
+            /**
+             * @description Комментарий к причине — в журнал действий; обязателен при reason_code = other (иначе 422 validation.failed по полю body.comment)
+             * @example Ссылка на чужой канал в девизе
+             */
+            comment?: string;
         };
     };
     responses: {
@@ -6651,6 +6958,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdentityMfaResetCancelled"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    findPlayerByNickname: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ник игрока для точного поиска. Значение — percent-encoding UTF-8 по RFC 3986 (encodeURIComponent: кириллица и пробел кодируются); после декодирования — не длиннее 64 символов, без управляющих и невидимых символов (иначе 422 validation.failed по полю header.X-WF-Lookup-Nickname), битая кодировка — 400. Заголовок, а не query: ник — персональные данные, они не попадают в URL и журналы прокси (CWE-598)
+                 * @example kosta_10
+                 */
+                "X-WF-Lookup-Nickname": string;
+                /**
+                 * @description Причина чтения персональных данных игрока — пишется в журнал. Значение — percent-encoding UTF-8 по RFC 3986 (encodeURIComponent: значение заголовка в Fetch — байтовая строка, кириллица без кодирования не уходит из браузера); после декодирования — 3–200 символов (иначе 422 validation.failed по полю header.X-WF-Access-Reason), битая кодировка — 400. Заголовок, а не query: URL и журналы прокси не должны нести свободный текст сотрудника (CWE-598)
+                 * @example %D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5%204812
+                 */
+                "X-WF-Access-Reason": components["parameters"]["AccessReason"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Игрок */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerLookup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPlayerProfileAdmin: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Причина чтения персональных данных игрока — пишется в журнал. Значение — percent-encoding UTF-8 по RFC 3986 (encodeURIComponent: значение заголовка в Fetch — байтовая строка, кириллица без кодирования не уходит из браузера); после декодирования — 3–200 символов (иначе 422 validation.failed по полю header.X-WF-Access-Reason), битая кодировка — 400. Заголовок, а не query: URL и журналы прокси не должны нести свободный текст сотрудника (CWE-598)
+                 * @example %D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5%204812
+                 */
+                "X-WF-Access-Reason": components["parameters"]["AccessReason"];
+            };
+            path: {
+                /**
+                 * @description Id игрока — из findPlayerByNickname или findPlayerByEmail
+                 * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+                 */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Профиль игрока */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPlayerProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearPlayerProfileFields: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id игрока — из findPlayerByNickname или профиля
+                 * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+                 */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Поля, код причины и комментарий */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearPlayerFieldsRequest"];
+            };
+        };
+        responses: {
+            /** @description Профиль после очистки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPlayerProfile"];
                 };
             };
             default: components["responses"]["Problem"];

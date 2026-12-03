@@ -9,7 +9,12 @@ tasks:
       - test -z "$(git status --porcelain -- src/api/gen)" || { git status --short -- src/api/gen; echo 'src/api/gen расходится с контрактом — закоммитить результат pnpm gen'; exit 1; }
   dev: { desc: Dev-сервер веба (:3000), cmds: ['pnpm dev'] }
   test: { desc: Тесты веба (Vitest), cmds: ['pnpm test'] }
-  e2e: { desc: Smoke в браузере (Playwright), cmds: ['pnpm e2e'] }
+  e2e:
+    desc: Smoke в браузере и карточка игрока на собранном Next с моком API (Playwright)
+    cmds:
+      - pnpm e2e
+      # свой конфиг: webServer — мок API и next build && next start (.next/e2e-card, порты 3190/3191)
+      - pnpm exec playwright test -c playwright.prod-card.config.ts
   lint: { cmds: ['pnpm lint'] }
   typecheck: { cmds: ['pnpm typecheck'] }
   build: { cmds: ['pnpm build'] }

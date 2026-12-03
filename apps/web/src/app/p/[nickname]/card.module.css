@@ -1,0 +1,176 @@
+/* Карточка игрока по макету design/screens/05-Карточка-игрока.dc.html: блоки, которых ещё нет (матчи, голы,
+   надёжность, достижения), не рисуются (спека players §8.1). Только токены --wf-*. */
+.page {
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  padding: var(--wf-space-6) var(--wf-space-4);
+  background: var(--wf-color-bg);
+  color: var(--wf-color-text);
+  font-family: var(--wf-font-body);
+  container-type: inline-size;
+}
+
+.card {
+  max-inline-size: var(--wf-container-narrow);
+  margin-inline: auto;
+  padding: var(--wf-space-5) var(--wf-space-4);
+  border-radius: var(--wf-radius-xl);
+  background: var(--wf-color-pitch);
+  border: 1px solid var(--wf-color-border-strong);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-4);
+}
+
+/* стандартный аватар: иконка avatar из @wf/icons в круге; цвет слоёв — по роли */
+.avatar {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  inline-size: var(--wf-size-avatar-lg);
+  block-size: var(--wf-size-avatar-lg);
+  border-radius: var(--wf-radius-full);
+  background: var(--wf-color-bg-elevated);
+  border: 1px solid var(--wf-color-border-strong);
+}
+
+.avatarIcon {
+  inline-size: 75%;
+  block-size: 75%;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.iconObject.iconStroke {
+  stroke: var(--wf-color-text-muted);
+}
+.iconObject.iconFill {
+  fill: var(--wf-color-text-muted);
+}
+.iconDetail.iconStroke {
+  stroke: var(--wf-color-text-subtle);
+}
+.iconDetail.iconFill {
+  fill: var(--wf-color-text-subtle);
+}
+.iconAccent.iconStroke {
+  stroke: var(--wf-color-accent-ink);
+}
+.iconAccent.iconFill {
+  fill: var(--wf-color-accent-ink);
+}
+
+.identity {
+  min-inline-size: 0;
+}
+
+.nickname {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: var(--wf-text-3xl);
+  line-height: var(--wf-text-3xl-line);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.line {
+  margin: var(--wf-space-1) 0 0;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 500;
+  color: var(--wf-color-text-muted);
+}
+
+.badge {
+  display: inline-flex;
+  margin-block-start: var(--wf-space-2);
+  padding: var(--wf-space-1) var(--wf-space-2);
+  border-radius: var(--wf-radius-sm);
+  background: var(--wf-color-chip-accent-bg);
+  color: var(--wf-color-accent-ink);
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+  font-weight: 700;
+}
+
+.details {
+  display: grid;
+  gap: var(--wf-space-3);
+  margin: var(--wf-space-5) 0 0;
+  padding-block-start: var(--wf-space-4);
+  border-block-start: 1px solid var(--wf-color-border-strong);
+}
+
+.row {
+  display: grid;
+  gap: var(--wf-space-1);
+}
+
+.term {
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+  font-weight: 700;
+  color: var(--wf-color-text-muted);
+}
+
+.value {
+  margin: 0;
+  font-size: var(--wf-text-base);
+  line-height: var(--wf-text-base-line);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* ссылки магазинов: акцент — только заливка, текст на нём — text-inverse */
+.stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wf-space-2);
+  margin-block-start: var(--wf-space-5);
+}
+
+.store {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--wf-size-touch-min);
+  padding-inline: var(--wf-space-4);
+  border-radius: var(--wf-radius-button);
+  background: var(--wf-color-accent);
+  color: var(--wf-color-text-inverse);
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.store:hover {
+  background: var(--wf-color-accent-hover);
+}
+
+.store:focus-visible {
+  outline: 2px solid var(--wf-color-focus);
+  outline-offset: 2px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: var(--wf-text-2xl);
+  line-height: var(--wf-text-2xl-line);
+  font-weight: 600;
+}
+
+.home {
+  display: inline-block;
+  margin-block-start: var(--wf-space-4);
+  color: var(--wf-color-accent-ink);
+  font-weight: 700;
+}
+
+.home:focus-visible {
+  outline: 2px solid var(--wf-color-focus);
+  outline-offset: 2px;
+}

@@ -23,6 +23,7 @@ import (
 	"wf/backend/internal/platform/idempotency"
 	"wf/backend/internal/platform/peer"
 	"wf/backend/internal/platform/ratelimit"
+	playershttp "wf/backend/internal/players/httpapi"
 )
 
 // Options — зависимости публичного API; cmd/api собирает их из конфига.
@@ -39,6 +40,9 @@ type Options struct {
 	AppVersions    appversion.Reader // минимальные версии приложения (appversion.NewReader)
 	// Identity — ручки identity (identityhttp.New); нулевое значение — 501 на каждую операцию (план I-1, R2)
 	Identity identityhttp.Handler
+	// Players — ручки players (playershttp.New на players.New с тем же geo, что Geo); нулевое значение — 501 на каждую
+	// операцию
+	Players playershttp.Handler
 	// WellKnown — файлы /.well-known до веба (identityhttp.WellKnown, R14 плана I-2); nil — каталога нет (404)
 	WellKnown http.Handler
 	// Media — dev-пути хранилища fs вне контракта (media/httpdev, спека media §6.3): POST /_blob/in со своим пределом
@@ -113,8 +117,9 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 		timeout = defaultRequestTimeout
 	}
 	requestErr := httpx.RequestErrorHandler(log)
-	// identity — o.Identity; нереализованные операции — 501 (pendingOps в nostub_test.go)
-	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, versions: o.AppVersions}
+	// identity — o.Identity, players — o.Players; нереализованные операции — 501 (pendingOps в тестах nostub)
+	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, playersHandler: o.Players,
+		versions: o.AppVersions}
 	// RequestInfo — User-Agent запроса в ctx операций identity (strict-сервер его не передаёт)
 	strict := oapi.NewStrictHandlerWithOptions(srv, []oapi.StrictMiddlewareFunc{identityhttp.RequestInfo}, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErr,
@@ -156,7 +161,9 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 		// NotFoundWithoutRoute — на ошибке биндинга параметра. RequireRoute — защита в глубину:
 		// на текущем контракте интеграционно не воспроизводится (пустой обязательный параметр падает
 		// на биндинге раньше), его стережёт юнит-тест httpx.TestRequireRoute.
-		Middlewares: []oapi.MiddlewareFunc{httpx.RequireRoute},
+		// playershttp.RawBody — сырое тело PATCH профиля в ctx до strict-разбора: null и «не прислано» сгенерированный
+		// тип не различает (план players, R1)
+		Middlewares: []oapi.MiddlewareFunc{httpx.RequireRoute, playershttp.RawBody},
 		// ErrorHandlerFunc — ошибки биндинга параметров в chi-обёртке; по умолчанию oapi-codegen
 		// отвечает text/plain с текстом ошибки
 		ErrorHandlerFunc: httpx.NotFoundWithoutRoute(requestErr),

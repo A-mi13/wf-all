@@ -126,7 +126,7 @@ func domainRuneOK(r rune) bool {
 }
 
 // IsInvisible — невидимый или «пустой» символ, который делает строку двойником на вид (домен почты;
-// отображаемое имя сотрудника — staff/internal/domain/name.go).
+// отображаемое имя и свободный текст — platform/displayname.OK, ник — identity/internal/domain/nickname.go).
 // Проверка — надмножество Default_Ignorable_Code_Point в той части, что доступна из stdlib: самого
 // свойства Default_Ignorable_Code_Point в unicode нет, поэтому берём его основную часть
 // Other_Default_Ignorable_Code_Point (CGJ, хангыльские заполнители U+115F, U+1160, U+3164, U+FFA0),

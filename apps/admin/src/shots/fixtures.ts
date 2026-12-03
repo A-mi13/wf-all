@@ -6,6 +6,8 @@ import { FLAGS, geoImport } from '../test/geo';
 import { CITY_OTHER } from '../test/me';
 import { AUTH_FLAGS, flagsServer } from '../test/flags';
 import { captainApplication, identityServer, UNAVAILABLE, USAGE } from '../test/identity';
+import { PROFILE_ID, PROFILE_MODERATE, PROFILE_READ, playersServer } from '../test/players';
+import { passProfileReason } from '../features/players/profileQueries';
 import { problem } from '../test/problem';
 import { http, server } from '../test/server';
 import { account, approval } from '../test/staff';
@@ -25,6 +27,9 @@ import { account, approval } from '../test/staff';
 //   статистика способов входа, у сотрудника карточки (account() по умолчанию) — связь с учёткой игрока; права —
 //   ПД, сброс 2FA (вдвоём), связь (владелец), флаги. Карточку найденного игрока снимком не показать: поиск — по
 //   вводу почты и причины (только в памяти экрана), его держат тесты.
+// - players-profile — профиль игрока (план players Task 8): /players/<PROFILE_ID> открывается сразу, как после поиска
+//   по нику (причина передана в памяти вкладки, passProfileReason); на /players — и форма поиска по нику. Права —
+//   чтение и очистка профиля (владелец, админ); модератору — только чтение (кадр «без права очистки»).
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -33,6 +38,7 @@ export const SHOTS_FIXTURES = [
   'imports-error',
   'captains-busy',
   'identity-support',
+  'players-profile',
 ] as const;
 export type ShotsFixture = (typeof SHOTS_FIXTURES)[number];
 
@@ -204,6 +210,20 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
         }
       );
     }
+    case 'players-profile':
+      playersServer();
+      if (me?.id) passProfileReason(PROFILE_ID, me.id, 'обращение 4812');
+      return (
+        me && {
+          ...me,
+          permissions: {
+            ...me.permissions,
+            'identity.pii.read': me.role === 'moderator' ? 'scoped' : 'allow',
+            [PROFILE_READ]: me.role === 'moderator' ? 'scoped' : 'allow',
+            ...(me.role === 'moderator' ? {} : { [PROFILE_MODERATE]: 'allow' }),
+          },
+        }
+      );
     case 'imports-error':
       server.use(
         http.get('/v1/geo/imports', ({ response }) => response.untyped(problem(503, 'internal'))),

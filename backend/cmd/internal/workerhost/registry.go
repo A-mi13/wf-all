@@ -2,6 +2,7 @@ package workerhost
 
 import (
 	"log/slog"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -20,14 +21,17 @@ import (
 	"wf/backend/internal/platform/periodic"
 	"wf/backend/internal/platform/queue"
 	"wf/backend/internal/platform/ratelimit"
+	playersjobs "wf/backend/internal/players/jobs"
+	playerssubs "wf/backend/internal/players/subscribers"
 )
 
 // Subscriptions — подписчики модулей на события: реестр relay и доставки (Run) и переигровки (cmd/worker events
 // replay). Каждая спека модуля добавляет сюда свои Subscription (internal/<модуль>/subscribers); log — журнал
 // подписчиков (итоги — только числа).
 func Subscriptions(log *slog.Logger) (*events.Registry, error) {
-	// media: удаление аккаунта (спека media §3.10)
-	return events.NewRegistry(mediasubs.Subscriptions(mediasubs.Deps{Log: log})...)
+	// удаление аккаунта: media (спека media §3.10) и players (спека players §3.8)
+	return events.NewRegistry(slices.Concat(mediasubs.Subscriptions(mediasubs.Deps{Log: log}),
+		playerssubs.Subscriptions(playerssubs.Deps{Log: log}))...)
 }
 
 // mails — виды писем модулей: identity (коды, уведомления безопасности, удаление, сброс 2FA — план I-2, Task 19).
@@ -43,7 +47,8 @@ func mails(idd identity.WorkerDeps) (*mail.Registry, error) {
 
 // realWorkers — исполнители воркера; их виды — ровно queue.WorkerKinds (сверка — TestWorkerKinds). idd — зависимости
 // задач identity (письма, чистка, анонимизация, сброс 2FA; R7: исполнители identity — только у воркера); md — media
-// (обработка, удаление файлов, чистка; хранилище none — задачи файлов отменяются, чистка идёт по строкам).
+// (обработка, удаление файлов, чистка; хранилище none — задачи файлов отменяются, чистка идёт по строкам); players —
+// сверка удалённых на пуле pool.
 func realWorkers(pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config, log *slog.Logger, sender mail.Sender,
 	idd identity.WorkerDeps, md mediajobs.WorkerDeps) (*river.Workers, error) {
 	workers := queue.NewWorkers()
@@ -59,6 +64,9 @@ func realWorkers(pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config, l
 	}
 	mail.AddWorkers(workers, letters, sender)
 	if err := identityjobs.AddWorkers(workers, idd); err != nil {
+		return nil, err
+	}
+	if err := playersjobs.AddWorkers(workers, playersjobs.WorkerDeps{Pool: pool, Log: log}); err != nil {
 		return nil, err
 	}
 	if err := mediajobs.AddWorkers(workers, md); err != nil {
@@ -80,14 +88,13 @@ func allWorkers(pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config, lo
 }
 
 // riverConfig — исполняющий клиент воркера на очередях served (queues): обслуживание — общее с admin-api
-// (queue.ClientConfig от queue.MaintenanceConfig, страж TestWorkerRiverMaintenance), периодика — платформа, identity и
-// media:
-// тот же список у admin-api, лидером River может стать любой (P27, R7; страж TestPeriodicSameInBothBinaries).
+// (queue.ClientConfig от queue.MaintenanceConfig, страж TestWorkerRiverMaintenance), периодика — платформа, identity,
+// media и players: тот же список у admin-api, лидером River может стать любой (P27, R7; страж TestPeriodicSameInBothBinaries).
 func riverConfig(served map[string]river.QueueConfig, workers *river.Workers, log *slog.Logger) *river.Config {
 	return queue.ClientConfig(served, workers, periodicJobs(), log)
 }
 
-// periodicJobs — периодика воркера: платформа, identity, media (тот же список у admin-api).
+// periodicJobs — периодика воркера: платформа, identity, media, players (тот же список у admin-api).
 func periodicJobs() []*river.PeriodicJob {
-	return append(append(periodic.Jobs(), identityjobs.Periodic()...), mediajobs.Periodic()...)
+	return slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic())
 }

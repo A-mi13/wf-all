@@ -23,7 +23,8 @@
 | TanStack Query / TanStack Router | 5.104.5 / 1.170.46 | `apps/admin/package.json`, Query ещё и `apps/web/package.json` (одна версия); Router — маршруты кодом |
 | react-hook-form | 7.91.0 | `apps/admin/package.json` |
 | uqr | 0.1.3 | `apps/admin/package.json` (QR секрета 2FA — SVG на клиенте, без сети и зависимостей; R11) |
-| @fontsource/oswald / @fontsource/manrope | 5.3.0 / 5.3.0 | `apps/admin/package.json` (шрифты админки без внешних запросов, `src/app/fonts.ts`) |
+| @fontsource/oswald / @fontsource/manrope | 5.3.0 / 5.3.0 | `apps/admin/package.json` (шрифты админки без внешних запросов, `src/app/fonts.ts`); `apps/web/package.json` (devDependencies: CSS карточки игрока; `.woff` для превью `next/og` скопированы в `apps/web/src/app/p/[nickname]/fonts/` — при обновлении пакета скопировать заново) |
+| server-only | 0.0.1 | `apps/web/package.json` (серверный клиент API `src/api/server.ts` — сборка падает при импорте из клиентского кода) |
 | @tanstack/react-virtual | 3.14.26 | `apps/admin/package.json`; обёртка — `src/ui/virtual` (`useVirtualRows`, `VirtualList`) |
 | Ladle (витрина компонентов) | 5.1.1 (внутри — свой Vite 6.4.5, @vitejs/plugin-react-swc) | `apps/admin/package.json` (devDependencies), конфиг — `apps/admin/.ladle/`; в сборку админки не входит; исключение ниже |
 | GitHub Actions: checkout / setup-go / pnpm action-setup | 7.0.1 / 7.0.0 / 6.1.0 | полный SHA в `.github/workflows/*.yml`; плавающий тег `pnpm/action-setup@v6` указывал на 6.0.10 без поддержки pnpm 12 |

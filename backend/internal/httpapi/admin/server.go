@@ -22,6 +22,7 @@ import (
 	"wf/backend/internal/platform/flags"
 	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/platform/peer"
+	playersadmin "wf/backend/internal/players/admin"
 	"wf/backend/internal/staff"
 	staffadmin "wf/backend/internal/staff/admin"
 )
@@ -37,6 +38,9 @@ type Server struct {
 	// тег identity: заявки в капитаны, ПД игроков, сброс 2FA (Options.Identity); нулевой хендлер отвечает 501 на
 	// каждую операцию, ещё не реализованную этапом спеки (план I-1, R2; pendingOps)
 	*identityHandler
+	// тег players: поиск игрока по нику, профиль, очистка текста (Options.Players); нулевой хендлер отвечает 501 на
+	// каждую операцию (тесты конвейера); собранный — playersadmin.New (план players, Task 6)
+	*playersHandler
 
 	// операции платформы; нулевые (Server{} в тестах конвейера) — 501 http.not_implemented
 	approvals ApprovalService                                    // подтверждения вдвоём
@@ -54,6 +58,7 @@ type (
 	staffHandler    = staffadmin.Handler
 	geoHandler      = geoadmin.Handler
 	identityHandler = identityadmin.Handler
+	playersHandler  = playersadmin.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

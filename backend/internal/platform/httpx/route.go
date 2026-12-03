@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -28,8 +29,8 @@ func (r *Route) Extension(name string) string {
 	return s
 }
 
-// Param — значение параметра пути операции (P10), как в пути запроса; у маршрута нет такого
-// параметра — ("", false). Город из пути ({cityId}) — для проверки права scoped в admin-api.
+// Param — значение параметра пути операции (P10) после percent-decoding — то же, что получит хендлер; у маршрута нет
+// такого параметра — ("", false). Город из пути ({cityId}) — для проверки права scoped в admin-api.
 func (r *Route) Param(name string) (string, bool) {
 	v, ok := r.params[name]
 	return v, ok
@@ -76,11 +77,30 @@ func Routes(spec *openapi3.T) (func(http.Handler) http.Handler, error) {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if route, params, err := router.FindRoute(r); err == nil {
-				r = r.WithContext(context.WithValue(r.Context(), routeKey{}, &Route{route: route, params: params}))
+				if decoded, ok := unescapeParams(params); ok {
+					r = r.WithContext(context.WithValue(r.Context(), routeKey{}, &Route{route: route, params: decoded}))
+				}
 			}
 			next.ServeHTTP(w, r)
 		})
 	}, nil
+}
+
+// unescapeParams раскодирует параметры пути: роутер контракта (gorilla/mux с UseEncodedPath) отдаёт их в
+// percent-encoding, а хендлер (биндинг oapi-codegen) получает раскодированными — валидатор и Route.Param должны видеть
+// то же, что хендлер, иначе maxLength/pattern/format считаются по кодировке (кириллическая буква — 6 символов).
+// Битая кодировка недостижима: net/http отвергает такой путь до обработчика (url.ParseRequestURI), а EscapedPath
+// всегда отдаёт корректную; на случай ошибки — false (fail-closed: без Route хендлер недостижим, RequireRoute — 404).
+func unescapeParams(params map[string]string) (map[string]string, bool) {
+	out := make(map[string]string, len(params))
+	for k, v := range params {
+		d, err := url.PathUnescape(v)
+		if err != nil {
+			return nil, false
+		}
+		out[k] = d
+	}
+	return out, true
 }
 
 // RequireRoute — звено на самом хендлере операции (ChiServerOptions.Middlewares генератора: после

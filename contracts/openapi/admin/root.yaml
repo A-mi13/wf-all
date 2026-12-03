@@ -89,6 +89,10 @@ tags:
     description: >-
       Игроки в админке — заявки в капитаны, поиск игрока по почте для поддержки, сброс 2FA игрока
       через поддержку, статистика способов входа для экрана флагов
+  - name: players
+    description: >-
+      Игровые профили в админке — поиск игрока по нику, профиль без контактов и даты рождения (с причиной и
+      журналом), очистка имени, клуба или девиза с причиной
   - name: platform
     description: >-
       Механизмы платформы админки — журнал действий, подтверждения вдвоём, версии нативного
@@ -244,6 +248,12 @@ paths:
     $ref: './identity/paths.yaml#/user-mfa-reset'
   /v1/identity/mfa-resets/{resetId}/cancel:
     $ref: './identity/paths.yaml#/mfa-reset-cancel'
+  /v1/players/lookup:
+    $ref: './players/paths.yaml#/players-lookup'
+  /v1/players/profiles/{userId}:
+    $ref: './players/paths.yaml#/player-profile'
+  /v1/players/profiles/{userId}/clear-fields:
+    $ref: './players/paths.yaml#/player-profile-clear-fields'
 components:
   securitySchemes:
     session:
@@ -875,3 +885,32 @@ components:
       $ref: './media/schemas.yaml#/PrivateMediaLink'
     MediaDirectUpload:
       $ref: './media/schemas.yaml#/MediaDirectUpload'
+    # players
+    PlayerPosition:
+      $ref: './players/schemas.yaml#/PlayerPosition'
+    SkillLevel:
+      $ref: './players/schemas.yaml#/SkillLevel'
+    PreferredFoot:
+      $ref: './players/schemas.yaml#/PreferredFoot'
+    PlayTime:
+      $ref: './players/schemas.yaml#/PlayTime'
+    PublicField:
+      $ref: './players/schemas.yaml#/PublicField'
+    PlayerConsentAction:
+      $ref: './players/schemas.yaml#/PlayerConsentAction'
+    PlayerClientKind:
+      $ref: './players/schemas.yaml#/PlayerClientKind'
+    PlayerClearableField:
+      $ref: './players/schemas.yaml#/PlayerClearableField'
+    PlayerClearReason:
+      $ref: './players/schemas.yaml#/PlayerClearReason'
+    PlayerLookup:
+      $ref: './players/schemas.yaml#/PlayerLookup'
+    AdminPlayerVisibility:
+      $ref: './players/schemas.yaml#/AdminPlayerVisibility'
+    AdminPlayerConsent:
+      $ref: './players/schemas.yaml#/AdminPlayerConsent'
+    AdminPlayerProfile:
+      $ref: './players/schemas.yaml#/AdminPlayerProfile'
+    ClearPlayerFieldsRequest:
+      $ref: './players/schemas.yaml#/ClearPlayerFieldsRequest'

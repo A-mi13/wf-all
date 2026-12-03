@@ -75,6 +75,50 @@
       "application_not_found": "",
       "application_closed": "",
       "application_cooldown": ""
+    },
+    "players": {
+      "not_found": "",
+      "consent_outdated": "",
+      "public_not_allowed": "",
+      "public_disabled": "",
+      "profile_incomplete": ""
     }
+  },
+  "player": {
+    "title": "",
+    "separator": "",
+    "position": { "GK": "", "DEF": "", "MID": "", "FWD": "", "ANY": "" },
+    "skill": {
+      "novice": "",
+      "novice_plus": "",
+      "amateur": "",
+      "amateur_plus": "",
+      "experienced": "",
+      "experienced_plus": "",
+      "semi_pro": ""
+    },
+    "foot": { "left": "", "right": "", "both": "" },
+    "time": {
+      "weekday_morning": "",
+      "weekday_day": "",
+      "weekday_evening": "",
+      "weekend_morning": "",
+      "weekend_day": "",
+      "weekend_evening": ""
+    },
+    "field": {
+      "display_name": "",
+      "secondary_position": "",
+      "preferred_foot": "",
+      "height_cm": "",
+      "shirt_number": "",
+      "favourite_club": "",
+      "motto": "",
+      "preferred_times": "",
+      "age": ""
+    },
+    "value": { "height": "", "age": "" },
+    "store": { "label": "", "ios": "", "android": "" },
+    "notFound": { "title": "", "home": "" }
   }
 }

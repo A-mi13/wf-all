@@ -68,7 +68,7 @@
       "activate": "launch new city",
       "add_country": "new country add create",
       "captains": "captains captain applications queue review",
-      "players": "support email 2fa reset player lookup"
+      "players": "support email 2fa reset player lookup nickname profile"
     },
     "offline": "No connection — search unavailable"
   },
@@ -455,6 +455,12 @@
       "mfa": {
         "reset": "Reset 2FA for a player who lost all factors; cancel a scheduled reset"
       }
+    },
+    "players": {
+      "profiles": {
+        "read": "Player profile without personal data: fields, visibility, consent log (dates, versions, field sets)",
+        "moderate": "Clear free text in a profile (name, club, motto) with a reason"
+      }
     }
   },
   "approvals": {
@@ -674,6 +680,10 @@
       "mfa_not_enabled": "The player has no 2FA — nothing to reset",
       "mfa_reset_pending": "A 2FA reset is already scheduled for this player",
       "mfa_reset_not_found": "No scheduled 2FA reset"
+    },
+    "players": {
+      "not_found": "Player not found",
+      "self_action": "This is your own player account — another staff member must decide"
     }
   },
   "roles": {
@@ -1190,6 +1200,10 @@
     "auth_passkeys_login": {
       "title": "Sign in with a passkey",
       "note": "Emergency: turns off passkey sign-in for everyone"
+    },
+    "players_public_profiles": {
+      "title": "Public player cards",
+      "note": "Emergency: hides cards shared by link for everyone; consents are kept"
     }
   },
   "flagsPage": {
@@ -1656,7 +1670,8 @@
       "rejection": "Reason: {reason}",
       "comment": "Comment: {comment}",
       "not_found_title": "Application not found",
-      "not_found_text": "It does not exist or belongs to a city you have no access to."
+      "not_found_text": "It does not exist or belongs to a city you have no access to.",
+      "profile": "Player profile"
     },
     "checks": {
       "age": "Age meets the country threshold",
@@ -1725,7 +1740,7 @@
   },
   "players": {
     "title": "Players",
-    "subtitle": "Find a player by email and reset 2FA",
+    "subtitle": "Find a player by email or nickname, 2FA reset and profile",
     "lookup": {
       "title": "Search by email",
       "text": "Every search is logged together with the reason.",
@@ -1767,6 +1782,131 @@
       "cancel_text": "The player keeps 2FA and gets an email about the cancellation.",
       "cancelled": "2FA reset cancelled",
       "journal": "The action is logged."
+    },
+    "nickname": {
+      "title": "Find by nickname",
+      "text": "Opens the player's profile. Each search and profile view is logged with the reason.",
+      "nickname": "Player nickname",
+      "reason": "Reason for viewing the profile",
+      "submit": "Open profile"
+    },
+    "profile": {
+      "title": "Player profile",
+      "subtitle": "Each profile view is logged with the reason",
+      "reason_title": "Reason for viewing the profile",
+      "reason_text": "The name and profile fields are personal data: each view is logged with the reason.",
+      "reason": "Reason for viewing",
+      "reason_submit": "Open profile",
+      "reason_needed_title": "A reason is required",
+      "reason_needed_text": "The profile opens once you give a reason.",
+      "reason_open": "Give a reason",
+      "not_found_title": "Player not found or outside your cities",
+      "not_found_text": "The player doesn't exist, has no city, or is in a city you have no access to.",
+      "core": "Basics",
+      "id": "Player id",
+      "copy_id": "Copy player id",
+      "city": "City",
+      "status": "Status",
+      "primary": "Main position",
+      "secondary": "Second position",
+      "skill": "Level",
+      "skill_claimed": "Claimed by the player",
+      "skill_confirmed": "Confirmed by matches",
+      "skill_confirmed_value": "{level} · {count, plural, one {# match} other {# matches}}",
+      "complete": "Profile complete",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "Not set",
+      "optional": "Optional fields",
+      "show_age": "Shows age",
+      "height_value": "{cm} cm",
+      "visibility": "Public visibility",
+      "consent": "Consent",
+      "public_since": "Public since {date}",
+      "consent_version": "consent version {version}",
+      "hidden": "Hidden",
+      "effective": "Now",
+      "effective_on": "Visible to everyone",
+      "effective_off": "Not visible to everyone",
+      "public_fields": "Public fields",
+      "core_only": "Basics only",
+      "adult": "Adult",
+      "consents": "Consent log",
+      "consents_date": "Date",
+      "consents_action": "Action",
+      "consents_version": "Version",
+      "consents_fields": "Fields",
+      "consents_client": "Source",
+      "consents_empty": "No records — the player has never made the profile public",
+      "clear": "Clear field…"
+    },
+    "unknown_value": "Other value",
+    "positions": {
+      "GK": "Goalkeeper",
+      "DEF": "Defender",
+      "MID": "Midfielder",
+      "FWD": "Forward",
+      "ANY": "Utility"
+    },
+    "skills": {
+      "novice": "Novice",
+      "novice_plus": "Novice+",
+      "amateur": "Amateur",
+      "amateur_plus": "Amateur+",
+      "experienced": "Experienced",
+      "experienced_plus": "Experienced+",
+      "semi_pro": "Semi-pro"
+    },
+    "feet": {
+      "left": "Left",
+      "right": "Right",
+      "both": "Both"
+    },
+    "times": {
+      "weekday_morning": "Weekday mornings",
+      "weekday_day": "Weekday afternoons",
+      "weekday_evening": "Weekday evenings",
+      "weekend_morning": "Weekend mornings",
+      "weekend_day": "Weekend afternoons",
+      "weekend_evening": "Weekend evenings"
+    },
+    "fields": {
+      "display_name": "Name",
+      "preferred_foot": "Preferred foot",
+      "height_cm": "Height",
+      "shirt_number": "Shirt number",
+      "favourite_club": "Favourite club",
+      "motto": "Motto",
+      "preferred_times": "When they play",
+      "age": "Age"
+    },
+    "consent_actions": {
+      "granted": "Gave consent",
+      "fields_changed": "Changed fields",
+      "revoked": "Withdrew consent"
+    },
+    "clients": {
+      "mobile": "App",
+      "web": "Website"
+    },
+    "clear_reasons": {
+      "profanity": "Profanity",
+      "spam": "Ads and links",
+      "personal_data": "Personal data",
+      "impersonation": "Impersonation",
+      "other": "Other"
+    },
+    "clear": {
+      "title": "Clear profile fields of {name}",
+      "text": "The text is removed at once, without a second staff member. The log keeps field names and the reason, not the old text.",
+      "current": "Now: {value}",
+      "current_empty": "Now empty",
+      "fields_required": "Select at least one field",
+      "reason": "Reason",
+      "comment": "Comment",
+      "comment_hint": "Required for «Other». Goes to the log",
+      "submit": "Clear",
+      "done": "Fields cleared"
     }
   }
 }

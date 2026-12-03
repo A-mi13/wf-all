@@ -109,16 +109,13 @@ func delMailAddress(t *testing.T, e *env, kind string) string {
 }
 
 // delSeed — аккаунт с паролем, 2FA-строками, согласиями, допуском капитана, заявкой (с телефоном и полями формы),
-// историей ника, полями профиля с ПД и сессией; id сессии.
+// историей ника, полями аккаунта с ПД и сессией; id сессии.
 func delSeed(t *testing.T, e *env, nick string) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	uid := seedUser(t, e.owner, nick, "ru")
 	city := delCity(t, e)
-	acctExec(t, e, `UPDATE users SET city_id = $2, display_name = 'Иван Петров', secondary_position = 'GK',
-		confirmed_skill = 'experienced', claimed_skill = 'semi_pro', preferred_foot = 'left', height_cm = 182,
-		shirt_number = 10, favourite_club = 'Динамо', motto = 'до последнего', timezone = 'Europe/Moscow',
-		webauthn_handle = decode(repeat('ab', 32), 'hex'), last_login_at = now(), phone = '+79990001122',
-		phone_verified_at = now() WHERE id = $1`, uid, city)
+	acctExec(t, e, `UPDATE users SET city_id = $2, timezone = 'Europe/Moscow', webauthn_handle = decode(repeat('ab', 32), 'hex'),
+		last_login_at = now(), phone = '+79990001122', phone_verified_at = now() WHERE id = $1`, uid, city)
 	acctExec(t, e, `INSERT INTO credentials (user_id, password_hash, updated_at) VALUES ($1, 'h:pw', now())`, uid)
 	acctExec(t, e, `INSERT INTO consents (user_id, document, version, accepted_at, client_kind) VALUES ($1, 'terms', '2026-11-01', now(), 'web')`, uid)
 	acctExec(t, e, `INSERT INTO captain_applications (user_id, city_id, phone, note, contact_link, proposed_format,
@@ -377,13 +374,13 @@ func TestAnonymizeDue(t *testing.T) {
 		}
 	}
 	var pii string
-	if err := e.owner.QueryRow(context.Background(), `SELECT concat_ws(',', birth_date, display_name, city_id,
-		secondary_position, confirmed_skill, preferred_foot, height_cm, shirt_number, favourite_club, motto, timezone,
+	// игровой профиль с 0029 — в player_profiles (удаляет players, спека players §3.8)
+	if err := e.owner.QueryRow(context.Background(), `SELECT concat_ws(',', birth_date, city_id, timezone,
 		webauthn_handle, last_login_at, phone, phone_verified_at, status_before_deletion, deletion_requested_at, purge_at)
-		|| '|' || primary_position || '|' || claimed_skill FROM users WHERE id = $1`, uid).Scan(&pii); err != nil {
+		FROM users WHERE id = $1`, uid).Scan(&pii); err != nil {
 		t.Fatal(err)
 	}
-	if pii != "|ANY|amateur" {
+	if pii != "" {
 		t.Errorf("ПД в users: %q", pii)
 	}
 	if err := e.owner.QueryRow(context.Background(), `SELECT string_agg(concat_ws(',', phone, note, contact_link,

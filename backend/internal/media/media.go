@@ -69,7 +69,8 @@ const (
 	InputLottie InputKind = "lottie"
 )
 
-// Variant — вариант цели: ключ хранилища <object_id>/<Name>.webp. MaxSide 0 — «как есть» (Lottie, share_card);
+// Variant — вариант цели: ключ хранилища <object_id>/<Name>.webp. MaxSide 0 — без уменьшения (у Lottie размеров нет:
+// файл кладётся как есть под именем первого варианта);
 // Lossy и Quality — параметры WebP: у Lossy Quality 1–100, без потерь — 0–100 (NewRegistry).
 type Variant struct {
 	Name    string

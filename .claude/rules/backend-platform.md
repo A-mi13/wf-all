@@ -27,7 +27,7 @@ paths:
   admin-api — лидер River один на схему и ставит периодику по своему списку (P27), исполняет воркер (River не проверяет
   исполнителя у периодической вставки; страж `TestLeaderWithoutWorkersEnqueuesPlatformJobs` под ролью `admin`). Новая
   чистка платформы — в `Jobs()`, не в `cmd/worker`. Периодика модуля — его `jobs.Periodic()`, у обоих бинарников:
-  `append(periodic.Jobs(), identityjobs.Periodic()...)` (и `mediajobs.Periodic()`) в `cmd/internal/workerhost` и `cmd/admin-api` (платформа модули не
+  `append(periodic.Jobs(), identityjobs.Periodic()...)` (и `mediajobs.Periodic()`, `playersjobs.Periodic()`) в `cmd/internal/workerhost` и `cmd/admin-api` (платформа модули не
   импортирует, поэтому `TestLeaderWithoutWorkers…` её не видит; страж — `TestPeriodicSameInBothBinaries` в
   `workerhost` и `cmd/admin-api` против общего эталона; план I-2, R7). Чистки, которым нужны права `admin` (`staff_*`, `approvals`,
   `staff_idempotency_keys`, `staff_rate_limits`), — не River, а тикер в процессе admin-api (`staff/jobs.Cleaner`: `Tick` = `App.Cleanup` +
@@ -102,6 +102,9 @@ paths:
   повторяет CHECK `users_email_format` (`0025`, плюс заглушка `deleted+<uuid>@invalid`; предпроверка наката —
   дословно, страж `TestIdentityEmailPrecheckMatchesCheck`); `emailaddr.Domain` — домен, `IsInvisible` — невидимые
   символы (правила ника).
+- Заголовки ПД админки (`X-WF-Access-Reason`, `X-WF-Lookup-*`) — только `platform/pdheader` (план players R2): функции
+  над сырой строкой typed-параметра (`AccessReason`, `Lookup(raw, поле, предел, pdheader.Bytes|Runes)`, `VisibleText`,
+  `Invalid`); битая кодировка — 400, иначе 422 по полю `header.X-WF-…`; значения — только в памяти и `audit_log.reason`.
 - Второй фактор и коды — `platform/otp` (без БД и часов: время передаёт вызывающий): TOTP RFC 6238 (SHA-1, 6 цифр,
   30 с, ±1 шаг) — `Verify(secret, code, now, lastUsed)` отдаёт принятый шаг (вызывающий пишет его в `last_used_step`,
   шаг ≤ lastUsed не принимается); резервные коды и код приглашения — `NewCode`/`NewRecoveryCodes` (`xxxxx-xxxxx`,

@@ -1,4 +1,5 @@
-# Dev-стенд на Render (бесплатный тариф): публичный API для нативного приложения (wf-api) и админка (wf-admin-api).
+# Dev-стенд на Render (бесплатный тариф): публичный API для нативного приложения (wf-api), админка (wf-admin-api) и
+# веб — карточка игрока /p/<ник> (wf-web, нативный Node, не образ).
 # Фон — встроенный воркер wf-api (API_EMBED_WORKER, спека 2026-11-16-embedded-worker): сервиса worker на Render нет.
 # Образ — backend/Dockerfile, тот же, что потом пойдёт на свой сервер (docs/deploy-dev.md).
 # Секреты (строки подключения к Neon) задаются в настройках сервиса, не здесь: sync: false.
@@ -83,6 +84,25 @@ services:
       - key: API_LEGAL_DOCUMENTS
         value: terms=0.1.0|https://example.com/legal/terms,privacy=0.1.0|https://example.com/legal/privacy
       # API_IPGEO_DB и API_WELLKNOWN_* не задаются: файла DB-IP и приложений в сторах ещё нет (.well-known — 404)
+      # players (спека players §11.2–§11.3): черновик текста согласия на показ карточки всем; настоящий текст — новой
+      # версией (страж TestRenderYAMLPlayersEnv). Origin веба для share_url — адрес wf-web (https://<имя>.onrender.com
+      # без «/» в конце), только в панели; пока пуст — share_url null (docs/deploy-dev.md, «Веб»)
+      - key: API_PUBLIC_PROFILE_CONSENT
+        value: draft-1|https://example.com/legal/public-profile-consent
+      - key: API_WEB_PUBLIC_ORIGIN
+        sync: false
+      # BFF (wf-web) по публичному адресу (решение пользователя 03.12): бесплатный веб-сервис Render частную сеть только
+      # отправляет, не принимает, а wf-api — free. Цепочка: wf-web → Cloudflare → балансировщик Render → петля → API;
+      # peer сверяет API_BFF_NETS с адресом после CF-Connecting-IP — исходящим IP веба. Поэтому API_BFF_NETS — исходящие
+      # диапазоны Render (панель wf-web → Connect → Outbound), общие для всех сервисов региона: сеть почти не фильтрует,
+      # доверие держит секрет. Для dev-стенда без реальных игроков принято; на своём сервере веб и API — в одной
+      # docker-сети, там сеть снова значима. Диапазоны в файл не вписывать: Render их меняет.
+      # API_BFF_SECRETS — тот же секрет, что WEB_BFF_SECRET у wf-web (≥ 32 символов, peer.Config.Validate), через
+      # запятую для ротации (docs/deploy-dev.md). Сеть без секрета — отказ старта (peer.Config.Validate, peer_test)
+      - key: API_BFF_NETS
+        sync: false
+      - key: API_BFF_SECRETS
+        sync: false
       # Фон стенда — встроенный воркер в процессе wf-api (спека 2026-11-16-embedded-worker; Task 21 плана I-2 заменён):
       # фонового воркера на бесплатном тарифе Render нет. Только стенд — на своём сервере фон исполняет отдельный
       # сервис worker (deploy/server). WORKER_* ниже читает только встроенный воркер (страж TestRenderYAMLEmbeddedWorker).
@@ -225,3 +245,63 @@ services:
       # https://<имя>.onrender.com без пути, в панели
       - key: ADMIN_WAKE_API_URL
         sync: false
+  # Веб (спека players §8.5, план players Task 10): Next.js — карточка игрока /p/<ник>, превью, .well-known. Нативный
+  # Node-сервис бесплатного тарифа (засыпает через 15 минут без запросов, как API); к API ходит как BFF по публичному
+  # адресу wf-api — частную сеть бесплатный веб Render не принимает (комментарий у API_BFF_NETS, docs/deploy-dev.md «Веб»).
+  # Деплой — только с разрешения пользователя. Страж — TestRenderYAMLWebService (config).
+  - type: web
+    name: wf-web
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    # Сборка из корня воркспейса. pnpm — ровно версия packageManager (как в backend/Dockerfile: другая захотела бы
+    # записать переход в lockfile; corepack в Node 26 не входит) через npx, без глобальной установки; ставятся только
+    # веб и его пакеты воркспейса, CI=true — строго по lockfile. Скрипт build — через node --run: pnpm run проверял бы
+    # весь воркспейс (verifyDepsBeforeRun), а установлен только веб. next build проверяет типы, как в web:ci.
+    buildCommand: >-
+      CI=true npx --yes "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
+      install --filter "@wf/web..."
+      && cd apps/web && node --run build
+    # cwd — apps/web: превью читает шрифты от process.cwd() (opengraph-image.tsx); при next start исходники на месте,
+    # outputFileTracingIncludes нужен только standalone-сборке. Порт — PORT Render (10000), а не --port 3000 из скрипта
+    # start; exec — SIGTERM Render получает сам next.
+    startCommand: cd apps/web && exec node_modules/.bin/next start --port "$PORT"
+    # главная — динамическая страница без запроса к API с сервера (проверка связи — в браузере): проба не будит wf-api
+    healthCheckPath: /
+    autoDeployTrigger: checksPass
+    # то, от чего зависит сборка веба: сам веб, пакеты воркспейса, exports @wf/contracts (типы в тестах — их проверяет
+    # next build), манифесты и lockfile; типы API лежат в apps/web/src/api/gen — правка контракта приходит через них
+    buildFilter:
+      paths:
+        - apps/web/**
+        - packages/**
+        - contracts/package.json
+        - contracts/src/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - render.yaml
+    envVars:
+      # Node — версия devEngines корневого package.json (docs/versions.md); без неё Render берёт своё умолчание (24.x).
+      # NODE_VERSION, а не .node-version: версия стенда — в его описании и под стражем, локальные менеджеры Node не
+      # получают второй источник версии рядом с devEngines
+      - key: NODE_VERSION
+        value: 26.10.0
+      - key: NEXT_TELEMETRY_DISABLED
+        value: '1'
+      # IP гостя — из заголовка Cloudflare (затирает присланный клиентом), как API_CLIENT_IP_HEADER у wf-api
+      - key: WEB_CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      # Публичный адрес wf-api (https://<имя>.onrender.com без «/»): серверные запросы BFF и rewrites /v1/* браузера.
+      # rewrites next.config.ts фиксируются при сборке — после смены значения нужен ручной redeploy веба (новая сборка),
+      # не только перезапуск
+      - key: WF_API_ORIGIN
+        sync: false
+      # Адрес самого веба (https://<имя>.onrender.com без «/»): metadataBase, абсолютный og:image превью
+      - key: WEB_PUBLIC_ORIGIN
+        sync: false
+      # Секрет BFF — тот же, что в API_BFF_SECRETS у wf-api (openssl rand -base64 32), копия у пользователя
+      - key: WEB_BFF_SECRET
+        sync: false
+      # WEB_IOS_APP_IDS и WEB_ANDROID_APPS не задаются: приложений в сторах нет — /.well-known/* отвечает 404

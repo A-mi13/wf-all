@@ -90,7 +90,7 @@ backend/internal/<модуль>/
 | `identity` | users (ядро аккаунта), credentials, auth_codes, auth_challenges, sessions, refresh_tokens, security_events, devices, device_accounts, user_identities, passkeys, user_mfa, user_recovery_codes, mfa_resets, consents, role_assignments, user_restrictions, captain_applications, nickname_reservations, nickname_changes, reserved_nicknames; экспортированные представления identity_read_users, identity_read_linked_accounts, identity_read_captain_permits, identity_read_restrictions, identity_read_auth_method_usage (миграции `0024`–`0027`, спека identity §5) | регистрация, вход, 2FA и её сброс поддержкой, сессии, устройства и связанные аккаунты, согласие с документами, заявка и допуск к капитанству в городе, ограничения доступа, ники, удаление аккаунта (спека `docs/superpowers/specs/2026-11-13-identity-design.md`) |
 | `media` | media_objects, media_uploads, media_variants; экспортированное представление media_read_objects (миграция `0028`, спека media §5) | билеты загрузки, проверка типа по содержимому, перекодирование в WebP, отдача публичного с домена медиа и закрытого подписанной ссылкой, удаление и чистка файлов, S3-реализация `platform/blob` (спека `docs/superpowers/specs/2026-11-18-media-design.md`) |
 | `economy` | wallets, ledger_entries, subscriptions, catalog_items, user_inventory, team_inventory, achievements, user_achievements, lootbox_*, quests, user_quests, referrals | очки и кредиты (двойная запись), каталог (аватары-архетипы, гербы, рамки), инвентарь, права на платные опции, подписки через IAP, достижения, задания, рефералы |
-| `players` | player_profiles | карточка игрока: позиции, заявленный и подтверждённый уровень, нога, рост, номер, клуб, девиз, выбранный аватар, предпочитаемое время |
+| `players` | player_profiles, player_public_consents; экспортированное представление players_read_profiles (миграция `0029`, спека players §5) | карточка игрока: позиции, заявленный и подтверждённый уровень, «Имя» (`display_name` переехал из `users`), нога, рост, номер, клуб, девиз, выбранный аватар, предпочитаемое время, показ возраста; видимость карточки и журнал согласий на распространение, публичная карточка по нику (спека `docs/superpowers/specs/2026-12-01-players-design.md`) |
 | `pitches` | pitches | поля, покрытия, обувь, дубли в радиусе 150 м, слияние, модерация |
 | `teams` | teams, team_slug_history, team_members, team_join_requests, captaincy_transfers | команды, нейминг, состав, заявки и приглашения, капитанство (испытательный срок, передача, вице, пропажа капитана, смена города капитаном); заявка в капитаны — у `identity` (спека identity §2.3) |
 | `matches` | matches, match_slots, match_participants, match_comments, challenges, challenge_responses, position_reservations | матчи трёх типов, видимость, слоты и позиции, запись, лист ожидания, явка, возрастные пороги, расчёт аренды, жизненный цикл, вызовы, сменный вратарь, брони позиций, комментарии |
@@ -184,7 +184,7 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 | Ставка прогноза | `predictions` → `economy/intx.DebitInTx` |
 | Протокол: явка и самоподтверждение участников | `results` → `matches/intx.SetAttendanceInTx` |
 | Протокол принят или истёк: статус матча | `results` → `matches/intx.SetOutcomeInTx` |
-| Файлы владельца: прикрепление загрузки, прямая загрузка, открепление, снятие | `economy`, `pitches`, `moderation`, `results`, поддержка, `chat`, `players` → `media/intx.{AttachInTx,CreateDirectInTx,DetachInTx,TakeDownInTx}` (спека media §2.3); пары в `archtest.IntxPairs` добавляют **планы владельцев** вместе со своим кодом (план media R11, 26.11): после плана `media` пар нет, место «поддержки» в `archtest.Layers` решает её спека |
+| Файлы владельца: прикрепление загрузки, прямая загрузка, открепление, снятие | `economy`, `pitches`, `moderation`, `results`, поддержка, `chat` → `media/intx.{AttachInTx,CreateDirectInTx,DetachInTx,TakeDownInTx}` (спека media §2.3); пары в `archtest.IntxPairs` добавляют **планы владельцев** вместе со своим кодом (план media R11, 26.11): после плана `media` пар нет, место «поддержки» в `archtest.Layers` решает её спека |
 
 - Список расширяется только правкой этой спеки (или спеки модуля со ссылкой сюда) —
   страж §12.3.
@@ -538,9 +538,11 @@ strict-хендлер. Ошибки механизмов — `httpx.ProblemError
   `users` нет — неподтверждённые боты не занимают ники и почты. Ник проверяется при вводе и
   повторно в момент подтверждения.
 - Код — 6 цифр, хранится хэш, 15 минут, 5 попыток, повторная отправка с нарастающей паузой.
-- Профиль игрока создаётся лениво: первое обращение к `players` создаёт строку с
-  умолчаниями (upsert). Сразу после регистрации — шаг онбординга с основной позицией
-  (обязательна по `docs/01`); «заполненный профиль» для капитанства включает её.
+- Профиль игрока создаётся лениво: чтение без строки отдаёт умолчания **без записи**, строку
+  создаёт первая запись (`INSERT … ON CONFLICT DO NOTHING` в транзакции `PATCH`; спека players
+  §3.1). Сразу после регистрации — шаг онбординга с основной позицией (обязательна по
+  `docs/01`); «заполненный профиль» для капитанства — заданная основная позиция (порт
+  `players.profile_complete`, спека players §10.2).
 
 ### 7.3. Устройства и связанные аккаунты
 
@@ -894,7 +896,7 @@ River-клиент admin-api под ролью `admin` (5 исполнителе
 | platform | `outbox`: `id` → uuid (UUIDv7), + `schema_version`, `aggregate_version`, `occurred_at`, `trace`; − `attempts`, `last_error` (повторы ведёт River); триггер `NOTIFY`. Новые: `event_inbox`, `event_cursors`, `rate_limits` и `humancheck_spent` (`UNLOGGED`). Миграция `0020`: таблица `approvals`; `audit_log` + `actor_staff_id`, `actor_label`, `scope_city_id`, CHECK акторов и частичные индексы для журнала |
 | identity | `role_assignments`: `role_name` — только `captain`, `role_scope` — только `city` (миграция `0020`). План I-2: `0024_identity_status` — значение `pending_deletion` в `user_status` (отдельной миграцией без транзакции); `0025_identity` — `users.email NOT NULL`, − CHECK `users_contact_present`, + `version`, CHECK `users_email_format`, поля удаления; новые `credentials`, `auth_codes`, `auth_challenges`, `refresh_tokens`, `security_events`, `user_identities`, `passkeys`, `user_mfa`, `user_recovery_codes`, `mfa_resets`, `consents`, `devices`, `device_accounts`, `user_restrictions`, `staff_player_links` (владелец — `staff`); `sessions` перестроена (строка = вход; сессии сотрудников — свои, `staff_sessions`); `captain_applications` переходит к `identity`; `0026_identity_deletion` — `users.status_before_deletion`, `birth_date` NULL только у `deleted`, затирание ПД удалённых до неё (спека identity §5.1–§5.3). План I-4: `0027_identity_captaincy` — представление `identity_read_auth_method_usage`, индексы очереди и истории заявок, `banned` в `status_before_deletion`, живой код смены почты по `(purpose, user_id, email)` (спека identity §0.2) |
 | staff | миграция `0020_staff.sql`: `staff_accounts`, `staff_roles`, `staff_role_cities`, `staff_mfa`, `staff_recovery_codes`, `staff_invites`, `staff_sessions` (спека сотрудников §3.1) |
-| players | `player_profiles`; игровые поля переносятся из `users` одной миграцией «создать → скопировать → удалить» |
+| players | **исполнено** миграцией `0029_players.sql` (план players, Task 2): тип `play_time`, `player_profiles`, `player_public_consents`; игровые поля (включая `display_name`) перенесены из `users` одной транзакцией «создать → скопировать → удалить»; `identity_read_users` + `adult`, `age_years`; представление `players_read_profiles`; флаг `players_public_profiles` (спека players §5, `backend/migrations/README.md`) |
 | media | миграция `0028_media.sql` (план media): `media_objects`, `media_uploads`, `media_variants`, представление `media_read_objects`, CHECK пар «состояние — поля», права ролей (спека media §5); `pitches.photo_urls`, `catalog_items.asset_url`, `ad_placements.image_url` → ссылки на `media_objects` без FK — в спеках и планах владельцев |
 | pitches | новые значения `pitch_surface` (отдельная миграция) |
 | teams | один источник испытательного срока: `captain_applications.is_probationary` vs `teams.is_probationary` — решение в спеке `teams` |
@@ -974,6 +976,14 @@ geo 2/2: UI-фундамент админки (план `plans/2026-11-03-ui-fou
 `plans/2026-10-27-staff-b-geo2.md`) → финальное ревью → PR. Затем стенд admin-api на Render (план
 `plans/2026-10-27-staff-c-render.md`). Сразу после него — `identity`, первый модуль, который видит игрок. Он
 разблокирует мобильное приложение.
+
+**Порядок на 27.11.2026 (решение пользователя, после мержа `media`).** Сначала — механика матчей и всё вокруг неё:
+`players` → `pitches` → `teams` → `matches` → `results`, затем `notify`, `moderation`, `reputation`, `stats` по списку
+выше. `economy` целиком (ядро — кошельки, каталог, инвентарь, права на платные опции — и продукт: подписки IAP,
+покупки, лутбоксы) и план I-3 `identity` (соцвходы, ключи доступа) — в конце, ближе к выпуску в сторы. Платные опции
+в спеках `players`/`teams`/`matches` не выкидываются: описываются точкой проверки права, реализация — в `economy`.
+`players` сделан первым (спека `docs/superpowers/specs/2026-12-01-players-design.md`, план
+`docs/superpowers/plans/2026-12-01-players.md`).
 
 **Мобильный клиент (wf-native) не ждёт реализации: контракт первым.** Чтобы нативщик начал работу раньше кода:
 

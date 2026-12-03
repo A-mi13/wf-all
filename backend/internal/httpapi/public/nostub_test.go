@@ -87,6 +87,12 @@ var opsBase = map[string]opRequest{
 	"listMyCaptainApplications":  {http.MethodGet, "/v1/me/captain-applications?limit=20", ""},
 	"submitCaptainApplication":   {http.MethodPost, "/v1/captain-applications", `{"proposed_format":"6×6 по средам","contact_link":"https://t.me/kosta_10","phone":"+79181234567"}`},
 	"withdrawCaptainApplication": {http.MethodPost, "/v1/captain-applications/0193a1c9-7f80-7d91-8a1b-2c3d4e5f6a78/withdraw", ""},
+	// players — свой профиль, видимость, карточки (план players)
+	"getMyPlayerProfile":    {http.MethodGet, "/v1/me/player-profile", ""},
+	"updateMyPlayerProfile": {http.MethodPatch, "/v1/me/player-profile", `{"primary_position":"MID","motto":null}`},
+	"setMyPlayerVisibility": {http.MethodPut, "/v1/me/player-profile/visibility", `{"public":true,"consent_version":"2026-12-01","public_fields":["display_name","age"]}`},
+	"getPlayerCard":         {http.MethodGet, "/v1/players/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90", ""},
+	"getPublicPlayerCard":   {http.MethodGet, "/v1/public/players/kosta_10", ""},
 }
 
 // providerJWT — выдуманный id_token провайдера (форма JWT, подпись — слово signature).
@@ -189,7 +195,7 @@ func TestNoStubOperations(t *testing.T) {
 			case slices.Contains(pendingOps, id):
 				if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из pendingOps", id, rec.Code, body)
+					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
 				}
 			case stub:
 				t.Errorf("%s: заглушка вне pendingOps — %d %s", id, rec.Code, body)

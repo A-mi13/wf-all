@@ -15,6 +15,7 @@ paths:
 
 - Сгенерированные типы API — `internal/httpapi/{public,admin}/oapi`; `httpapi/{public,admin}.Server` встраивает хендлеры модулей; операции платформы (тег `platform`) реализует сам. Тег операции в контракте = модуль-реализатор (`apitest.TagViolations`).
 - Ошибки клиенту — `httpx.WriteProblem` с кодом `<модуль>.<ошибка>`; клиенты переводят по `code`, `title` — техническая сводка, не для показа. Код ошибки платформы — константа в `internal/platform/httpx/codes.go` (и в `PlatformCodes`) вместе с контрактом и локалями (`.claude/rules/contracts.md`); литерал кода ловит `TestProblemCodesAreConstants` — он обходит все пакеты `internal/platform/*`; вне httpx код ошибки — только константа `httpx.Code…`. Коды модуля (`<модуль>.<ошибка>`) — константы в корневом пакете модуля (`internal/geo/codes.go`: `Code…` и списки `PublicCodes`, `AdminCodes`), перечисляются в `x-error-codes` его операций; сверка в обе стороны — `TestGeoCodesDocumented` (`internal/httpapi/public`) и `TestGeoAdminCodesDocumented` (`internal/httpapi/admin`), следующий модуль добавляет такой же тест и свой префикс в `TestAdminCodePrefixesKnown`. Проверка хендлера сверх схемы (`q` из одних знаков, явная проверка точки до PostGIS) — `httpx.NewFieldError(поле, правило)`: 400 `validation.failed` с полем, как у валидатора.
+- Параметры пути валидатор (`httpx.ValidateRequests`) и `Route.Param` видят после percent-decoding — как хендлер: `httpx.Routes` раскодирует их при сохранении маршрута (роутер kin-openapi отдаёт кодировку), `maxLength`/`pattern`/`format` считаются по раскодированному (стражи `TestValidatePathParamDecoded`, `TestRouteParam`); так же сверяет запросы `testkit/apitest`.
 - Swagger UI — `internal/platform/apidocs` на `/docs` (контракт — `/docs/openapi.json`), включается `API_DOCS_ENABLED` / `ADMIN_DOCS_ENABLED` (`config.HTTP.DocsEnabled`, по умолчанию выкл.); `/docs` вне контракта — валидатор пропускает его к роутеру. Swagger UI грузится с jsDelivr; версия и SRI-хэши — в `apidocs.go`, обновлять вместе.
 - Пробы — `/healthz`, `/readyz` (`platform/health`) вне контракта; в admin-api они стоят до IP-аллоулиста намеренно (health-check хостинга ходит не из сетей админки). `/v1/health` удалён из обоих контрактов (public — спека `geo` §4.4, admin — план сотрудников R13; исключения — `contracts/oasdiff-err-ignore-{public,admin}.txt`). Проверка связи клиентов — запрос контракта (веб — `listCities` с `limit=1`, админка — `GET /v1/staff/me`).
 
@@ -27,7 +28,10 @@ peer → склейка строк заголовка `Accept-Language` (`httpx.
 на ресурс — в `app/` модуля. Новый класс `x-rate-limit` — сначала правило в `ratelimit.DefaultRules`,
 иначе API не стартует.
 
-- Перед peer `httpx.NewRouter` ставит `request_id`, лог доступа и recover; пробы — до роутера.
+- Перед peer `httpx.NewRouter` ставит `request_id`, лог доступа и recover; пробы — до роутера. Лог доступа пишет
+  `route` — шаблон маршрута chi (`/v1/public/players/{nickname}`), а не сырой путь (ник, id и ключи файлов в журнал
+  хостинга не попадают); без маршрута — `unmatched`, под внешним `Mount` public — `/*` (страж
+  `TestAccessLogWritesRoutePattern`).
 - `/.well-known/*` (AASA и `assetlinks.json` до веба, спека identity §9.4, К4) — вне контракта: `public.Options.WellKnown`
   (`identityhttp.WellKnown(API_WELLKNOWN_APPLE_APP_IDS, API_WELLKNOWN_ANDROID)`) монтируется на роутер, как `/docs`:
   маршрута контракта нет — валидатор и `ratelimit.Middleware` его пропускают (лимитов класса `auth` нет); пустой
@@ -117,16 +121,22 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
 - `admin.Server` встраивает `*staff/admin.Handler` и `*geo/admin.Handler` указателями через псевдонимы (`staffHandler`,
   `geoHandler`: оба типа называются `Handler`; методы — с указателем-получателем); `Options.Staff`/`Options.Geo`
   обязательны. Заглушек в собранном сервере нет (страж `TestNoStubOperations`: каждая операция контракта на
-  собранных staff, geo, identity и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его Task 16,
-  список identity admin — в Task 12 плана I-4, R1: admin строгий, без списка). `public.Server` встраивает
+  собранных staff, geo, identity, players и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его
+  Task 16, список identity admin — в Task 12 плана I-4, R1, `pendingPlayers` admin — в Task 6 плана players: admin
+  строгий, без списка). `public.Server` встраивает
   `identity/httpapi.Handler`, `admin.Server` — `*identity/admin.Handler` (с Task 17 плана I-2) через псевдоним
   `identityHandler` — нулевой отвечает `501 http.not_implemented`. В public временный `pendingOps` = ровно `pendingI3`
   (14 операций I-3; `TestCoreOpsNotStub`) с `pendingOpsAtFreeze`, хэшем и стражем истечения `TestPendingOpsExpire`
-  (план identity I-1, R2, R17) — их удаляет последняя задача плана I-3. Тест прав admin передаёт
-  обязательные заголовки операций (`opsHeaders`: `X-WF-Lookup-Email`, `X-WF-Access-Reason` — иначе валидатор отвечает 400
-  до права); кодировку заголовков стережёт `TestLookupHeadersEncoding`. Значения `X-WF-Lookup-Email` и
-  `X-WF-Access-Reason` (ПД не в URL — план I-1, R19) декодирует модуль, а не конвейер (`identity/admin/headers.go`:
-  percent-decoding, битая кодировка — 400, управляющие и невидимые — 422 `format`); в журнал сервера и ошибки они не
+  (план identity I-1, R2, R17) — их удаляет последняя задача плана I-3. `players`: `public.Server` встраивает
+  `players/httpapi.Handler` (`Options.Players`), `admin.Server` — `*players/admin.Handler` (`Options.Players` =
+  `playersadmin.New(players.NewAdmin(…))`, nil — нулевой) через псевдонимы `playersHandler`; нулевые отвечают 501;
+  `pendingPlayers` удалён: admin — Task 6, public — Task 5 плана players. Тест прав и `TestNoStubOperations`
+  идут на настоящем `livePlayers`. Тест прав admin передаёт
+  обязательные заголовки операций (`opsHeaders`: `X-WF-Lookup-Email`, `X-WF-Lookup-Nickname`, `X-WF-Access-Reason` — иначе валидатор отвечает 400
+  до права); кодировку заголовков стережёт `TestLookupHeadersEncoding`. Значения `X-WF-Lookup-Email`,
+  `X-WF-Lookup-Nickname` и `X-WF-Access-Reason` (ПД не в URL — план I-1, R19) декодирует модуль, а не конвейер, общим
+  `platform/pdheader` (план players R2; identity — `identity/admin/headers.go` поверх него): percent-decoding, битая
+  кодировка — 400, управляющие и невидимые — 422 `format`, предел почты — 254 байта, ника — 64 руны; в журнал сервера и ошибки они не
   попадают — причина только в `audit_log.reason`, почта — нигде (спека identity §7.1).
   нулевые хендлеры и нулевой `Server{}` (тесты конвейера; cmd/admin-api с 10c собирает настоящие) —
   `501 http.not_implemented` без паники. Strict-middleware — `o.Staff.Middleware()` (операции тега staff: перевод

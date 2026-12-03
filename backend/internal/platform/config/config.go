@@ -75,6 +75,8 @@ type API struct {
 	LegalDocuments string `env:"LEGAL_DOCUMENTS,required,notEmpty"`
 	// WellKnown — файлы /.well-known до веба (API_WELLKNOWN_*); пусто — 404.
 	WellKnown WellKnown
+	// Players — текст согласия на показ карточки всем и origin веба (спека players §11.2).
+	Players Players
 	// EmbedWorker — воркер в процессе api (спека встроенного воркера §3): только dev-стенд без отдельного процесса;
 	// прод — отдельный процесс worker. true — читаются WORKER_* (второй пул под ролью worker), false — не читаются.
 	EmbedWorker bool `env:"EMBED_WORKER" envDefault:"false"`
@@ -98,6 +100,16 @@ type WellKnown struct {
 	AppleAppIDs []string `env:"WELLKNOWN_APPLE_APP_IDS" envSeparator:","`
 	// Android — <package>=<SHA-256 сертификата>[;…] (assetlinks.json).
 	Android string `env:"WELLKNOWN_ANDROID"`
+}
+
+// Players — ключи модуля players у api (спека players §11.2). Строки: разбор и проверка — players.ParseConsent и
+// players.ParseWebOrigin в cmd/api до подключения к базе (config модули не импортирует); негодное — отказ старта.
+type Players struct {
+	// Consent — <версия>|<https-ссылка> текста согласия (план players R7); пусто — текста нет: включить показ всем
+	// нельзя (players.consent_outdated), уже публичные остаются.
+	Consent string `env:"PUBLIC_PROFILE_CONSENT"`
+	// WebOrigin — origin веба для ссылки «Поделиться» (схема и хост, без пути); пусто — share_url всегда null.
+	WebOrigin string `env:"WEB_PUBLIC_ORIGIN"`
 }
 
 // Admin — API админки: вход сотрудников по cookie-сессии с TOTP (спека среза сотрудников §5),

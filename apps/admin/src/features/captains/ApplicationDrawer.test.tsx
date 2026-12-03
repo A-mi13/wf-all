@@ -14,6 +14,7 @@ import {
   UNAVAILABLE,
 } from '../../test/identity';
 import { pick } from '../../test/pick';
+import { playersServer } from '../../test/players';
 import { problem } from '../../test/problem';
 import { staffServer } from '../../test/staff';
 import { contactKey } from './queries';
@@ -409,5 +410,36 @@ describe('контакты', () => {
     await within(d).findByText('Условия сейчас');
     expect(within(d).queryByRole('button', { name: 'Показать контакты' })).toBeNull();
     expect(within(d).queryByRole('button', { name: 'Одобрить' })).toBeNull();
+  });
+});
+
+// Ссылка «Профиль игрока» (спека players §7.3; план players Task 8): у заявителя — при players.profiles.read в
+// городе заявки; переход — на /players/<user_id>, где причина спрашивается (из заявки она не передаётся).
+describe('профиль игрока', () => {
+  const withProfiles: Me = {
+    ...meCaptains,
+    permissions: { ...meCaptains.permissions, 'players.profiles.read': 'allow' },
+  };
+
+  test('ссылка есть — переход на профиль, причина спрашивается, запроса до неё нет', async () => {
+    staffServer();
+    identityServer();
+    const { seen } = playersServer();
+    const app = renderApp(PATH, { me: withProfiles });
+    const user = userEvent.setup();
+    const d = await drawer();
+    await user.click(await within(d).findByRole('button', { name: 'Профиль игрока' }));
+    await waitFor(() => expect(app.at()).toBe(`/players/${APP.user_id}`));
+    await screen.findByRole('dialog', { name: 'Причина просмотра профиля' });
+    expect(seen.profiles).toEqual([]);
+  });
+
+  test('без players.profiles.read — ссылки нет', async () => {
+    staffServer();
+    identityServer();
+    renderApp(PATH, { me: meCaptains });
+    const d = await drawer();
+    await within(d).findByText('Условия сейчас');
+    expect(within(d).queryByRole('button', { name: 'Профиль игрока' })).toBeNull();
   });
 });

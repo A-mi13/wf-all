@@ -307,3 +307,62 @@ func TestValidateRequestsNilBody(t *testing.T) {
 		t.Fatalf("status = %d code = %q errors = %+v", rec.Code, p.Code, p.Errors)
 	}
 }
+
+const pathParamSpec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /codes/{code}:
+    get:
+      operationId: getCode
+      security: []
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 3}}
+      responses:
+        "204": {description: ok}
+`
+
+// Параметр пути проверяется после percent-decoding — как его получит хендлер (oapi-codegen раскодирует), а не в
+// кодировке роутера: «абв» — 3 символа, хотя в пути их 18 (%D0%B0%D0%B1%D0%B2); 4 буквы — maxLength.
+func TestValidatePathParamDecoded(t *testing.T) {
+	spec, err := openapi3.NewLoader().LoadFromData([]byte(pathParamSpec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, err := httpx.Routes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := routes(httpx.ValidateRequests(httpx.ValidateOptions{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
+	cases := []struct {
+		name, path string
+		status     int
+		errs       []httpx.FieldError
+	}{
+		{name: "три кириллические буквы в кодировке", path: "%D0%B0%D0%B1%D0%B2", status: 204},
+		{name: "закодированная латиница", path: "%61%62%63", status: 204},
+		{name: "четыре буквы — maxLength по раскодированному", path: "%D0%B0%D0%B1%D0%B2%D0%B3", status: 400,
+			errs: []httpx.FieldError{{Field: "path.code", Code: "maxLength"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/codes/"+c.path, nil))
+			if rec.Code != c.status {
+				t.Fatalf("status = %d, want %d, body = %s", rec.Code, c.status, rec.Body.String())
+			}
+			if c.status == http.StatusNoContent {
+				return
+			}
+			var p httpx.Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatalf("тело не JSON: %s", rec.Body.String())
+			}
+			if p.Code != httpx.CodeValidationFailed || !reflect.DeepEqual(p.Errors, c.errs) {
+				t.Fatalf("code = %q errors = %+v, want %+v", p.Code, p.Errors, c.errs)
+			}
+		})
+	}
+}

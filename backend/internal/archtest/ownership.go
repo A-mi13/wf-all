@@ -125,6 +125,12 @@ var Schema = map[string]Object{
 	"media_variants":     table("media"),
 	"media_read_objects": {View, "media", true},
 
+	// players (спека players §5): профиль и журнал согласий на распространение; соседи читают позиции, уровень и
+	// is_public только через представление
+	"player_profiles":        table("players"),
+	"player_public_consents": table("players"),
+	"players_read_profiles":  {View, "players", true},
+
 	// pitches
 	"pitches":        table("pitches"),
 	"nearby_pitches": {Function, "pitches", true},

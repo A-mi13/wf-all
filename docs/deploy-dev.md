@@ -12,6 +12,7 @@
 | Фон | внутри `wf-api` — встроенный воркер (`API_EMBED_WORKER=true`, спека `docs/superpowers/specs/2026-11-16-embedded-worker-design.md`) | тот же код, что отдельный `worker` (`backend/cmd/internal/workerhost`): River (исполнители, периодика), relay outbox; второй пул под ролью `worker` (`WORKER_DATABASE_URL`), журнал — журнал api с `component=worker`. Только стенд: фонового воркера на бесплатном тарифе Render нет; на своём сервере фон — отдельный сервис (`deploy/server/README.md`) |
 | API | Render, веб-сервис `wf-api` (`render.yaml`), бесплатный тариф, Frankfurt — https://wf-api-o3rn.onrender.com | команда `migrate-then-api`: `migrate up`, затем `api` (shell в `dockerCommand` Render не разбирает — сценарий лежит в образе); проверка живости `/healthz` (процесс жив, без базы; готовность с базой — `/readyz`); деплой из `main` после зелёного CI |
 | Swagger | https://wf-api-o3rn.onrender.com/docs | Swagger UI по контракту, вшитому в образ (`/docs/openapi.json` — сам контракт для генераторов клиентов); «Try it out» шлёт запросы на этот же стенд |
+| Веб | Render, веб-сервис `wf-web` (`render.yaml`), нативный Node, бесплатный тариф, Frankfurt — адрес после первого деплоя | Next.js: карточка игрока `/p/<ник>`, превью, `/.well-known/*`; `next start` из `apps/web`; к API — как BFF по публичному адресу `wf-api` (раздел «Веб (wf-web)») |
 | Проверка образа | CI, workflow `.github/workflows/image.yml` (пути — buildFilter `wf-api`) | сборка из корня репозитория (образ с собранной админкой), миграции на чистую базу, старт API, `/healthz`, `/readyz`, `/docs`, smoke публичных ручек `/v1/cities` и `/v1/app/min-version`; admin-api в контейнере со статикой `/app/admin` — как на Render; локально Docker не нужен |
 
 Ограничения бесплатного стенда: Render усыпляет сервис после 15 минут без запросов, первый запрос
@@ -39,12 +40,14 @@ River держит её бодрой (опросы и `LISTEN`) — вычисл
 | `API_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` (в `render.yaml`) — петля и частные сети Render: только им API верит заголовку CDN и `X-Forwarded-For`. На бесплатном тарифе (на платном не проверялось) к приложению подключается локальный прокси Render внутри контейнера по петле (`::1`), а не балансировщик 10.x; без петли в списке заголовок CDN не читается, и все клиенты получают IP `::1` (общий лимит). Через запятую без висячей запятой: пустой элемент — отказ старта |
 | `API_CLIENT_IP_HEADER` | `CF-Connecting-IP` (в `render.yaml`) — заголовок, в котором Cloudflare передаёт адрес посетителя, затирая присланный клиентом. API читает его только от адресов `API_TRUSTED_PROXIES` и ставит выше `X-Forwarded-For`; нет заголовка или в нём не один голый IP (не частный, не петля, не нулевой, не multicast/link-local) — прежний разбор `X-Forwarded-For`. Задан без `API_TRUSTED_PROXIES` — отказ старта |
 | `API_RATE_LIMITS` | не задана — умолчания `ratelimit.DefaultRules`; переопределение — `<класс>.<ip\|user\|device>=<лимит>/<период>[:<всплеск>]` или `=off`, через запятую; класс не из умолчаний и не из контракта (опечатка) — отказ старта |
-| `API_BFF_NETS`, `API_BFF_SECRETS` | не заданы: BFF (Next.js) на стенде нет, заголовкам `X-WF-*` API не верит |
+| `API_BFF_NETS`, `API_BFF_SECRETS` | `sync: false` — BFF-доверие веба `wf-web` (раздел «Веб (wf-web)»): `API_BFF_NETS` — исходящие диапазоны Render (панель `wf-web` → Connect → Outbound) через запятую без висячей; `API_BFF_SECRETS` — тот же секрет, что `WEB_BFF_SECRET` (≥ 32 символов), через запятую для ротации. Пусты — заголовкам `X-WF-*` API не верит, гости веба делят лимит на его адресе; сеть без секрета — отказ старта |
 | `API_IDENTITY_SECRET_KEYS` | кольцо секретов identity (коды из писем, TOTP, данные регистрации), base64 ≥ 32 байт через запятую, первый шифрует. `sync: false` — **задаёт контроллер в панели до выкатки**, копия — файлом вне репозитория (не `generateValue`: перегенерация стёрла бы секреты TOTP, а встроенному воркеру нужно то же значение — `WORKER_IDENTITY_SECRET_KEYS`). Без ключа API не стартует |
 | `API_IDENTITY_DEVICE_KEYS` | кольцо HMAC устройств (`install_id`), base64 ≥ 32 байт; `sync: false` — как `API_IDENTITY_SECRET_KEYS`. Потеря — устройства не опознаются (лимит регистраций с устройства начинается заново) |
 | `API_IDENTITY_TOTP_ISSUER` | `WF dev` (в `render.yaml`) — имя в приложении-аутентификаторе; на проде — имя бренда (не финален) |
 | `API_LEGAL_DOCUMENTS` | заглушки `terms=0.1.0\|https://example.com/legal/terms,privacy=0.1.0\|https://example.com/legal/privacy` (в `render.yaml`; версия — semver, спека identity §3.16); настоящие тексты — сменой версии (игроки примут заново, спека identity §3.16). Пусто — отказ старта |
 | `API_IPGEO_DB` | не задана — файла DB-IP «IP to City Lite» на стенде нет, город по IP не определяется (спека identity §11.2 п. 8) |
+| `API_PUBLIC_PROFILE_CONSENT` | `draft-1\|https://example.com/legal/public-profile-consent` (в `render.yaml`) — версия и ссылка текста согласия на показ карточки игрока всем (спека players §11.2, план R7); настоящий текст юриста — новой версией. Пусто — включить показ всем нельзя (`422 players.consent_outdated`), уже публичные остаются; версия не 1–32 символа или ссылка не https — отказ старта |
+| `API_WEB_PUBLIC_ORIGIN` | `sync: false` — адрес `wf-web` (`https://<имя>.onrender.com`); пока пуст — `share_url` в профиле `null` (раздел «Веб (wf-web)»). Origin веба: схема и хост без пути, запроса и «/» в конце, иначе отказ старта |
 | `API_WELLKNOWN_APPLE_APP_IDS`, `API_WELLKNOWN_ANDROID` | не заданы — приложений в сторах нет, `/.well-known/*` отвечает 404 (спека identity §9.4, К4) |
 | `API_EMBED_WORKER` | `true` (в `render.yaml`) — встроенный воркер (раздел «Встроенный воркер»); **только стенд**, на своём сервере — `false` |
 | `API_SHUTDOWN_TIMEOUT` | `8s` (в `render.yaml`): остановка 8 + relay 2 + River мягко 8 + жёстко 5 = 23 с ≤ бюджета 25 с (`config.APIEmbeddedStopTime`, окно Render 30 с) |
@@ -610,6 +613,73 @@ identity, Q3 и §10.3; страж `TestProdBuildWithoutE2ETag`). Провери
 Проверка после выкатки (контроллер, с разрешения пользователя на деплой): `/readyz` `wf-api` и `wf-admin-api` — 200,
 в журнале `wf-api` — «воркер запущен» с `media_storage=false`. `fs` в образ не попадает: прод-образ
 (`WF_BUILD_KIND=prod`) отвергает его при старте с именем ключа.
+
+## Веб (wf-web)
+
+Next.js из `apps/web` (спека players §8): карточка игрока `/p/<ник>`, её превью для мессенджеров и
+`/.well-known/*`. Сервис `wf-web` в `render.yaml` (страж `TestRenderYAMLWebService`, `internal/platform/config`):
+нативный Node, а не образ, бесплатный тариф, Frankfurt, деплой из `main` после зелёных проверок.
+
+- **Сборка** — из корня воркспейса: pnpm ровно версии `packageManager` (через `npx`; corepack в Node 26 не входит),
+  установка только веба и его пакетов воркспейса (`--filter "@wf/web..."`, `CI=true` — строго по lockfile), затем
+  `node --run build` в `apps/web` (`next build` с проверкой типов). Node — `NODE_VERSION` = `devEngines` корневого
+  `package.json` (без неё Render взял бы своё умолчание 24.x; при смене версии в `devEngines` страж требует ту же в
+  `render.yaml`).
+- **Запуск** — `next start` из `apps/web` на `PORT` Render (10000): превью читает шрифты от `process.cwd()`;
+  `outputFileTracingIncludes` нужен только standalone-сборке. Проверка здоровья — `/` (динамическая главная без
+  запроса к API с сервера).
+- **Переменные:** `WF_API_ORIGIN` — публичный адрес `wf-api` (`https://wf-api-o3rn.onrender.com`), `WEB_PUBLIC_ORIGIN`
+  — адрес самого веба (metadataBase, абсолютный `og:image`), `WEB_BFF_SECRET` — секрет BFF; все три `sync: false`.
+  `WEB_CLIENT_IP_HEADER=CF-Connecting-IP`, `NEXT_TELEMETRY_DISABLED=1` — в файле. `WEB_IOS_APP_IDS` и
+  `WEB_ANDROID_APPS` не задаются: приложений в сторах нет, `/.well-known/*` отвечает 404.
+
+**BFF по публичному адресу** (решение пользователя 03.12.2026). Бесплатный веб-сервис Render частную сеть только
+отправляет, не принимает (render.com/docs/private-network), а `wf-api` — `free`, поэтому веб ходит к API по публичному
+адресу. Цепочка: `wf-web` → (исходящий IP Render Frankfurt) → Cloudflare → балансировщик Render → петля → API. `peer`
+сверяет `API_BFF_NETS` с адресом после `CF-Connecting-IP`, то есть с исходящим IP веба (страж
+`TestRenderYAMLBFFPublic`). Поэтому `API_BFF_NETS` — исходящие диапазоны Render (панель `wf-web` → Connect →
+Outbound), а они общие для всех сервисов региона (render.com/docs/outbound-ip-addresses): сеть почти не фильтрует,
+доверие держит секрет. Для dev-стенда без реальных игроков принято; на своём сервере веб и API будут в одной
+docker-сети — там сеть снова значима. Диапазоны в `render.yaml` не вписываются: Render может их менять — сверять в
+панели при сбое опознания BFF.
+
+**Первый деплой** (только с разрешения пользователя):
+
+1. Синхронизировать Blueprint — появится `wf-web`. Переменные `sync: false` Render спрашивает только при создании
+   Blueprint; при обновлении существующего он их пропускает — недостающие задать вручную в Environment сервиса.
+2. Секрет BFF — `openssl rand -base64 32`, одно значение в `WEB_BFF_SECRET` (`wf-web`) и `API_BFF_SECRETS` (`wf-api`);
+   копия — файлом вне репозитория, в git, чаты и вывод команд не попадает.
+3. `wf-web`: `WF_API_ORIGIN` = адрес `wf-api`, `WEB_PUBLIC_ORIGIN` = адрес `wf-web` (без «/» в конце).
+4. `wf-api`: `API_BFF_NETS` — диапазоны из Connect → Outbound `wf-web` через запятую (сеть без секрета — отказ старта:
+   секрет задать раньше или вместе), `API_WEB_PUBLIC_ORIGIN` = адрес `wf-web` (появится `share_url`).
+5. **Ручной redeploy `wf-web`** после задания или смены `WF_API_ORIGIN`: `rewrites` `/v1/*` в `next.config.ts`
+   фиксируются при сборке, перезапуска мало. Серверные запросы карточки читают переменную на ходу.
+
+**Ротация секрета BFF:** новый секрет — **вторым** в `API_BFF_SECRETS` (API принимает оба), деплой `wf-api` → новый
+в `WEB_BFF_SECRET`, перезапуск `wf-web` → старый убрать из `API_BFF_SECRETS`. Между шагами веб не теряет доверия.
+
+**Сон.** `wf-web` засыпает через 15 минут без запросов, как и API; первый запрос будит его около минуты, а страница
+карточки будит ещё и `wf-api` — до двух минут. Краулер превью (Telegram и другие) столько не ждёт: первое превью
+после сна может не появиться — открыть страницу самому и поделиться снова. Часы бесплатного тарифа (750 в месяц на
+рабочее пространство) делят все три сервиса.
+
+**Проверка после деплоя** (план players, Task 10, шаг 4):
+
+1. Тестовый игрок с публичным профилем; `https://<адрес wf-web>/p/<ник>` — 200, карточка видна.
+2. Превью ссылки в Telegram видно (`og:image` — абсолютный адрес от `WEB_PUBLIC_ORIGIN`).
+3. Отзыв публичности → в пределах минуты `/p/<ник>` — 404 (страница не кэширует ответ API; превью отдаёт
+   `max-age=60`).
+4. Путь `bff`: временно `API_LOG_LEVEL=debug` у `wf-api`, открыть карточку — в строке `peer` `source=bff`, `client_ip`
+   — свой адрес, а не адрес Render; затем **вернуть `info`** (IP — персональные данные). `source=cdn` с адресом
+   Render — сеть или секрет не совпали: сверить `API_BFF_NETS` с Outbound и секреты.
+5. Главная `https://<адрес wf-web>/` показывает «связь есть» (браузерный `/v1/cities` через `rewrites`). Не проверено:
+   `rewrites` пересылает CF-заголовки входящего запроса, а Cloudflare отбивает чужой `CF-Connecting-IP` (403, error
+   1000; проба 02.10) — при «нет связи» ограничение ниже переформулировать, починка — отдельной задачей.
+
+**Известное ограничение — браузерные `/v1/*`.** Запросы браузера к `/v1/*` веб проксирует `rewrites` без
+BFF-заголовков: API видит адрес веба (диапазон Render), и такие гости делят один лимит на нём. Сейчас так ходит только
+главная `/` — проверка связи `ConnectionStatus` (`GET /v1/cities?limit=1` из браузера); карточка `/p/*` и превью ходят
+серверным клиентом с BFF-заголовками.
 
 ## Потом — свой сервер
 
