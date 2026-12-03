@@ -10,10 +10,12 @@ export const BARE_ORIGIN = `http://127.0.0.1:${BARE_PORT}`;
 // вывод `next start` (e2e/next-prod.ts) — в каталоге сборки prod-card
 export const CARD_LOG = fileURLToPath(new URL('../.next/e2e-card/next-start.log', import.meta.url));
 
-// исходящие запросы серверов Next мимо мока API (e2e/outbound-hook.ts) — пусто, если их не было
+// исходящие запросы серверов Next мимо мока API (e2e/outbound-hook.ts) — только метки загрузки, если их не было
 export const OUTBOUND_LOG = fileURLToPath(
   new URL('../.next/e2e-card/outbound.log', import.meta.url),
 );
+// метка загрузки хука в журнале (положительный контроль; та же строка — в outbound-hook.ts)
+export const OUTBOUND_HOOK_MARK = '# outbound-hook: ';
 const OUTBOUND_HOOK = new URL('./outbound-hook.ts', import.meta.url).href;
 
 // Тестовые значения, не секреты: секрет BFF — 40 символов (у API минимум 32)

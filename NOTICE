@@ -20,6 +20,7 @@ backend/internal/platform/ipgeo/testdata/city-test.mmdb — вымышленны
 https://fonts.google.com — лицензия SIL Open Font License 1.1, https://openfontlicense.org
 Без изменений: подмножества .woff из пакетов @fontsource/oswald и @fontsource/manrope 5.3.0
 (apps/web/src/app/p/[nickname]/fonts/) — превью карточки игрока; веб и админка подключают их из пакетов.
+Текст лицензии с копирайтом — apps/web/src/app/p/[nickname]/fonts/OFL-oswald.txt и OFL-manrope.txt.
 
 ---
 
@@ -39,3 +40,4 @@ Fonts Oswald (The Oswald Project Authors) and Manrope (The Manrope Project Autho
 https://fonts.google.com — license: SIL Open Font License 1.1, https://openfontlicense.org
 Unmodified: .woff subsets from @fontsource/oswald and @fontsource/manrope 5.3.0
 (apps/web/src/app/p/[nickname]/fonts/) — player card preview; the web and admin apps load them from the packages.
+License text with copyright: apps/web/src/app/p/[nickname]/fonts/OFL-oswald.txt and OFL-manrope.txt.

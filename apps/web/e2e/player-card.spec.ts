@@ -12,6 +12,7 @@ import {
   CARD_ORIGIN,
   CDN_HEADER,
   IOS_APP_ID,
+  OUTBOUND_HOOK_MARK,
   OUTBOUND_LOG,
 } from './card-env';
 import { MOCK_API, type MockReply, type MockRequest } from './mock-api';
@@ -378,8 +379,12 @@ test('превью ника вне шрифтов — 200 без исходящ�
     const html = await (await request.get(`/p/${encodeURIComponent(nick)}`)).text();
     expect(html).toContain(`content="${ru.player.title.replace('{nickname}', nick)}"`);
   }
-  const outbound = existsSync(OUTBOUND_LOG) ? readFileSync(OUTBOUND_LOG, 'utf8') : '';
-  expect(outbound).toBe('');
+  const lines = (existsSync(OUTBOUND_LOG) ? readFileSync(OUTBOUND_LOG, 'utf8') : '')
+    .split('\n')
+    .filter(Boolean);
+  // хук загружен в `next start` (иначе пустой журнал вакуумен) и ничего не перехватил
+  expect(lines).toContain(`${OUTBOUND_HOOK_MARK}next start`);
+  expect(lines.filter((l) => !l.startsWith(OUTBOUND_HOOK_MARK))).toEqual([]);
 });
 
 // Последним: лог накоплен всеми сценариями выше.

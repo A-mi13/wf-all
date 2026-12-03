@@ -1,14 +1,27 @@
 // Страж e2e prod-card «сервер веба не ходит в сеть, кроме API» (ревью Task 9, раунд 2: next/og догружал шрифты из
 // Google Fonts с ником в адресе). Подключается к `next start` через NODE_OPTIONS=--import (до загрузки Next, поэтому
 // Next оборачивает уже этот fetch): любой исходящий запрос не к разрешённому хосту записывается в файл
-// (WF_E2E_OUTBOUND_LOG) и обрывается — в сеть ничего не уходит. Тест читает файл: пустой — запросов не было.
-import { appendFileSync } from 'node:fs';
+// (WF_E2E_OUTBOUND_LOG) и обрывается — в сеть ничего не уходит. Тест читает файл: только метки загрузки — запросов не было.
+import { appendFileSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
+import { basename, dirname } from 'node:path';
 
 const logPath = process.env.WF_E2E_OUTBOUND_LOG;
 const allowed = new Set((process.env.WF_E2E_OUTBOUND_ALLOW ?? '').split(',').filter(Boolean));
+
+// Положительный контроль (ревью Task 9 m5): метка загрузки хука с именем процесса — у `next start` это
+// «next start». Без метки пустой журнал ничего не доказывает. Метку обёртки e2e/next-prod.ts стирает сборка.
+// Строка та же, что OUTBOUND_HOOK_MARK в card-env.ts (хук ничего не импортирует: грузится в каждый процесс Next).
+const HOOK_MARK = '# outbound-hook: ';
+if (logPath) {
+  mkdirSync(dirname(logPath), { recursive: true });
+  appendFileSync(
+    logPath,
+    `${HOOK_MARK}${basename(process.argv[1] ?? '')} ${process.argv[2] ?? ''}\n`,
+  );
+}
 
 function blocked(url: URL): boolean {
   // data:/file: — не сеть (next/og читает так свой wasm)
