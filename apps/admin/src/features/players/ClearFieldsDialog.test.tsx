@@ -39,6 +39,9 @@ describe('очистка полей', () => {
     await user.click(within(d).getByRole('button', { name: 'Очистить' }));
     expect(await within(d).findByText('Выберите хотя бы одно поле')).toBeInTheDocument();
     expect(seen.clears).toEqual([]);
+    // ошибка висит у первой галочки, но снимается отметкой любой (не только «Имя»)
+    await user.click(within(d).getByRole('checkbox', { name: 'Девиз' }));
+    await waitFor(() => expect(within(d).queryByText('Выберите хотя бы одно поле')).toBeNull());
   });
 
   test('other без комментария не отправляется; с комментарием — уходит, профиль по ответу', async () => {

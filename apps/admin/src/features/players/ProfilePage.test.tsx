@@ -80,9 +80,31 @@ describe('причина', () => {
     const d = await gate();
     await user.click(within(d).getByRole('button', { name: 'Закрыть' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // фокус не на body (WCAG 2.4.3; ревью T8 m2) — на кнопку, которая открывает диалог снова
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Указать причину' })),
+    );
     await user.click(screen.getByRole('button', { name: 'Указать причину' }));
     await gate();
     expect(seen.profiles).toHaveLength(0);
+  });
+
+  test('после причины фокус — на заголовке профиля, не на body', async () => {
+    setup();
+    await giveReason();
+    const h1 = await heading();
+    await waitFor(() => expect(document.activeElement).toBe(h1));
+  });
+
+  test('закрыли, открыли снова и указали причину — фокус на заголовке профиля', async () => {
+    const { user } = setup();
+    await gate();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Указать причину' }));
+    await giveReason();
+    const h1 = await heading();
+    await waitFor(() => expect(document.activeElement).toBe(h1));
   });
 
   test('фокус окна и сеть — второго чтения нет; причина не в адресе и storage', async () => {

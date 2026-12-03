@@ -1,5 +1,5 @@
 import { useParams } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { isApiError } from '../../api/client';
 import type { components } from '../../api/gen/admin';
@@ -110,6 +110,13 @@ function ProfileView({ me, profile: p }: { me: Me; profile: Profile }) {
   const canClear = can(me, PROFILE_MODERATE, p.city_id);
   const [clearing, setClearing] = useState(false);
   const id = useId();
+  // фокус ушёл вместе с диалогом причины (или страницей поиска) — на заголовок профиля, не на body (WCAG 2.4.3,
+  // ревью T8 m2); сотрудник уже сам поставил фокус куда-то — не трогаем
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) title.current?.focus();
+  }, []);
   const v = p.visibility;
   const yesNo = (b: boolean) => (b ? t('yes') : t('no'));
   const or = (value: ReactNode | null | undefined) =>
@@ -139,7 +146,7 @@ function ProfileView({ me, profile: p }: { me: Me; profile: Profile }) {
 
   return (
     <div className={styles.page}>
-      <PageHeader title={p.nickname} subtitle={t('subtitle')} />
+      <PageHeader title={p.nickname} subtitle={t('subtitle')} titleRef={title} />
       <div className={styles.sections}>
         <section className={styles.card} aria-labelledby={`${id}-core`}>
           <h2 id={`${id}-core`} className={styles.cardTitle}>

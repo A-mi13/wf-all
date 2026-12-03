@@ -25,6 +25,11 @@
   white-space: nowrap;
 }
 
+/* фокус программно (titleRef) — после диалога, который унёс прежний фокус; заголовок не действие, без рамки */
+.title:focus {
+  outline: none;
+}
+
 .subtitle {
   margin: var(--wf-space-1) 0 0;
   color: var(--wf-color-text-muted);

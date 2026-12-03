@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslations } from 'use-intl';
 import { Button, EmptyState, Form, Modal, PageHeader, TextField } from '../../ui';
@@ -62,6 +62,14 @@ export function ReasonGate({
   const [open, setOpen] = useState(true);
   const [dirty, setDirty] = useState(false);
   const formId = useId();
+  // закрыли без причины — фокус на «Указать причину», не на body (WCAG 2.4.3, ревью T8 m2): Overlay вернул бы его
+  // открывателю, а им был body или ссылка прошлой страницы; эффект родителя идёт после уборки окна
+  const reopen = useRef<HTMLButtonElement>(null);
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current && !open) reopen.current?.focus();
+    was.current = open;
+  }, [open]);
   if (reason !== null) return <>{children(reason)}</>;
   return (
     <div className={styles.page}>
@@ -71,7 +79,7 @@ export function ReasonGate({
         title={t('reason_needed_title')}
         text={t('reason_needed_text')}
         action={
-          <Button variant="secondary" onClick={() => setOpen(true)}>
+          <Button ref={reopen} variant="secondary" onClick={() => setOpen(true)}>
             {t('reason_open')}
           </Button>
         }

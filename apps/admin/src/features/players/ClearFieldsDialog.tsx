@@ -99,13 +99,14 @@ function ClearForm({
           name={f}
           label={labels.field(f)}
           hint={profile[f] ? t('current', { value: profile[f] }) : t('current_empty')}
-          // хотя бы одно поле — ошибка у первой галочки (фокус туда же)
+          // хотя бы одно поле — ошибка у первой галочки (фокус туда же); остальные перепроверяют её при изменении
+          // (deps), иначе отметка «Девиз» после ошибки её не снимает (ревью C n1)
           rules={
             i === 0
               ? {
                   validate: () => CLEARABLE.some((x) => form.getValues(x)) || t('fields_required'),
                 }
-              : undefined
+              : { deps: [CLEARABLE[0]] }
           }
         />
       ))}
