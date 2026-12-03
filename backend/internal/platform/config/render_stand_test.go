@@ -41,6 +41,8 @@ type renderService struct {
 	DockerfilePath string   `yaml:"dockerfilePath"`
 	DockerContext  string   `yaml:"dockerContext"`
 	DockerCommand  string   `yaml:"dockerCommand"`
+	BuildCommand   string   `yaml:"buildCommand"`
+	StartCommand   string   `yaml:"startCommand"`
 	HealthCheck    string   `yaml:"healthCheckPath"`
 	AutoDeploy     string   `yaml:"autoDeployTrigger"`
 	MaxShutdown    *int     `yaml:"maxShutdownDelaySeconds"`
@@ -532,7 +534,7 @@ func TestRenderYAMLSecretsNotInFile(t *testing.T) {
 // (спека встроенного воркера §4): строка Neon роли worker, кольцо identity и SMTP.
 var apiPanel = []string{"API_DATABASE_URL", "MIGRATOR_DATABASE_URL", "API_IDENTITY_SECRET_KEYS", "API_IDENTITY_DEVICE_KEYS",
 	"WORKER_DATABASE_URL", "WORKER_IDENTITY_SECRET_KEYS", "WORKER_MAIL_SMTP_ADDR", "WORKER_MAIL_FROM",
-	"WORKER_MAIL_SMTP_USERNAME", "WORKER_MAIL_SMTP_PASSWORD", "API_WEB_PUBLIC_ORIGIN"}
+	"WORKER_MAIL_SMTP_USERNAME", "WORKER_MAIL_SMTP_PASSWORD", "API_WEB_PUBLIC_ORIGIN", "API_BFF_NETS", "API_BFF_SECRETS"}
 
 // Ключи identity на стенде (план I-2, Task 4; R10, U2–U4): кольца — только из панели (sync: false — потеря кольца
 // стирает секреты TOTP и опознание устройств, generateValue их перегенерировал бы, и воркеру нужен тот же ключ);
@@ -693,7 +695,15 @@ var apiFill = map[string]string{
 	"WORKER_MAIL_SMTP_PASSWORD":   "x",
 	// origin веба (адрес стенда — панель): пуст до деплоя веба (план players, Task 10) — share_url null
 	"API_WEB_PUBLIC_ORIGIN": "",
+	// BFF (веб) по публичному адресу: исходящие диапазоны Render из панели — здесь документационная сеть, секрет — тот
+	// же, что WEB_BFF_SECRET у wf-web (TestRenderYAMLBFFPublic)
+	"API_BFF_NETS":    standWebOutbound,
+	"API_BFF_SECRETS": key32,
 }
+
+// standWebOutbound — заглушка исходящих диапазонов Render (Connect → Outbound wf-web): в файл и тест настоящие диапазоны
+// не попадают, Render их меняет.
+const standWebOutbound = "198.51.100.0/24"
 
 // workerOf — настройки встроенного воркера wf-api (префикс WORKER_) так, как их соберёт процесс на стенде.
 func workerOf(t *testing.T) (config.Worker, config.Mail, config.WorkerIdentity) {
@@ -799,10 +809,15 @@ func TestRenderYAMLPools(t *testing.T) {
 	if limit := int32(neonMaxConnections - neonSuperuserReserved); sum > limit {
 		t.Errorf("пулы стенда %v + команды оператора %d = %d > %d соединений Neon", pools, operatorCommandsReserve, sum, limit)
 	}
-	// все сервисы Blueprint учтены: новый сервис с базой — строка в pools
+	// все сервисы Blueprint с базой учтены: новый сервис с *DATABASE_URL — строка в pools; веб (wf-web) в базу не ходит
 	for _, s := range blueprint(t) {
-		if _, ok := pools[s.Name]; !ok {
-			t.Errorf("сервис %s не учтён в сумме пулов", s.Name)
+		if _, ok := pools[s.Name]; ok {
+			continue
+		}
+		for _, e := range s.EnvVars {
+			if strings.Contains(e.Key, "DATABASE_URL") {
+				t.Errorf("сервис %s (%s) не учтён в сумме пулов", s.Name, e.Key)
+			}
 		}
 	}
 }
@@ -832,7 +847,8 @@ func workerKeys(t *testing.T) map[string]env.FieldParams {
 
 // Каждая переменная Blueprint читается своим процессом: опечатка в ключе (ADMIN_SHUTDOWN_TIMOUT) молча оставила бы
 // умолчание. Ключи — из тегов env структур config с префиксом процесса, по сервисам: wf-api — api, его migrate
-// (migrate-then-api) и встроенный воркер; wf-admin-api — только ADMIN_ (WORKER_ у admin-api никто не прочтёт).
+// (migrate-then-api) и встроенный воркер; wf-admin-api — только ADMIN_ (WORKER_ у admin-api никто не прочтёт); wf-web —
+// ключи apps/web/.env.example и ключи платформы (webKeys).
 func TestRenderYAMLKnownKeys(t *testing.T) {
 	merge := func(ms ...map[string]env.FieldParams) map[string]bool {
 		out := map[string]bool{}
@@ -847,9 +863,11 @@ func TestRenderYAMLKnownKeys(t *testing.T) {
 		"wf-api": merge(envKeys(t, "API_", &config.API{}, &config.Blob{}), envKeys(t, "MIGRATOR_", &config.Migrator{}),
 			workerKeys(t)),
 		"wf-admin-api": merge(envKeys(t, "ADMIN_", &config.Admin{}, &config.Blob{})),
+		"wf-web":       webKeys(t),
 	}
 	if !known["wf-admin-api"]["ADMIN_MAIL_SMTP_TLS"] || !known["wf-api"]["API_TRUSTED_PROXIES"] ||
-		!known["wf-api"]["WORKER_MAIL_SMTP_TLS"] || !known["wf-api"]["WORKER_IDENTITY_SECRET_KEYS"] {
+		!known["wf-api"]["WORKER_MAIL_SMTP_TLS"] || !known["wf-api"]["WORKER_IDENTITY_SECRET_KEYS"] ||
+		!known["wf-web"]["WEB_BFF_SECRET"] || !known["wf-web"]["WF_API_ORIGIN"] {
 		t.Fatal("разбор тегов env не дал ожидаемых ключей")
 	}
 	for _, s := range blueprint(t) {
@@ -884,5 +902,147 @@ func TestRenderYAMLBlobNone(t *testing.T) {
 		if _, err := config.LoadBlob(c.prefix, environ); err != nil {
 			t.Errorf("%s: ключи хранилища %s не пройдут проверку старта: %v", c.service, c.prefix, err)
 		}
+	}
+}
+
+// --- wf-web (спека players §8.5; решение пользователя 03.12 — BFF по публичному адресу) ---
+
+// webKeys — ключи сервиса веба: из apps/web/.env.example (заданные и закомментированные «# KEY=…») и ключи платформы,
+// которые читает не код веба: NODE_VERSION — Render (версия Node сборки и запуска), NEXT_TELEMETRY_DISABLED — Next.
+func webKeys(t *testing.T) map[string]bool {
+	t.Helper()
+	raw, err := fs.ReadFile(repoFS, "apps/web/.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{"NODE_VERSION": true, "NEXT_TELEMETRY_DISABLED": true}
+	for l := range strings.Lines(string(raw)) {
+		l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "#"))
+		k, _, ok := strings.Cut(l, "=")
+		if ok && k != "" && strings.Trim(k, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// Веб на стенде — нативный Node-сервис бесплатного тарифа в регионе API (решение пользователя 03.12): Node — версия
+// devEngines корневого package.json (без NODE_VERSION Render взял бы своё умолчание 24.x); pnpm — версия packageManager;
+// запуск из apps/web (превью читает шрифты от process.cwd()) на порту Render. Адрес API, origin веба и секрет BFF —
+// только панель; IP гостя — из CF-Connecting-IP, как у API за тем же Cloudflare; ссылок в приложение на стенде нет.
+func TestRenderYAMLWebService(t *testing.T) {
+	s := service(t, "wf-web")
+	for _, c := range []struct{ field, got, want string }{
+		{"type", s.Type, "web"},
+		{"runtime", s.Runtime, "node"},
+		{"plan", s.Plan, "free"},
+		{"region", s.Region, service(t, "wf-api").Region},
+		{"branch", s.Branch, "main"},
+		{"autoDeployTrigger", s.AutoDeploy, "checksPass"},
+		{"healthCheckPath", s.HealthCheck, "/"},
+	} {
+		if c.got != c.want {
+			t.Errorf("wf-web: %s = %q, ждали %q", c.field, c.got, c.want)
+		}
+	}
+
+	raw, err := fs.ReadFile(repoFS, "package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		DevEngines struct {
+			Runtime struct {
+				Version string `json:"version"`
+			} `json:"runtime"`
+		} `json:"devEngines"`
+	}
+	if err := json.Unmarshal(raw, &root); err != nil {
+		t.Fatal(err)
+	}
+	file := s.fileEnv()
+	if v := root.DevEngines.Runtime.Version; v == "" || file["NODE_VERSION"] != v {
+		t.Errorf("wf-web: NODE_VERSION = %q, а devEngines.runtime.version корневого package.json — %q", file["NODE_VERSION"], v)
+	}
+	for _, want := range []string{"packageManager", `--filter "@wf/web..."`, "cd apps/web", "node --run build"} {
+		if !strings.Contains(s.BuildCommand, want) {
+			t.Errorf("wf-web: в buildCommand нет %q: %q", want, s.BuildCommand)
+		}
+	}
+	for _, want := range []string{"cd apps/web", "next start", `"$PORT"`} {
+		if !strings.Contains(s.StartCommand, want) {
+			t.Errorf("wf-web: в startCommand нет %q: %q", want, s.StartCommand)
+		}
+	}
+	paths := map[string]bool{}
+	for _, p := range s.BuildFilter.Paths {
+		paths[p] = true
+	}
+	for _, want := range []string{"apps/web/**", "packages/**", "contracts/package.json", "contracts/src/**",
+		"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "render.yaml"} {
+		if !paths[want] {
+			t.Errorf("wf-web: в buildFilter.paths нет %q — правка не пересоберёт веб", want)
+		}
+	}
+
+	for k, want := range map[string]string{
+		"WEB_CLIENT_IP_HEADER":    "CF-Connecting-IP",
+		"NEXT_TELEMETRY_DISABLED": "1",
+	} {
+		if file[k] != want {
+			t.Errorf("wf-web: %s = %q в файле, ждали %q", k, file[k], want)
+		}
+	}
+	if api := renderEnv(t)["API_CLIENT_IP_HEADER"]; file["WEB_CLIENT_IP_HEADER"] != api {
+		t.Errorf("wf-web: WEB_CLIENT_IP_HEADER %q ≠ API_CLIENT_IP_HEADER %q — Cloudflare перед сервисами один",
+			file["WEB_CLIENT_IP_HEADER"], api)
+	}
+	vars := map[string]envVar{}
+	for _, e := range s.EnvVars {
+		vars[e.Key] = e
+	}
+	for _, k := range []string{"WEB_BFF_SECRET", "WF_API_ORIGIN", "WEB_PUBLIC_ORIGIN"} {
+		e, ok := vars[k]
+		if !ok || e.Sync == nil || *e.Sync || e.GenerateValue || e.Value != nil {
+			t.Errorf("wf-web: %s — нужен только sync: false (%+v)", k, e)
+		}
+	}
+	for _, k := range []string{"WEB_IOS_APP_IDS", "WEB_ANDROID_APPS"} {
+		if _, ok := vars[k]; ok {
+			t.Errorf("wf-web: %s на стенде не задаётся — приложений в сторах нет (.well-known — 404)", k)
+		}
+	}
+}
+
+// Бесплатный веб Render частную сеть не принимает — веб ходит к API по публичному адресу (решение пользователя 03.12):
+// wf-web → Cloudflare → балансировщик Render → петля → API. Адрес, который peer сверяет с API_BFF_NETS, — адрес после
+// CF-Connecting-IP, то есть исходящий IP веба (диапазоны Render, в панели; здесь — заглушка standWebOutbound). С
+// цепочкой прокси стенда из render.yaml запрос веба с верным секретом даёт IP гостя (путь bff), с чужим секретом —
+// адрес веба: X-WF-Client-IP не принят.
+func TestRenderYAMLBFFPublic(t *testing.T) {
+	c := apiConfig(t)
+	pc := peer.Config{TrustedProxies: c.Peer.TrustedProxies, BFFNets: c.Peer.BFFNets, BFFSecrets: c.Peer.BFFSecrets,
+		ClientIPHeader: c.Peer.ClientIPHeader}
+	if err := pc.Validate(); err != nil {
+		t.Fatalf("render.yaml: peer.Config wf-api с BFF невалиден: %v", err)
+	}
+	web, guest := netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("203.0.113.7")
+	call := func(secret string) peer.Info {
+		var got peer.Info
+		h := peer.Middleware(pc)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = peer.From(r.Context()) }))
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/public/players/x", nil)
+		r.RemoteAddr = "[::1]:41198"
+		r.Header.Set("X-Forwarded-For", web.String()+", 172.70.242.31, 10.29.109.133")
+		r.Header.Set("CF-Connecting-IP", web.String())
+		r.Header.Set(peer.HeaderBFFSecret, secret)
+		r.Header.Set(peer.HeaderClientIP, guest.String())
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		return got
+	}
+	if got := call(apiFill["API_BFF_SECRETS"]); got.IP != guest || !got.ViaBFF {
+		t.Errorf("веб с верным секретом: IP %v, ViaBFF %v — ждали гостя %v через BFF", got.IP, got.ViaBFF, guest)
+	}
+	if got := call(strings.Repeat("B", 43) + "="); got.IP != web || got.ViaBFF {
+		t.Errorf("чужой секрет: IP %v, ViaBFF %v — ждали адрес веба %v без BFF", got.IP, got.ViaBFF, web)
 	}
 }

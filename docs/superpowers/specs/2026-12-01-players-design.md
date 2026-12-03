@@ -1,6 +1,8 @@
 # Спека модуля `players`
 
-Дата: 2026-12-01. Статус: редакция 4 — проверка исполнителем (01.12) и ревью спеки раунд 1 (`.superpowers/sdd/2026-12-01-players-spec/review.md`: C1, I1–I4, m1–m12, три непредусмотренных отказа — учтены); раунд 2 — Approved, Minor m13–m18 учтены; одобрена пользователем в ред. 2. Основа — спека бэкенда
+Дата: 2026-12-01. Статус: редакция 4 — проверка исполнителем (01.12) и ревью спеки раунд 1 (`.superpowers/sdd/2026-12-01-players-spec/review.md`: C1, I1–I4, m1–m12, три непредусмотренных отказа — учтены); раунд 2 — Approved, Minor m13–m18 учтены; одобрена пользователем в ред. 2. Редакция 5 (03.12, план
+`docs/superpowers/plans/2026-12-01-players.md`, Task 10) — правки по итогам исполнения: решения плана R1, R9, R10 и
+расхождения, найденные задачами 1–9, помечены **(план players)**. Основа — спека бэкенда
 `docs/superpowers/specs/2026-10-01-backend-architecture-design.md` (дальше «спека бэкенда»: §4.1 владение
 `player_profiles`, §7.2 ленивый профиль, §11 перенос игровых полей из `users`, §13 порядок), доменные правила
 `docs/01-домен-и-правила.md` §«Профиль игрока», правовой разбор `.superpowers/sdd/2026-11-27-licenses/answers-pd.md`
@@ -104,10 +106,16 @@
 - `GET /v1/me/player-profile` — свой профиль целиком. Строки нет → ответ с умолчаниями (все необязательные поля
   `null`, `primary_position: null`, `profile_complete: false`), в базу ничего не пишется.
 - `PATCH /v1/me/player-profile` — частичное изменение (поле отсутствует — не трогаем, `null` — очистить; обязательное
-  `primary_position` очистить нельзя после того, как оно задано — `422 validation.failed`). Порядок в одной транзакции
+  `primary_position` очистить нельзя). **(план players, R1)** Тело — `application/json` (не `merge-patch+json`, как
+  `updateMe` identity); три состояния поля (нет / `null` / значение) различает разбор по `json.RawMessage` в
+  `players/httpapi` (`domain.Opt[T]`), сгенерированный тип oapi их не различает. **(план players, Task 1)**
+  `primary_position: null` отклоняет валидатор контракта — `400 validation.failed` (схема `PlayerPosition` не
+  допускает `null`); `422 required` домена — только страховка. Порядок в одной транзакции
   (ревью спеки I4): строка-заготовка `INSERT … ON CONFLICT DO NOTHING`, затем `SELECT … FOR UPDATE`, слияние запроса с
-  сохранённым состоянием, проверка **слитого** состояния (пара позиций и все правила §3.2), запись, `version + 1`,
-  событие §9. Слитое `secondary_position = primary_position` → `422 validation.failed` с правилом `conflict` по
+  сохранённым состоянием, проверка, запись, `version + 1`, событие §9. **(план players, Task 3)** Слияние
+  (`domain.Merge`) проверяет правилами §3.2 только **присланные** поля и пару позиций на слитом состоянии; сохранённые
+  значения повторно не проверяются — расширенный стоп-лист §3.7 не мешает править соседние поля (старый текст чистит
+  сотрудник, §7). Слитое `secondary_position = primary_position` → `422 validation.failed` с правилом `conflict` по
   `secondary_position` (вторую позицию сервер сам не сбрасывает — решение автора спеки: явная ошибка понятнее тихой
   правки). Нарушение CHECK `player_profiles` (23514), если всё же дошло до базы, переводится в `422`, не `500`.
 - Онбординг сразу после регистрации — тот же `PATCH` с `primary_position` (и, по желанию, `claimed_skill`,
@@ -174,7 +182,9 @@
   - `public: false` — отзыв: сразу, без условий; `public_fields` сохраняются (при повторном включении клиент
     предлагает прежний выбор).
   - Изменение только `public_fields` при уже публичном профиле — тоже новая запись журнала (согласие на другой набор
-    категорий) с текущей версией.
+    категорий) с текущей версией. **(план players, Task 4)** Принятие новой версии текста тем же набором — тоже
+    `fields_changed` (не `granted`: публичность не прерывалась); и при `fields_changed`, и при `granted`
+    `public_since` сдвигается на момент записи — это дата последнего согласия.
   - Флаг `players_public_profiles` выключен → включить нельзя: `409 players.public_disabled` (отзыв работает всегда).
   - Повтор того же состояния (`public: true` с той же версией и тем же набором; `public: false` у скрытого) — без
     новой строки журнала и без сдвига `public_since`, `200` с текущим профилем (ревью спеки m8). Повтор после обрыва
@@ -299,7 +309,7 @@ Render миграция идёт при старте нового инстанс
 | --- | --- | --- |
 | `user_id` | uuid PK | FK → `users(id)` `ON DELETE RESTRICT` (строка `users` не удаляется никогда) |
 | поля §3.2 | | CHECK: `secondary_position <> primary_position`, `secondary_position <> 'ANY'`, диапазоны, длины, `preferred_foot` в списке, `preferred_times` без повторов, `confirmed_skill_matches ≥ 0` |
-| `public_since` | timestamptz NULL | момент последнего включения режима «всем» |
+| `public_since` | timestamptz NULL | момент последнего согласия: включение (`granted`), смена набора или принятие новой версии (`fields_changed`, план players Task 4); отзыв — `NULL` |
 | `show_age` | boolean NOT NULL DEFAULT false | §3.2 |
 | `public_fields` | `text[]` NOT NULL DEFAULT `{}` | CHECK — подмножество 8 ключей §3.4 |
 | `public_consent_version` | text NULL | CHECK: задана ⇔ `public_since IS NOT NULL`; 1–32 символа |
@@ -351,7 +361,8 @@ motto, version, updated_at)` на `player_profiles` (очистка §7) — н�
   действует ли публичность сейчас, правило `is_public` §3.4; `public_allowed` = `adult` и флаг включён — клиент прячет
   переключатель), `share_url` (string | null; не `null` только при `effective`), `version`.
 - `PlayerCard` (чужая, вошедший): `user_id`, `nickname`, `avatar` (null), `primary_position`, `secondary_position`,
-  `claimed_skill`, `effective_skill`, `city: {id, slug, name}` (название по `Accept-Language`, как geo), необязательные
+  `claimed_skill`, `effective_skill`, `city: {id, slug, name}` (название по `Accept-Language`, как geo; **`null`** —
+  города нет или он сейчас не виден, например страна выключена, — ревью плана m4; то же в `PublicPlayerCard`), необязательные
   поля по уровню доступа (отсутствуют, если не видны), `access: own | related | public`.
 - `PublicPlayerCard` (гость): то же ядро + поля из `public_fields`, `nickname` — **текущий** ник, `via_old_nickname`
   (bool; `true` — веб отвечает `307` на `/p/<nickname>`, §3.6), без `user_id` (решение автора спеки: гостю внутренний id не нужен).
@@ -363,7 +374,7 @@ motto, version, updated_at)` на `player_profiles` (очистка §7) — н�
 | Метод и путь | operationId | И | Л | Тело → ответ | Коды `players.*` |
 | --- | --- | --- | --- | --- | --- |
 | `GET /v1/me/player-profile` | `getMyPlayerProfile` | — | default | → `200 PlayerProfile`, `Cache-Control: private, no-store` | — |
-| `PATCH /v1/me/player-profile` | `updateMyPlayerProfile` | да | `profile_write` | частичный `PlayerProfileUpdate` → `200 PlayerProfile` | `validation.failed` 400/422 (правило `content` §3.7) |
+| `PATCH /v1/me/player-profile` | `updateMyPlayerProfile` | да | `profile_write` | частичный `PlayerProfileUpdate` (`application/json`, R1: нет поля — не трогать, `null` — очистить) → `200 PlayerProfile` | `validation.failed` 400 (схема, в том числе `primary_position: null`) / 422 (правила §3.2, `content` §3.7) |
 | `PUT /v1/me/player-profile/visibility` | `setMyPlayerVisibility` | да | `profile_write` | `{public, consent_version?, public_fields}` → `200 PlayerProfile` | `consent_outdated` 422, `public_not_allowed` 409, `public_disabled` 409, `profile_incomplete` 409 |
 | `GET /v1/players/{userId}` | `getPlayerCard` | — | default | → `200 PlayerCard`, `private, no-store` | `not_found` 404 |
 | `GET /v1/public/players/{nickname}` | `getPublicPlayerCard` | — (аноним) | `public_read` (по IP) | → `200 PublicPlayerCard`, `Cache-Control: no-store` | `not_found` 404 (нет, скрыт, не публичен, несовершеннолетний — один ответ) |
@@ -371,6 +382,13 @@ motto, version, updated_at)` на `player_profiles` (очистка §7) — н�
 `getPublicPlayerCard` по старому нику из карантина отдаёт карточку текущего владельца (поле `nickname` — новый ник);
 решение о редиректе — у веба. API публичную карточку не кэширует (`no-store`, ревью спеки C1): единственный кэш — у
 страницы веба (§8.1), так граница отзыва считается в одном месте. Все операции — полные описания и примеры (правило 5 CLAUDE.md).
+
+**(план players, Task 5)** Ник в пути `getPublicPlayerCard` — 1–64 символа (`maxLength: 64`); валидатор контракта
+(`httpx.ValidateRequests`) видит параметры пути уже после percent-decoding (`httpx.Routes`, коммит `cf33f55`), так что
+предел считается по раскодированному нику: длиннее — `400 validation.failed` по `path.nickname`; неверная форма в
+пределе — единый `404 players.not_found` сервиса (форму решает `identity.ResolveNickname`, сервис до базы проверяет
+только дешёвые границы: не пусто, UTF-8, ≤ 64 после NFKC, без управляющих). Веб длиннее 64 символов к API не ходит —
+страница отвечает `notFound()` (§8.1).
 
 ### 6.3. Классы лимитов (`ratelimit.DefaultRules`)
 
@@ -448,7 +466,12 @@ identity для всех ролей; здесь — то же, ревью спе
 `public_read` становится общим для всех гостей. Ответ:
 
 - `200` — карточка (вёрстка по `design/screens/05-Карточка-игрока.dc.html`, блоки, которых ещё нет, не рисуются),
-  кнопки «Открыть в приложении» / ссылки сторов (`platform/appversion`, публичная ручка версий);
+  кнопки магазинов — `store_url` из публичной ручки версий `getAppMinVersion` (ios, android; `platform/appversion`):
+  только https, ошибка или пусто — кнопки нет, страница не падает; на 404 карточки ручку версий не зовём.
+  **(план players, Task 9)** Кнопка «Открыть в приложении» **отложена**: своей схемы URL у приложения нет, а Universal
+  Link на тот же домен из уже открытой страницы iOS не перехватывает (ссылку из мессенджера Universal Links / App Links
+  перехватывают сами, §3.6). Варианты на потом, когда появится приложение: Smart App Banner (`<meta
+  name="apple-itunes-app">`), `intent://` с пакетом из `WEB_ANDROID_APPS`;
 - `via_old_nickname` в ответе → `307` на `/p/<nickname>` с `Cache-Control: no-store`
   (§3.6);
 - `404` API → страница «Профиль скрыт или не существует» со статусом 404 и `Cache-Control: no-store`;
@@ -460,6 +483,15 @@ identity для всех ролей; здесь — то же, ревью спе
   только безопаснее; тест на заголовок страницы не пишется, проверка — §13; ревью спеки m15). Граница отзыва на нашей
   стороне — **60 секунд** (кэш браузера или CDN на одном ответе);
   нагрузку держат лимит `public_read` и дешёвое чтение в API.
+  **(план players, Task 9, шаг 1 — проверено на `next start` Next 16.4)** `Cache-Control` страницы ставит сам Next:
+  `private, no-cache, no-store, …` на 200, 404 и 307; `public, max-age=60` у страницы не выставляется (в `proxy.ts` его
+  ставить нельзя — перезаписал бы `no-store` у 404 и 307: proxy не знает статус). Кэш 60 с остаётся только у превью
+  (§8.2);
+- **(план players, Task 9)** сегмент `[nickname]` странице Next отдаёт percent-encoded — страница раскодирует его один
+  раз (битая последовательность — 404); `opengraph-image` получает уже раскодированным. Ник длиннее 64 символов
+  (кодовые точки) — `notFound()` без запроса к API (API ответил бы `400`, §6.2);
+- **(план players, Task 9)** тело ответа-ошибки API серверный клиент дочитывает (`arrayBuffer()`), а не отменяет:
+  `res.body.cancel()` в собранном Next 16.4 не завершается, и ответ страницы `404` висел.
 
 ### 8.2. Превью (Open Graph)
 
@@ -467,6 +499,21 @@ identity для всех ролей; здесь — то же, ревью спе
 `og:title`, `og:description` без необязательных полей (решение автора спеки: в превью — только ядро). Шрифт — из
 токенов дизайна, файлы шрифта с кириллицей — в репозитории веба (§13). Кэш — как у страницы: динамически, `no-store`
 к API, ответ `public, max-age=60` без SWR; скрыт или нет — `404` с `no-store`.
+
+**(план players, R10 и Task 9)**
+- **Шрифты** — шрифты дизайна Oswald (ник, 600) и Manrope (500, 700) из `@fontsource/oswald` и `@fontsource/manrope`
+  5.3.0, лицензия SIL OFL 1.1 (встраивание в растр разрешено), подмножества `latin`, `latin-ext`, `cyrillic`,
+  `cyrillic-ext` в формате `.woff` (Satori не читает `.woff2`) — в `apps/web/src/app/p/[nickname]/fonts/`, атрибуция —
+  `NOTICE` в корне. Запасной Inter из R10 не понадобился.
+- **Без сети.** Для символа вне переданных шрифтов `next/og` сам запрашивает Google Fonts с этим текстом (ник — ПД
+  третьему лицу) и эмодзи с CDN; отключить это нельзя. Поэтому любой текст превью рисуется, только если каждая его
+  кодовая точка есть в таблице глифов загруженных `.woff`; иначе этого текста на картинке нет — ник других
+  письменностей остаётся только в `og:title`.
+- **Заголовки** у превью ставятся явно (без них `ImageResponse` в проде отдаёт свой `Cache-Control`): 200 —
+  `public, max-age=60`, 404 — `no-store`.
+- Ник — одной строкой, кегль уменьшается по длине (`min(96, ⌊664 / символов⌋)` px), чтобы длинный ник не обрезался.
+- `og:image` — абсолютный адрес от `WEB_PUBLIC_ORIGIN` (`metadataBase`); пусто или не http(s) — `og:image` нет вовсе
+  (без `metadataBase` Next в проде подставил бы `http://localhost:<порт>`).
 
 ### 8.3. Локали
 
@@ -483,15 +530,18 @@ identity для всех ролей; здесь — то же, ревью спе
 
 ### 8.5. Деплой веба на стенд (решение пользователя 01.12, вариант А)
 
-- Сервис `wf-web` в `render.yaml` (Next.js `standalone`, Docker или нативная сборка — решает план по `docs/deploy-dev.md`
-  и навыку Render); `WF_API_ORIGIN` — внутренний адрес `wf-api` в частной сети Render, чтобы запросы веба к API шли
-  мимо публичного балансировщика.
-- API: `API_BFF_NETS` — частные адреса, с которых приходит веб; `API_BFF_SECRETS` — общий секрет (ротация списком),
-  тот же — у веба (`WEB_BFF_SECRET`). Доверие — только пара «адрес из сети + верный секрет» (спека бэкенда §8.4).
+- Сервис `wf-web` в `render.yaml`: нативный Node (`next start`, не `standalone`), бесплатный тариф.
+- **(план players, Task 10; решение пользователя 03.12)** Бесплатный веб-сервис Render частную сеть не принимает, а
+  `wf-api` — free, поэтому `WF_API_ORIGIN` — публичный адрес `wf-api`. `peer` сверяет `API_BFF_NETS` с адресом после
+  `CF-Connecting-IP` — исходящим IP веба, поэтому `API_BFF_NETS` — исходящие диапазоны Render региона (общие для всех
+  сервисов региона): доверие фактически держит секрет `API_BFF_SECRETS` = `WEB_BFF_SECRET` (ротация списком). Для
+  dev-стенда без реальных игроков принято; на своём сервере веб и API — в одной docker-сети, и пара «адрес из сети +
+  верный секрет» (спека бэкенда §8.4) снова значима (`docs/deploy-dev.md`, «Веб (wf-web)»; стражи
+  `TestRenderYAMLWebService`, `TestRenderYAMLBFFPublic`).
 - Проверка на стенде: `/p/<ник>` публичного тестового игрока открывается, превью видно в Telegram, `429` под лимитом
   у разных гостей независимы (лог `peer` уровня Debug — путь `bff`).
-- **Перед этапом** — сверить тариф Render: доступна ли частная сеть и веб-сервис на текущем плане, сколько стоит; если
-  нужен платный план — к пользователю до деплоя. Сам деплой — только с разрешения пользователя (как всегда для стенда).
+- Тариф сверен 03.12: веб — free; приём по частной сети на free недоступен (render.com/docs/private-network), платный
+  инстанс — $7/мес (render.com/pricing, 03.12) — см. выше. Сам деплой — только с разрешения пользователя (как всегда для стенда).
 
 ## 9. События (`outbox`, агрегат `player_profile` — `user_id`, `version`)
 
@@ -570,6 +620,7 @@ identity §4.2), по умолчанию включён; выключение г
 | `API_PUBLIC_PROFILE_CONSENT` | api | `<версия>\|<url текста>`; пусто — включить режим «всем» нельзя (`consent_outdated`), уже публичные остаются |
 | `API_WEB_PUBLIC_ORIGIN` | api | origin веба для `share_url`; пусто — `share_url: null` |
 | `WEB_IOS_APP_IDS`, `WEB_ANDROID_APPS` | web | §8.4 |
+| `WEB_PUBLIC_ORIGIN` | web | **(план players, Task 9)** origin веба для абсолютного `og:image` (`metadataBase`, §8.2); пусто — `og:image` нет |
 | `WEB_BFF_SECRET` | web | секрет BFF ↔ API (§8.5); пара к `API_BFF_SECRETS` |
 | `WEB_CLIENT_IP_HEADER` | web | заголовок CDN с IP гостя (§8.1); на стенде `CF-Connecting-IP`; пусто — IP не передаётся |
 | `API_BFF_NETS`, `API_BFF_SECRETS` | api | уже есть в конфиге, пусты; заполняются для стенда (§8.5) |
@@ -578,7 +629,8 @@ identity §4.2), по умолчанию включён; выключение г
 
 - Текст согласия на распространение (юрист; §15) — до включения на стенде достаточно черновика с версией `draft-1`.
 - Apple Team ID и bundle id, Android package и SHA-256 сертификата — при публикации wf-native.
-- Шрифт карточки с кириллицей и лицензией на встраивание в картинки — из `design/03-токены.md` (§13).
+- ~~Шрифт карточки с кириллицей и лицензией на встраивание в картинки~~ — решено планом: шрифты дизайна Oswald и
+  Manrope, OFL 1.1 (§8.2).
 
 ## 12. Тесты и стражи (TDD; страж — подсадкой бага)
 
@@ -609,24 +661,35 @@ identity §4.2), по умолчанию включён; выключение г
   редиректа на себя; после переключения мока API на 404 следующий запрос страницы и `opengraph-image` — сразу 404, мок
   вызывается на каждый запрос (подсадка: вернуть `revalidate`); IP гостя — только из `WEB_CLIENT_IP_HEADER`,
   `X-Forwarded-For` клиента не попадает в `X-WF-Client-IP`, частный адрес и два значения — заголовка нет; превью
-  рендерится (vitest + e2e Playwright на моках MSW); никаких ПД в логах веба.
+  рендерится; никаких ПД в логах веба. **(план players, R9)** Vitest — серверный клиент и разбор IP; e2e Playwright —
+  против собранного `next build && next start` на маленьком HTTP-сервере-моке API (`apps/web/e2e/mock-api.ts`), а не
+  MSW: страница серверная, MSW браузера её запросов не видит; на `next dev` кэша данных нет — стражи отзыва там
+  вакуумны. Исходящие запросы `next start` мимо мока записываются и обрываются — превью ника вне шрифтов не ходит в
+  сеть (§8.2).
 - Контракт: страж описаний и примеров (`contracts/src/docs.mjs`), `x-permission` у admin-операций.
 
 ## 13. Не проверено — проверить первыми шагами плана
 
-- `next/og` в Next.js 16.4: кириллица в Satori (нужен TTF/OTF, не WOFF2), размер бандла, `opengraph-image` с
-  `force-dynamic` и своими заголовками `Cache-Control`.
-- Next 16.4: декодирование `params` у сегментов не латиницей; заголовки `Cache-Control` у `redirect()` (307) в
-- Какой `Cache-Control` Next 16.4 оставляет у динамической страницы и `opengraph-image` в проде (`public, max-age=60` или `no-store`).
-  динамической странице.
-- Шрифт дизайна (`design/03-токены.md`): лицензия разрешает встраивание в растровые картинки.
+**Итог шага 1 Task 9 плана players (Next 16.4, `next start`; отчёт `.superpowers/sdd/2026-12-01-players/task-9-report.md`):**
+кириллица в Satori — `.woff` подмножества `@fontsource` (не `.woff2`), шрифты дизайна OFL 1.1 (§8.2); `params` страницы
+— percent-encoded, у `opengraph-image` — раскодированы (§8.1); `Cache-Control` страницы Next ставит сам — `no-store` на
+200, 404 и 307, `public, max-age=60` — только у превью, явным заголовком (§8.1, §8.2); `redirect()` в динамической
+странице — 307 с `no-store`; `res.body.cancel()` у fetch в собранном Next 16.4 вешал ответ 404 — тело дочитывается
+`arrayBuffer()`; текст вне глифов загруженных шрифтов `next/og` идёт искать в Google Fonts — такой текст в превью не
+рисуется (§8.2). Открыты: превью мессенджеров при `noindex` и по `307` — проверка после деплоя стенда (§8.5;
+`docs/deploy-dev.md`, «Веб (wf-web)»).
+
+- ~~`next/og` в Next.js 16.4: кириллица в Satori, размер бандла, `opengraph-image` с `force-dynamic` и своими
+  заголовками `Cache-Control`~~ — итог выше.
+- ~~Next 16.4: декодирование `params` у сегментов не латиницей; заголовки `Cache-Control` у `redirect()` (307)~~ — итог
+  выше.
+- ~~Какой `Cache-Control` Next 16.4 оставляет у динамической страницы и `opengraph-image` в проде~~ — итог выше.
+- ~~Шрифт дизайна: лицензия разрешает встраивание в растровые картинки~~ — Oswald и Manrope, OFL 1.1 (§8.2).
 - Telegram, WhatsApp, VK: читают ли превью при `X-Robots-Tag: noindex` (ожидаем да — это не поисковые роботы) и идут
   ли по `307`.
-- Render (этап P-5): принимает ли текущий тариф трафик частной сети между `wf-web` и `wf-api`; если нет — BFF идёт
-  через публичный адрес, и `API_BFF_NETS` меняется.
-- Переписывание `/v1/:path*` в `next.config.ts` при `WF_API_ORIGIN` на частный адрес: весь браузерный трафик приходит в
-  API с частного адреса веба — проверить, что он в `API_TRUSTED_PROXIES` стенда и что `CF-Connecting-IP` доходит, иначе
-  лимиты `auth` по IP станут общими.
+- ~~Render (этап P-5): принимает ли текущий тариф трафик частной сети~~ — нет, BFF идёт через публичный адрес (§8.5).
+- ~~Переписывание `/v1/:path*` при `WF_API_ORIGIN` на частный адрес~~ — адрес публичный (§8.5); браузерные `/v1/*` —
+  хвост в §15 и проверка после деплоя (`docs/deploy-dev.md`, «Веб (wf-web)»).
 - Представления и функции от удаляемых колонок `users` не зависят (проверено ревью спеки: колонки встречаются только в
   `0003` и `0026`) — в плане повторить grep перед миграцией.
 
@@ -648,6 +711,9 @@ identity §4.2), по умолчанию включён; выключение г
 - `CLAUDE.md` — список правил в «File structure».
 
 ## 15. Открытые вопросы (к юристу — `wf-lawyer`, затем пользователю)
+
+Технический хвост (не к юристу): браузерные `/v1/*` через `rewrites` веба идут к API без BFF-заголовков — гости
+главной делят лимит на адресе веба; если веб начнёт ходить в API из браузера массово — через серверный клиент.
 
 1. Текст согласия на распространение (ст. 10.1): форма, обязательные элементы (приказ РКН № 18), категории, условия
    и запреты субъекта; формулировка про кэш мессенджеров.

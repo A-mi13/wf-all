@@ -129,7 +129,7 @@
 | Онбординг-экраны с описанием функционала, «Пропустить» | клиент целиком, бэкенд не участвует (decisions) |
 | Разблокировка приложения по биометрии (локальная) | клиент (decisions) |
 | Карточка игрока для модератора: блокировки, санкции, связанные аккаунты глазами модератора | `moderation` (decisions, граница (К)) |
-| Позиция, уровень, нога, рост, номер, девиз, аватар — профиль игрока | `players` (спека бэкенда §4.1); шаг онбординга «Кто ты на поле» — ручки `players` |
+| Позиция, уровень, имя (`display_name`), нога, рост, номер, клуб, девиз, аватар — профиль игрока | `players` (спека бэкенда §4.1; колонки ушли из `users` в `player_profiles` миграцией `0029`, спека players §5.1); шаг онбординга «Кто ты на поле» — ручки `players`. Identity имя не показывает и не меняет |
 | Смена города (`PATCH /v1/me/city`) | `teams` через `identity/intx.ChangeCityInTx` (спека бэкенда §4.3); до `teams` смены города нет (решение контроллера 13.11, В5) |
 | Смена даты рождения | только поддержка, модуль `moderation`; в контракте identity операции нет (решение пользователя 13.11, В6) |
 | Санкции, бан, отзыв сессий модератором | `moderation`; в identity — только интерфейс `intx.SetRestrictionsInTx`, в этом этапе его никто не вызывает (решение контроллера 13.11, К2) |
@@ -246,7 +246,8 @@
      (`signed_up = true`), счётчик регистраций устройства, `sessions` + `refresh_tokens`, событие
      `identity.user_registered`, аудит; ответ `201 AuthResult {status: authenticated}`.
 4. Повторная отправка — `resendAuthCode` (§3.14).
-5. Профиль игрока (`players`) создаётся лениво при первом обращении; шаг «Кто ты на поле» — ручки `players`.
+5. Профиль игрока (`players`) создаётся лениво — первой записью (чтение без строки отдаёт умолчания без записи, спека
+   players §3.1); шаг «Кто ты на поле» — ручки `players`.
 
 ### 3.2. Вход по почте и паролю
 
@@ -522,10 +523,11 @@ deletion_restore`) → прежний статус из `status_before_deletion`
   90 дней (`nickname_reservations`), в `users.nickname` — `deleted-<12 hex>` (12 hex случайной части id);
 - удаляются `credentials`, `user_mfa`, `user_recovery_codes`, `passkeys`, `user_identities` (Apple — отзыв токена
   задачей после коммита), `consents`; `device_accounts` остаются (связи прошлых голосов нужны `results`);
-- затираются все ПД (решение пользователя 15.11): в `users` — телефон, `display_name`, `birth_date` (NULL допустим только
-  у `deleted`, CHECK `users_birth_date_required`), `city_id`, игровые поля профиля (к умолчаниям), `timezone`,
-  `webauthn_handle`, `last_login_at`; остаются `id`, `locale` (язык письма), `avatar_item_id` (предмет `economy`),
-  времена и `version`; в `captain_applications` — телефон, ссылка, заметка и поля формы, комментарий модератора
+- затираются все ПД (решение пользователя 15.11): в `users` — телефон, `birth_date` (NULL допустим только
+  у `deleted`, CHECK `users_birth_date_required`), `city_id`, `timezone`, `webauthn_handle`, `last_login_at`; остаются
+  `id`, `locale` (язык письма), времена и `version`. Имя и игровые поля с `0029` — в `player_profiles`: профиль и журнал
+  согласий удаляет подписчик `players` на `identity.user_deleted` и его сверка (спека players §3.8;
+  `identity/queries/deletion.sql`, запрос анонимизации); в `captain_applications` — телефон, ссылка, заметка и поля формы, комментарий модератора
   (у отказа `other` — прочерк: CHECK требует текст); удаляются `nickname_changes`, `sessions` (с `refresh_tokens`) и
   записи `security_events`, кроме записи анонимизации (её `meta_enc` — адрес письма, стирает чистка);
 - допуски капитана отзываются; живой сброс 2FA отменяется системой, у всех сбросов аккаунта `mfa_resets.reason`
@@ -559,7 +561,8 @@ deletion_restore`) → прежний статус из `status_before_deletion`
 3. Причины (открытый enum `CaptainIneligibility`): `too_young`, `restricted`, `profile_incomplete` (порт `players`),
    `captain_elsewhere_in_city` (порт `teams`), `already_permitted`, `checks_unavailable` (порт не подключён — модуль
    ещё не построен: до модулей `players` и `teams` порты подключены реализацией «недоступно», заявку подать нельзя,
-   честно, а не в обход правила — решение контроллера 13.11, К1, §10.3).
+   честно, а не в обход правила — решение контроллера 13.11, К1, §10.3; с плана players порт `players` настоящий,
+   «недоступно» — только `teams.city_captaincy`).
 4. `withdrawCaptainApplication {applicationId}` — только `pending`; иначе `409 identity.application_closed`.
 5. `listMyCaptainApplications` — история (решения, код причины, комментарий модератора).
 6. Модератор (§7): одобрить — допуск `role_assignments (captain, city)` и заявка `approved` одной транзакцией, условия
@@ -856,7 +859,7 @@ CREATE TYPE identity_provider AS ENUM ('apple', 'google');
 
 | Представление | Колонки | Кто читает |
 | --- | --- | --- |
-| `identity_read_users` | `id`, `nickname` (у удалённого — заглушка), `status`, `city_id`, `locale`, `created_at`, `deleted`, `hidden` (`pending_deletion` или `deleted` — не показывать в выдачах, §3.11) | все модули: ленты, карточки, «Удалённый игрок» |
+| `identity_read_users` | `id`, `nickname` (у удалённого — заглушка), `status`, `city_id`, `locale`, `created_at`, `deleted`, `hidden` (`pending_deletion` или `deleted` — не показывать в выдачах, §3.11); с `0029` (план players) в конце — `adult` (возраст ≥ `age_of_majority` страны города; без города, без даты рождения и у удалённого — `false`) и `age_years` (полных лет; в тех же случаях — `NULL`): дата — `now()` базы в поясе города, порог и пояс — `geo_read_city_settings` (спека players §10.4) | все модули: ленты, карточки, «Удалённый игрок»; `adult`, `age_years` — `players` (публичность, «Показывать возраст») |
 | `identity_read_linked_accounts` | `user_id`, `linked_user_id`, `device_id`, `last_seen_at` (пара — в обе стороны) | `results` (подсчёт голосов), `moderation` |
 | `identity_read_captain_permits` | `user_id`, `city_id`, `granted_at`, `application_id`, `is_probationary` (живые допуски) | `teams` |
 | `identity_read_restrictions` | `user_id`, `capability`, `until` (действующие) | `moderation`, отчёты |
@@ -1557,6 +1560,12 @@ Payload — только идентификаторы, `v = 1`, без почт�
   устройство, ограничения, допуски → `auth.Principal`); `banned`/`deleted` — `auth.ErrSessionInvalid`.
 - `Service.User(ctx, id) (UserSummary, error)` — ник, статус, город, язык (без ПД).
 - `Service.CaptainPermits(ctx, userID)`.
+- `ResolveNickname(ctx, tx, nick) (userID uuid.UUID, current, ok bool, err error)` (план players, спека players
+  §10.4) — владелец ника из ссылки карточки в транзакции вызывающего, по `normalize_text`: текущий ник живого аккаунта
+  — `current = true` (в том числе ник, который после карантина занял другой); иначе живой карантин
+  (`nickname_reservations.expires_at > now()` базы) живого прежнего владельца — `current = false`; иначе `ok = false`.
+  Аккаунт со статусом `deleted` — `ok = false` и как текущий, и как прежний. Читают роли `api` и `admin`
+  (`queries/nickname.sql`).
 - Типы и имена событий (`events.go`), коды (`codes.go`).
 
 ### 10.2. `identity/intx` (список §4.4 спеки бэкенда)
@@ -1605,7 +1614,12 @@ var RequiredCaptainChecks = []string{"players.profile_complete", "teams.city_cap
 (`app`, `apitest`, админка) и e2e — тестовые реализации портов (`identitytest.AllowCheck`, `identitytest.DenyCheck(reason)`),
 подключаемые только тестовой сборкой: в Go-тестах — напрямую в `Deps`, в живом e2e — бинарники `api` и `admin-api`
 собираются с тегом сборки `wf_e2e` (файл `captaincy_e2e.go` с `//go:build wf_e2e`), прод-образ (`backend/Dockerfile`)
-— без тега; страж — тест, что сборка без тега регистрирует только «недоступно» (решение автора спеки по К1). Импорта identity → players/teams нет — archtest не нарушается. Стражи: сборка
+— без тега; страж — тест, что сборка без тега регистрирует только «недоступно» (решение автора спеки по К1). **С плана
+players (R6):** прод-сборка (`cmd/api/captaincy_prod.go`, `cmd/admin-api/captaincy_prod.go`) подключает
+`players.ProfileCompleteCheck()` — реальная проверка `players.profile_complete` (нет строки профиля или основной
+позиции → `profile_incomplete`), — и «недоступно» для `teams.city_captaincy` до модуля `teams`: заявка по-прежнему не
+проходит целиком. Страж `TestCaptainChecksProdBuild` (оба бинарника) проверяет `players.profile_complete` на транзакции
+тестовой базы, `teams.city_captaincy` — «недоступно»; сборка `wf_e2e` — без изменений. Импорта identity → players/teams нет — archtest не нарушается. Стражи: сборка
 регистрирует ровно имена из `RequiredCaptainChecks` (опечатка или пропуск — отказ старта); тест «порты „недоступно“ —
 подача 409 `checks_unavailable`, одобрение 409».
 

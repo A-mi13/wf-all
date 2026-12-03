@@ -17,8 +17,8 @@ const NameMax = 100
 // (false): пусто, длиннее NameMax символов, нет ни одного видимого символа (одни метки категории M) или
 // есть управляющие (Cc — в том числе перевод строки и табуляция), форматирующие (Cf — bidi, ZWSP, ZWJ,
 // мягкий перенос, BOM), разделители строк и абзацев (Zl, Zp) и «пустые» невидимые символы
-// (invisibleName). Классы — те же, что у display_name сотрудника (staff/internal/domain.DisplayNameOK),
-// но без исключений для эмодзи: в названии места они не нужны, а импортировать чужой internal нельзя.
+// (invisibleName). Классы — те же, что у отображаемого имени (platform/displayname.OK: сотрудник, игрок),
+// но без исключений для эмодзи: в названии места они не нужны.
 func CleanName(s string) (string, bool) {
 	s = norm.NFKC.String(s)
 	for _, r := range s {
@@ -40,7 +40,8 @@ func CleanName(s string) (string, bool) {
 
 // invisibleName — символ, который не виден или прячет текст: Cf целиком, Other_Default_Ignorable
 // (CGJ, хангыльские заполнители), селекторы варианта и «пустые» символы вне этих свойств — заполнитель
-// киданьского письма и пустой шрифт Брайля (тот же список, что у staff/internal/domain.isInvisible).
+// киданьского письма и пустой шрифт Брайля (тот же список, что у platform/emailaddr.IsInvisible — на него
+// опирается и platform/displayname.OK).
 func invisibleName(r rune) bool {
 	if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
 		unicode.Is(unicode.Variation_Selector, r) {

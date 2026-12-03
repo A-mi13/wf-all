@@ -312,10 +312,15 @@ I-2. Форма почты — всё, что выдаёт `emailaddr.Normalize`
 страны города (`geo_read_city_settings`); без города, без даты рождения и у удалённого — `adult = false`, `age_years =
 NULL`. Пояс считает база (`now()`), не `clock.Clock` — как `identity_read_restrictions`. `players_read_profiles.is_public`
 — единственное место правила публичности: согласие (`public_since`), `adult`, не скрыт, не `banned`, глобальный флаг
-`players_public_profiles` (строки флага нет — `false`). **Откат `0029`** возвращает схему `0028` в точности (тест
-`migrations/players_0029_test.go`): поля возвращаются в `users` (`coalesce` к `ANY`/`amateur`), `identity_read_users`
-пересоздаётся без новых колонок и снова получает `SELECT` ролей в той же миграции; теряются `show_age`,
-`preferred_times`, `confirmed_skill_matches`, видимость и журнал согласий.
+`players_public_profiles` (строки флага нет — `false`). **Зависимость представлений:** `identity_read_users` (владелец
+— identity) с `0029` читает `geo_read_city_settings`, а `players_read_profiles` — `identity_read_users`; будущая миграция
+geo, которая пересоздаёт `geo_read_city_settings` через `DROP VIEW`, упадёт `2BP01` — ей нужно пересоздать и зависимые
+представления (или менять своё только `CREATE OR REPLACE`, добавляя колонки в конец). **Откат `0029`** возвращает схему
+`0028` (тест `migrations/players_0029_test.go`): поля возвращаются в `users` (`coalesce` к `ANY`/`amateur`) с прежними
+типами, умолчаниями и CHECK, но **в конец таблицы**, а не на прежние позиции (`ADD COLUMN` иначе не умеет), то есть «в точности» — с
+точностью до порядка колонок; `identity_read_users` пересоздаётся без новых колонок и снова
+получает `SELECT` ролей в той же миграции; теряются `show_age`, `preferred_times`, `confirmed_skill_matches`, видимость
+и журнал согласий.
 
 **Перенос колонок между выкатками (правило, спека players §5.1, ревью m12).** На Render миграция идёт при старте нового
 инстанса, пока старый ещё обслуживает трафик: его `SELECT * FROM users` и анонимизация с удалёнными колонками падают до
