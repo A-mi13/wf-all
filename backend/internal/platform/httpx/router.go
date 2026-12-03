@@ -31,14 +31,26 @@ func NewRouter(log *slog.Logger, mws ...func(http.Handler) http.Handler) chi.Rou
 	return r
 }
 
+// unmatchedRoute — значение route журнала доступа, когда chi не нашёл маршрут (404 вне маршрутов, статика админки
+// через NotFound): сырой путь в журнал не пишется, а пустая строка неотличима от потерянного поля.
+const unmatchedRoute = "unmatched"
+
+// accessLog — журнал доступа: шаблон маршрута chi (`/v1/public/players/{nickname}`), а не r.URL.Path — значения из
+// пути (ник публичной карточки, id) в журнал хостинга не попадают (финальное ревью players, B m1). Шаблон известен
+// только после обработки: chi дописывает его в RouteContext при сопоставлении. Под внешним Mount (public) без
+// маршрута остаётся шаблон внешнего роутера — "/*".
 func accessLog(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
+			route := chi.RouteContext(r.Context()).RoutePattern()
+			if route == "" {
+				route = unmatchedRoute
+			}
 			log.InfoContext(r.Context(), "http",
-				"method", r.Method, "path", r.URL.Path, "status", ww.Status(),
+				"method", r.Method, "route", route, "status", ww.Status(),
 				"duration_ms", time.Since(start).Milliseconds(),
 				"request_id", middleware.GetReqID(r.Context()))
 		})

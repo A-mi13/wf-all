@@ -38,9 +38,23 @@ var twins = map[rune]rune{
 	'm': 'м', 'o': 'о', 'p': 'р', 't': 'т', 'x': 'х', 'y': 'у',
 }
 
+// tlds — зоны, которые без пути читаются как домен (vk.com, сайт.рф, melbet.bet): явный список, а не «любые две буквы
+// после точки» — иначе отказ получают «Man.Utd», «St.Pauli», «А.Аршавин» (финальное ревью players, B m3). Ссылку с путём
+// ловит pathLink при любой зоне. Сравнение — в нормализованной форме (normalize): «vk.сом» кириллицей тоже домен. «to»
+// и «co» не входят: нормализуются в «то», «со».
+var tlds = []string{
+	"ru", "su", "рф", "com", "net", "org", "info", "biz", "me", "io", "pro", "online", "site", "xyz", "shop",
+	"club", "top", "live", "bet", "vip", "pl", "be",
+	"ua", "by", "kz", "uz", "de", "uk", "us", "eu", "tv", "cc", "gg", "ly", "app", "dev",
+}
+
 var (
-	// domainLike — «домен с точкой и TLD из 2+ букв»: буква или цифра, точка, две буквы (t.me, vk.com, сайт.рф).
-	domainLike = regexp.MustCompile(`[\p{L}\p{N}]\.\p{L}{2}`)
+	// domainLike — домен без пути: буква или цифра, точка, зона из tlds и за ней конец или не буква и не цифра.
+	domainLike = regexp.MustCompile(`[\p{L}\p{N}]\.(?:` + alternation(tlds) + `)(?:[^\p{L}\p{N}]|$)`)
+	// pathLink — ссылка с путём при любой зоне: буква или цифра, точка, 2+ буквы, «/» (boosty.to/x, youtu.be/x).
+	pathLink = regexp.MustCompile(`[\p{L}\p{N}]\.\p{L}{2,}/`)
+	// yearRange — диапазон лет «1998-2024» (пробелы у дефиса допустимы): восемь цифр, но не телефон.
+	yearRange = regexp.MustCompile(`^(?:19|20)\d\d ?- ?(?:19|20)\d\d$`)
 	// emailLike — «@ с точкой справа» в том же слове.
 	emailLike = regexp.MustCompile(`@\S*\.`)
 	// mention — «@упоминание»: @ и сразу буква.
@@ -75,7 +89,7 @@ func CheckText(field, s string) *FieldError {
 	}
 	n := normalize(c)
 	if profane(n) || strings.Contains(n, "://") || strings.Contains(n, "www.") || domainLike.MatchString(n) ||
-		emailLike.MatchString(n) || mention.MatchString(n) || hasPhone(n) {
+		pathLink.MatchString(n) || emailLike.MatchString(n) || mention.MatchString(n) || hasPhone(n) {
 		return &FieldError{field, RuleContent}
 	}
 	return nil
@@ -116,21 +130,33 @@ func profane(n string) bool {
 	return false
 }
 
-// hasPhone — phoneDigits и больше цифр подряд, между которыми только разделители phoneSeps.
+// hasPhone — phoneDigits и больше цифр подряд, между которыми только разделители phoneSeps; такой отрезок целиком из
+// диапазона лет (yearRange) — не телефон.
 func hasPhone(n string) bool {
-	digits := 0
-	for _, r := range n {
-		switch {
-		case unicode.IsDigit(r):
-			digits++
-			if digits >= phoneDigits {
-				return true
+	for _, run := range strings.FieldsFunc(n, func(r rune) bool { return !unicode.IsDigit(r) && !strings.ContainsRune(phoneSeps, r) }) {
+		if yearRange.MatchString(strings.Trim(run, phoneSeps)) {
+			continue
+		}
+		digits := 0
+		for _, r := range run {
+			if unicode.IsDigit(r) {
+				digits++
 			}
-		case !strings.ContainsRune(phoneSeps, r):
-			digits = 0
+		}
+		if digits >= phoneDigits {
+			return true
 		}
 	}
 	return false
+}
+
+// alternation — слова в нормализованной форме через «|» для регулярного выражения.
+func alternation(ws []string) string {
+	out := make([]string, len(ws))
+	for i, w := range ws {
+		out[i] = regexp.QuoteMeta(normalize(w))
+	}
+	return strings.Join(out, "|")
 }
 
 // parseList — строки списка в нормализованной форме; пустые и комментарии (#) пропускаются.

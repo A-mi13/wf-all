@@ -176,8 +176,10 @@ ON CONFLICT (key) DO NOTHING;
 
 -- +goose Down
 
--- Возвращает схему 0028 в точности. Теряются show_age, preferred_times, confirmed_skill_matches, видимость и журнал
--- согласий (в users их не было); игровые поля удалённых, не скопированные накатом, возвращаются умолчаниями.
+-- Возвращает схему 0028 с точностью до порядка колонок: игровые поля возвращаются в users с прежними типами,
+-- умолчаниями и CHECK, но в конец таблицы (ADD COLUMN иначе не умеет). Теряются show_age, preferred_times,
+-- confirmed_skill_matches, видимость и журнал согласий (в users их не было); игровые поля удалённых, не скопированные
+-- накатом, возвращаются умолчаниями.
 DROP VIEW players_read_profiles;
 
 DELETE FROM feature_flags WHERE key = 'players_public_profiles';

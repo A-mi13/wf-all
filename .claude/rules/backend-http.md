@@ -28,7 +28,10 @@ peer → склейка строк заголовка `Accept-Language` (`httpx.
 на ресурс — в `app/` модуля. Новый класс `x-rate-limit` — сначала правило в `ratelimit.DefaultRules`,
 иначе API не стартует.
 
-- Перед peer `httpx.NewRouter` ставит `request_id`, лог доступа и recover; пробы — до роутера.
+- Перед peer `httpx.NewRouter` ставит `request_id`, лог доступа и recover; пробы — до роутера. Лог доступа пишет
+  `route` — шаблон маршрута chi (`/v1/public/players/{nickname}`), а не сырой путь (ник, id и ключи файлов в журнал
+  хостинга не попадают); без маршрута — `unmatched`, под внешним `Mount` public — `/*` (страж
+  `TestAccessLogWritesRoutePattern`).
 - `/.well-known/*` (AASA и `assetlinks.json` до веба, спека identity §9.4, К4) — вне контракта: `public.Options.WellKnown`
   (`identityhttp.WellKnown(API_WELLKNOWN_APPLE_APP_IDS, API_WELLKNOWN_ANDROID)`) монтируется на роутер, как `/docs`:
   маршрута контракта нет — валидатор и `ratelimit.Middleware` его пропускают (лимитов класса `auth` нет); пустой
