@@ -71,7 +71,8 @@
       "activate": "запуск нового города activate city launch",
       "add_country": "новая страна завести add country new",
       "captains": "капитан заявки очередь captains captain applications queue",
-      "players": "поддержка почта 2fa сброс игрок players support lookup reset ник профиль nickname profile"
+      "players": "поддержка почта 2fa сброс игрок players support lookup reset ник профиль nickname profile",
+      "pitches": "поле площадка коробка модерация фото жалобы дубль pitches fields venues moderation photos"
     },
     "offline": "Нет сети — поиск недоступен"
   },
@@ -94,7 +95,8 @@
     "logout": "Выйти",
     "counts": {
       "approvals": "{count, plural, one {# запрос ждёт решения} few {# запроса ждут решения} many {# запросов ждут решения} other {# запроса ждут решения}}",
-      "captains": "{count, plural, one {# заявка ждёт решения} few {# заявки ждут решения} many {# заявок ждут решения} other {# заявки ждут решения}}"
+      "captains": "{count, plural, one {# заявка ждёт решения} few {# заявки ждут решения} many {# заявок ждут решения} other {# заявки ждут решения}}",
+      "pitches": "{count, plural, one {# элемент ждёт проверки} few {# элемента ждут проверки} many {# элементов ждут проверки} other {# элемента ждут проверки}}"
     },
     "cities": "Города и запуск",
     "countries": "Страны",
@@ -104,6 +106,7 @@
     "account": "Профиль и настройки",
     "account_open": "Профиль и настройки: {name}",
     "captains": "Капитаны",
+    "pitches": "Площадки",
     "players": "Игроки"
   },
   "home": {
@@ -1934,6 +1937,122 @@
       "comment_hint": "Обязателен при причине «Другое». Попадёт в журнал",
       "submit": "Очистить",
       "done": "Поля очищены"
+    }
+  },
+  "pitches": {
+    "title": "Площадки",
+    "subtitle": "Новые поля, правки и фото — публикуются после проверки",
+    "unknown": "Другое значение",
+    "deleted_author": "Удалённый игрок",
+    "people_hint": "Фото с человеком по обращению снимаем в течение суток",
+    "empty": "Очередь пуста",
+    "empty_text": "Новых площадок, правок и фото на проверку нет",
+    "tabs": {
+      "label": "Вид элементов очереди",
+      "new": "Новые",
+      "edit": "Правки",
+      "photos": "Новые фото",
+      "photo_report": "Жалобы на фото",
+      "all": "Все"
+    },
+    "table": {
+      "label": "Очередь площадок",
+      "pitch": "Площадка",
+      "author": "Добавил",
+      "city": "Город",
+      "flag": "Флаг",
+      "since": "Ждёт",
+      "actions": "Действия",
+      "open": "Открыть",
+      "open_label": "Открыть: {name}",
+      "search": "Название площадки",
+      "flag_filter": "Флаг",
+      "flag_all": "Все",
+      "city_filter": "Город",
+      "city_all": "Все города",
+      "edit": "Предложение правки",
+      "photos": "{count, plural, one {# новое фото} few {# новых фото} many {# новых фото} other {# нового фото}}",
+      "reports": "{count, plural, one {# жалоба} few {# жалобы} many {# жалоб} other {# жалобы}}",
+      "reason_count": "{reason} · {count}"
+    },
+    "flags": {
+      "clean": "Чисто",
+      "duplicate_nearby": "Дубль рядом",
+      "no_photo": "Без фото",
+      "far_from_center": "Далеко от центра"
+    },
+    "status": {
+      "pending": "На проверке",
+      "published": "Опубликована",
+      "rejected": "Отклонена",
+      "closed": "Закрыта",
+      "merged": "Объединена",
+      "unknown": "Другой статус"
+    },
+    "surface": {
+      "artificial": "Искусственный газон",
+      "natural": "Натуральный газон",
+      "ground": "Грунт",
+      "parquet": "Паркет",
+      "asphalt": "Асфальт",
+      "sand": "Песок",
+      "rubber": "Резиновое покрытие",
+      "sport_floor": "Спортивный пол"
+    },
+    "kind": {
+      "outdoor": "Открытое",
+      "indoor": "Зал или манеж",
+      "covered": "Под крышей"
+    },
+    "reasons": {
+      "people": "Люди или номера машин",
+      "offensive": "Оскорбительное",
+      "not_this_pitch": "Не это поле",
+      "other": "Другое"
+    },
+    "card": {
+      "subtitle": "{city} · добавил {author}",
+      "fields": "Площадка",
+      "status": "Статус",
+      "address": "Адрес",
+      "district": "Район",
+      "location": "Координаты",
+      "copy_location": "Копировать координаты",
+      "open_map": "Открыть на карте",
+      "new_tab": " (откроется в новой вкладке)",
+      "surface": "Покрытие",
+      "kind": "Тип",
+      "formats": "Форматы",
+      "lighting": "Освещение",
+      "changing_rooms": "Раздевалки",
+      "parking": "Парковка",
+      "bookable": "Бронь по времени",
+      "price": "Цена за час",
+      "free": "Бесплатно",
+      "price_minor": "{minor} в минорных единицах {currency}",
+      "note": "Как пройти",
+      "author": "Добавил",
+      "created": "Добавлена",
+      "yes": "Да",
+      "no": "Нет",
+      "not_set": "не указано",
+      "flags_found": "Что нашёл алгоритм",
+      "flags_clean": "Замечаний нет",
+      "flags_clean_text": "Дублей в 150 м нет, точка недалеко от центра города. Сверьте адрес и точку по карте.",
+      "flag_duplicate": "Дубль рядом: «{name}» в {distance} м",
+      "flag_no_photo": "Фото нет — площадку трудно узнать на месте, но это не повод отклонять",
+      "flag_far": "Точка дальше 30 км от центра города — проверьте, тот ли это город",
+      "similar": "Похожие рядом",
+      "similar_empty": "Других площадок в 150 м нет",
+      "distance": "{distance} м",
+      "photos": "Фото",
+      "photos_empty": "Фото нет",
+      "photo_alt": "Фото от {author}",
+      "photo_processing": "Фото обрабатывается",
+      "not_reviewed": "Не просмотрено",
+      "reports_error": "Жалобы на фото не загрузились",
+      "not_found_title": "Площадка не найдена или вне ваших городов",
+      "not_found_text": "Её нет или она в городе, к которому у вас нет доступа."
     }
   }
 }

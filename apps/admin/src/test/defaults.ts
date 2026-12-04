@@ -7,7 +7,7 @@ type Http = ReturnType<typeof createOpenApiHttp<paths>>;
 // тестовый (src/test/server.ts, msw/node) и браузерный режима shots (src/shots/server.ts). Счётчик
 // «Подтверждений» в каркасе (Task 15) опрашивает GET /v1/approvals на любом разделе — по умолчанию
 // входящих нет. Так же счётчик «Капитаны» (I-4) — GET /v1/identity/captain-applications (ожидающих нет; у сотрудника
-// с правом чтения заявок). Тест раздела ставит свой (server.use важнее).
+// с правом чтения заявок) и счётчик «Площадки» — GET /v1/pitches/queue. Тест раздела ставит свой (server.use важнее).
 export function defaultHandlers(http: Http) {
   return [
     http.get('/v1/approvals', ({ response }) =>
@@ -15,6 +15,10 @@ export function defaultHandlers(http: Http) {
     ),
     http.get('/v1/identity/captain-applications', ({ response }) =>
       response(200).json({ items: [], next_cursor: null }),
+    ),
+    // счётчик «Площадки» (план pitches Task 11) — у сотрудника с pitches.pitches.read: очередь пуста, хранилище есть
+    http.get('/v1/pitches/queue', ({ response }) =>
+      response(200).json({ items: [], next_cursor: null, photos_available: true }),
     ),
   ];
 }

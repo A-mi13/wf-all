@@ -8,6 +8,18 @@ import { AUTH_FLAGS, flagsServer } from '../test/flags';
 import { captainApplication, identityServer, UNAVAILABLE, USAGE } from '../test/identity';
 import { PROFILE_ID, PROFILE_MODERATE, PROFILE_READ, playersServer } from '../test/players';
 import { passProfileReason } from '../features/players/profileQueries';
+import {
+  adminPitch,
+  editItem,
+  newItem,
+  OTHER_CITY_ITEM,
+  PHOTO_ID,
+  photoReport,
+  photosItem,
+  pitchesServer,
+  pitchPhoto,
+  reportItem,
+} from '../test/pitches';
 import { problem } from '../test/problem';
 import { http, server } from '../test/server';
 import { account, approval } from '../test/staff';
@@ -30,6 +42,9 @@ import { account, approval } from '../test/staff';
 // - players-profile — профиль игрока (план players Task 8): /players/<PROFILE_ID> открывается сразу, как после поиска
 //   по нику (причина передана в памяти вкладки, passProfileReason); на /players — и форма поиска по нику. Права —
 //   чтение и очистка профиля (владелец, админ); модератору — только чтение (кадр «без права очистки»).
+// - pitches — «Площадки» (план pitches Task 11): очередь всех видов (новое поле с флагами и чистое, правка, новые
+//   фото, жалобы с «людьми»), карточка /pitches/<PITCH_ID> с флагами, похожими, фото и жалобой; права — чтение (и
+//   комментарии жалоб, кроме поддержки; модератору — scoped).
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -39,6 +54,7 @@ export const SHOTS_FIXTURES = [
   'captains-busy',
   'identity-support',
   'players-profile',
+  'pitches',
 ] as const;
 export type ShotsFixture = (typeof SHOTS_FIXTURES)[number];
 
@@ -224,6 +240,31 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
           },
         }
       );
+    case 'pitches': {
+      pitchesServer({
+        items: [
+          newItem({ since: ago(26 * 60 * MIN), flags: ['duplicate_nearby', 'no_photo'] }),
+          // поле Пятигорска — модератору с CITY_OWN его нет (сервер сужает до своих городов)
+          { ...OTHER_CITY_ITEM, since: ago(5 * 60 * MIN) },
+          editItem({ since: ago(3 * 60 * MIN) }),
+          photosItem({ since: ago(90 * MIN) }),
+          reportItem({ since: ago(40 * MIN) }),
+        ],
+        pitches: [adminPitch({ photos: [pitchPhoto({ created_at: ago(26 * 60 * MIN) })] })],
+        reports: { [PHOTO_ID]: [photoReport({ created_at: ago(30 * MIN) })] },
+      });
+      const scoped = me?.role === 'moderator';
+      return (
+        me && {
+          ...me,
+          permissions: {
+            ...me.permissions,
+            'pitches.pitches.read': scoped ? 'scoped' : 'allow',
+            'pitches.photo_reports.read': scoped ? 'scoped' : 'allow',
+          },
+        }
+      );
+    }
     case 'imports-error':
       server.use(
         http.get('/v1/geo/imports', ({ response }) => response.untyped(problem(503, 'internal'))),

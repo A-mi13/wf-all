@@ -68,7 +68,8 @@
       "activate": "launch new city",
       "add_country": "new country add create",
       "captains": "captains captain applications queue review",
-      "players": "support email 2fa reset player lookup nickname profile"
+      "players": "support email 2fa reset player lookup nickname profile",
+      "pitches": "pitches fields venues moderation photos reports duplicate"
     },
     "offline": "No connection — search unavailable"
   },
@@ -94,7 +95,8 @@
     "logout": "Sign out",
     "counts": {
       "approvals": "{count, plural, one {# request awaits a decision} other {# requests await a decision}}",
-      "captains": "{count, plural, one {# application awaits a decision} other {# applications await a decision}}"
+      "captains": "{count, plural, one {# application awaits a decision} other {# applications await a decision}}",
+      "pitches": "{count, plural, one {# item awaits review} other {# items await review}}"
     },
     "cities": "Cities and launch",
     "countries": "Countries",
@@ -104,6 +106,7 @@
     "account": "Profile and settings",
     "account_open": "Profile and settings: {name}",
     "captains": "Captains",
+    "pitches": "Pitches",
     "players": "Players"
   },
   "home": {
@@ -1934,6 +1937,122 @@
       "comment_hint": "Required for «Other». Goes to the log",
       "submit": "Clear",
       "done": "Fields cleared"
+    }
+  },
+  "pitches": {
+    "title": "Pitches",
+    "subtitle": "New pitches, edits and photos — published after review",
+    "unknown": "Other value",
+    "deleted_author": "Deleted player",
+    "people_hint": "Photos showing a person are taken down within 24 hours of a request",
+    "empty": "Queue is empty",
+    "empty_text": "No new pitches, edits or photos to review",
+    "tabs": {
+      "label": "Queue item type",
+      "new": "New",
+      "edit": "Edits",
+      "photos": "New photos",
+      "photo_report": "Photo reports",
+      "all": "All"
+    },
+    "table": {
+      "label": "Pitch queue",
+      "pitch": "Pitch",
+      "author": "Added by",
+      "city": "City",
+      "flag": "Flag",
+      "since": "Waiting",
+      "actions": "Actions",
+      "open": "Open",
+      "open_label": "Open: {name}",
+      "search": "Pitch name",
+      "flag_filter": "Flag",
+      "flag_all": "All",
+      "city_filter": "City",
+      "city_all": "All cities",
+      "edit": "Edit proposal",
+      "photos": "{count, plural, one {# new photo} other {# new photos}}",
+      "reports": "{count, plural, one {# report} other {# reports}}",
+      "reason_count": "{reason} · {count}"
+    },
+    "flags": {
+      "clean": "Clean",
+      "duplicate_nearby": "Duplicate nearby",
+      "no_photo": "No photo",
+      "far_from_center": "Far from centre"
+    },
+    "status": {
+      "pending": "In review",
+      "published": "Published",
+      "rejected": "Rejected",
+      "closed": "Closed",
+      "merged": "Merged",
+      "unknown": "Other status"
+    },
+    "surface": {
+      "artificial": "Artificial turf",
+      "natural": "Natural grass",
+      "ground": "Dirt",
+      "parquet": "Parquet",
+      "asphalt": "Asphalt",
+      "sand": "Sand",
+      "rubber": "Rubber surface",
+      "sport_floor": "Sports floor"
+    },
+    "kind": {
+      "outdoor": "Outdoor",
+      "indoor": "Indoor hall",
+      "covered": "Covered"
+    },
+    "reasons": {
+      "people": "People or readable licence plates",
+      "offensive": "Offensive",
+      "not_this_pitch": "Not this pitch",
+      "other": "Other"
+    },
+    "card": {
+      "subtitle": "{city} · added by {author}",
+      "fields": "Pitch",
+      "status": "Status",
+      "address": "Address",
+      "district": "District",
+      "location": "Coordinates",
+      "copy_location": "Copy coordinates",
+      "open_map": "Open on map",
+      "new_tab": " (opens in a new tab)",
+      "surface": "Surface",
+      "kind": "Type",
+      "formats": "Formats",
+      "lighting": "Lighting",
+      "changing_rooms": "Changing rooms",
+      "parking": "Parking",
+      "bookable": "Booking by time",
+      "price": "Price per hour",
+      "free": "Free",
+      "price_minor": "{minor} in minor units of {currency}",
+      "note": "How to get in",
+      "author": "Added by",
+      "created": "Added",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "not set",
+      "flags_found": "What the algorithm found",
+      "flags_clean": "No issues",
+      "flags_clean_text": "No duplicates within 150 m, the point is close to the city centre. Check the address and point on the map.",
+      "flag_duplicate": "Duplicate nearby: “{name}” {distance} m away",
+      "flag_no_photo": "No photo — the pitch is harder to recognise on site, but that is no reason to reject",
+      "flag_far": "The point is more than 30 km from the city centre — check it is the right city",
+      "similar": "Similar nearby",
+      "similar_empty": "No other pitches within 150 m",
+      "distance": "{distance} m",
+      "photos": "Photos",
+      "photos_empty": "No photos",
+      "photo_alt": "Photo by {author}",
+      "photo_processing": "Photo is processing",
+      "not_reviewed": "Not reviewed",
+      "reports_error": "Photo reports failed to load",
+      "not_found_title": "Pitch not found or outside your cities",
+      "not_found_text": "It does not exist or is in a city you have no access to."
     }
   }
 }

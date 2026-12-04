@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useIncomingApprovalsCount } from '../features/approvals/queries';
 import { useCaptainQueueCount } from '../features/captains/queries';
 import { LocaleSwitcher } from '../features/me/LocaleSwitcher';
+import { usePitchQueueCount } from '../features/pitches/queries';
 import { AppShell } from '../ui';
 import { forgetTablePositions } from '../ui/table/restore';
 import { useAccountCard } from './account';
@@ -30,6 +31,8 @@ function ActiveShell({ me }: { me: Me }) {
   const incoming = useIncomingApprovalsCount();
   // число у «Капитанов» — ожидающие заявки, тот же фоновый опрос (features/captains/queries.ts); без права — нет
   const captains = useCaptainQueueCount();
+  // число у «Площадок» — вся очередь модератора, тот же фоновый опрос (features/pitches/queries.ts); без права — нет
+  const pitches = usePitchQueueCount();
   // строки, с которых уходили в карточки (возврат «Назад» — фокус), — только этого сотрудника
   useEffect(() => forgetTablePositions, []);
   // палитра (Ctrl/⌘+K, «Искать везде») — под key={me.id}: другой сотрудник получает её закрытой и чистой
@@ -38,7 +41,11 @@ function ActiveShell({ me }: { me: Me }) {
       <AppShell
         groups={NAV}
         account={account}
-        counts={{ [paths.approvals]: incoming, [paths.captains]: captains }}
+        counts={{
+          [paths.approvals]: incoming,
+          [paths.captains]: captains,
+          [paths.pitches]: pitches,
+        }}
         onLogout={() => logout.mutate()}
         loggingOut={logout.isPending}
         profileMenu={<LocaleSwitcher />}

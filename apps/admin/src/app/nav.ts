@@ -29,6 +29,14 @@ export const NAV: NavGroup[] = [
         icon: 'captain',
         countLabelKey: 'nav.counts.captains',
       },
+      // очередь площадок (план pitches R14): новые поля, правки, новые фото и жалобы на фото; счётчик — вся очередь
+      {
+        path: paths.pitches,
+        labelKey: 'nav.pitches',
+        permission: 'pitches.pitches.read',
+        icon: 'pitch',
+        countLabelKey: 'nav.counts.pitches',
+      },
       // поддержка: поиск игрока по почте и сброс 2FA (R20); moderation расширит раздел карточкой игрока
       {
         path: paths.players,

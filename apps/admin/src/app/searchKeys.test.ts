@@ -7,6 +7,7 @@ import { KEYS as AUDIT_KEYS, parseAuditSearch } from '../features/audit/search';
 import { KEYS as CAPTAINS_KEYS, parseCaptainsSearch } from '../features/captains/search';
 import { KEYS as CITIES_KEYS, parseCitiesSearch } from '../features/geo/search';
 import { KEYS as IMPORTS_KEYS, parseImportsSearch } from '../features/geo/importsSearch';
+import { KEYS as PITCHES_KEYS, parsePitchesSearch } from '../features/pitches/search';
 import { KEYS as STAFF_KEYS, parseStaffSearch } from '../features/staff/search';
 import { FILTER_SEARCH_KEYS } from './filterKeys';
 import { AUTH_PATHS, PANEL_SEARCH_KEYS, paths } from './paths';
@@ -58,6 +59,7 @@ describe('ключи панелей и фильтров', () => {
       [paths.staff]: ['q', 'status', 'role'],
       [paths.approvals]: ['box'],
       [paths.captains]: ['status', 'city'],
+      [paths.pitches]: ['tab', 'city', 'flag', 'q'],
       [paths.cities]: ['q', 'status', 'country', 'region_id'],
       [paths.imports]: ['country', 'job'],
       [paths.flags]: ['q', 'status', 'flag'],
@@ -114,6 +116,17 @@ describe('парсер возвращает только свои KEYS (n7)', ()
       keys: CAPTAINS_KEYS,
       parse: parseCaptainsSearch,
       input: { status: 'approved', city: '0192f1c4-0000-7b21-9c5d-0000000000ad' },
+    },
+    {
+      name: '/pitches',
+      keys: PITCHES_KEYS,
+      parse: parsePitchesSearch,
+      input: {
+        tab: 'photo_report',
+        city: '0192f1c4-0000-7b21-9c5d-0000000000ad',
+        flag: 'no_photo',
+        q: 'школа',
+      },
     },
     {
       name: '/geo/cities',
@@ -184,6 +197,7 @@ describe('маршруты с search-параметрами — в FILTER_SEARCH
         paths.countries,
         paths.flags,
         paths.imports,
+        paths.pitches,
         paths.staff,
       ].sort(),
     );

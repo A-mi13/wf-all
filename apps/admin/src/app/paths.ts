@@ -14,6 +14,10 @@ export const paths = {
   players: '/players',
   // профиль игрока (план players Task 8): открывается только после причины — она в памяти экрана, не в адресе
   player: '/players/$userId',
+  // «Площадки» (план pitches Task 11): очередь, карточка поля и предложение правки (маршрут предложения — Task 12)
+  pitches: '/pitches',
+  pitch: '/pitches/$pitchId',
+  pitchEdit: '/pitches/edits/$proposalId',
   // «Справочники» (план B): города и страница города, страны, импорт GeoNames, версии, флаги
   cities: '/geo/cities',
   city: '/geo/cities/$cityId',

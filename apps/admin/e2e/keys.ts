@@ -125,6 +125,7 @@ export const KEYS = [
   'nav.flags',
   'captains.title',
   'players.title',
+  'nav.pitches',
 ] as const;
 
 export type Key = (typeof KEYS)[number];
