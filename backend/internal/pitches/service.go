@@ -1,0 +1,159 @@
+package pitches
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"wf/backend/internal/geo"
+	"wf/backend/internal/media"
+	"wf/backend/internal/pitches/internal/app"
+	"wf/backend/internal/pitches/internal/domain"
+	"wf/backend/internal/platform/auth"
+	"wf/backend/internal/platform/clock"
+	"wf/backend/internal/platform/httpx"
+)
+
+// Типы ответов и входа — псевдонимы типов сценариев (internal/app): корень собирает app в New, поэтому app корень не
+// импортирует. Поля — 1:1 со схемами контракта (Pitch, PitchSummary, NearbyPitch, PitchPhoto, PitchDistrict,
+// PitchRejection); в схемы контракта их переводит HTTP-слой.
+type (
+	Pitch        = app.Pitch
+	PitchSummary = app.PitchSummary
+	NearbyPitch  = app.NearbyPitch
+	PitchPhoto   = app.PitchPhoto
+	District     = app.District
+	Rejection    = app.Rejection
+	SummaryPage  = app.SummaryPage // NextCursor nil — конец
+	CreateInput  = app.CreateInput
+	// ListFilter — фильтры listCityPitches (R2, R7): пустой срез и nil Free — без фильтра; Q — сырой ввод; Limit 1–500
+	// (≤ 0 — 100, больше — 500), Cursor — page v2.
+	ListFilter = app.ListFilter
+)
+
+// Service — сценарии игрока над полями (спека §3.1–§3.3, §3.6). Ошибки — *httpx.Error (ErrNotFound и др.; правило
+// поля — 422 validation.failed по body.<поле>; негодный курсор — page.ErrBadCursor; пустой q — 400 по query.q) или
+// прочие (500).
+type Service interface {
+	// Create — новое поле на проверке (§3.2): одна db.InTx (замок предела автора → счёт → запись → событие).
+	Create(ctx context.Context, p *auth.Principal, in CreateInput, locale string) (Pitch, error)
+	// UpdatePending — правка своего поля на проверке (§3.2 п. 4): не автор — ErrNotFound; без изменений — без записи.
+	UpdatePending(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, patch domain.Patch, locale string) (Pitch, error)
+	// Get — карточка (видимость §3.6, R6): не видно — ErrNotFound, ошибка порта «по делу» — 500.
+	Get(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, locale string) (Pitch, error)
+	// ListCity — опубликованные поля города (§3.6): город не виден — ErrCityNotFound.
+	ListCity(ctx context.Context, p *auth.Principal, cityID uuid.UUID, f ListFilter, locale string) (SummaryPage, error)
+	// Nearby — опубликованные и свои на проверке в 150 м от пина (§3.2 п. 1): город не виден — ErrCityNotFound.
+	Nearby(ctx context.Context, p *auth.Principal, cityID uuid.UUID, at domain.Point, locale string) ([]NearbyPitch, error)
+	// ListMine — свои поля всех статусов, новые сверху (§3.6): курсор page v1, limit — page.Limit.
+	ListMine(ctx context.Context, userID uuid.UUID, cursor string, limit int, locale string) (SummaryPage, error)
+}
+
+// Deps — зависимости сервиса (cmd/api).
+type Deps struct {
+	DB    *pgxpool.Pool
+	Clock clock.Clock
+	Geo   geo.Service   // город: видимость, центр, районы без архивных, валюта страны (R4)
+	Media media.Service // фото и обложки (Images), can_add_photo (Available)
+	// PitchAccess — порты «по делу» (спека §10.1); до matches — пустой срез
+	PitchAccess []PitchAccess
+}
+
+// New — сервис; без пула, часов, geo или media, с nil-портом — паника (ошибка сборки).
+func New(d Deps) Service {
+	access := make([]app.Access, 0, len(d.PitchAccess))
+	for _, a := range d.PitchAccess {
+		access = append(access, a)
+	}
+	return &service{a: app.New(app.Deps{DB: d.DB, Clock: d.Clock, Geo: d.Geo, Media: d.Media,
+		PitchAccess: access})}
+}
+
+type service struct{ a *app.App }
+
+func (s *service) Create(ctx context.Context, p *auth.Principal, in CreateInput, locale string) (Pitch, error) {
+	out, err := s.a.Create(ctx, p, in, locale)
+	return out, clientError(err)
+}
+
+func (s *service) UpdatePending(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, patch domain.Patch,
+	locale string,
+) (Pitch, error) {
+	out, err := s.a.UpdatePending(ctx, p, pitchID, patch, locale)
+	return out, clientError(err)
+}
+
+func (s *service) Get(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, locale string) (Pitch, error) {
+	out, err := s.a.Get(ctx, p, pitchID, locale)
+	return out, clientError(err)
+}
+
+func (s *service) ListCity(ctx context.Context, p *auth.Principal, cityID uuid.UUID, f ListFilter,
+	locale string,
+) (SummaryPage, error) {
+	out, err := s.a.ListCity(ctx, p, cityID, f, locale)
+	return out, clientError(err)
+}
+
+func (s *service) Nearby(ctx context.Context, p *auth.Principal, cityID uuid.UUID, at domain.Point,
+	locale string,
+) ([]NearbyPitch, error) {
+	out, err := s.a.Nearby(ctx, p, cityID, at, locale)
+	return out, clientError(err)
+}
+
+func (s *service) ListMine(ctx context.Context, userID uuid.UUID, cursor string, limit int,
+	locale string,
+) (SummaryPage, error) {
+	out, err := s.a.ListMine(ctx, userID, cursor, limit, locale)
+	return out, clientError(err)
+}
+
+// errBadQuery — q из одних знаков после normalize_text (R7): тот же ответ, что у geo.
+var errBadQuery = httpx.NewFieldError("query.q", "minLength")
+
+// codeErrors — сигнальная ошибка сценария → ответ клиенту (спека §6.4).
+var codeErrors = []struct{ from, to error }{
+	{app.ErrNotFound, ErrNotFound},
+	{app.ErrCityNotFound, ErrCityNotFound},
+	{app.ErrCityNotFoundInput, ErrCityNotFoundBody},
+	{app.ErrNotCaptain, ErrNotCaptain},
+	{app.ErrRestricted, ErrRestricted},
+	{app.ErrTooFar, ErrTooFarFromCity},
+	{app.ErrDistrictNotFound, ErrDistrictNotFound},
+	{app.ErrTooManyPending, ErrTooManyPending},
+	{app.ErrNotPending, ErrNotPending},
+	{app.ErrBadQuery, errBadQuery},
+}
+
+// clientError — ошибка сценария в ответ клиенту: коды модуля, нарушение правила поля — 422 validation.failed по
+// body.<поле>; прочее — как есть (page.ErrBadCursor — 400; иное — 500, текст только в журнал сервера).
+func clientError(err error) error {
+	if err == nil {
+		return nil
+	}
+	for _, c := range codeErrors {
+		if errors.Is(err, c.from) {
+			return c.to
+		}
+	}
+	if fe, ok := errors.AsType[*domain.FieldError](err); ok {
+		return fieldProblem{field: "body." + fe.Field, rule: fe.Rule}
+	}
+	return err
+}
+
+// fieldProblem — 422 validation.failed по полю (у httpx.NewFieldError всегда 400): правило поля сверх схемы контракта.
+type fieldProblem struct{ field, rule string }
+
+func (e fieldProblem) Error() string {
+	return "httpx: " + httpx.CodeValidationFailed + ": " + e.field + " " + e.rule
+}
+
+func (e fieldProblem) Problem() httpx.Problem {
+	return httpx.Problem{Status: http.StatusUnprocessableEntity, Code: httpx.CodeValidationFailed,
+		Errors: []httpx.FieldError{{Field: e.field, Code: e.rule}}}
+}

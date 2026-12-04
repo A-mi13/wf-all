@@ -43,3 +43,34 @@ paths:
   (отдаёт `media`); удаление и снятие проходят штатно; `can_add_photo = false` при `!media.Service.Available()`;
   флаг очереди `no_photo` не вычисляется, ответ очереди несёт `photos_available: false`. Поле, очередь и решения
   работают без фото.
+
+## Сервис игрока (Task 4)
+
+- **Сборка.** `pitches.New(Deps{DB, Clock, Geo, Media, PitchAccess})` (nil-зависимость или nil-порт — паника);
+  сценарии — `internal/app`, корень переводит сигнальные ошибки в `*httpx.Error` (`codeErrors` в `service.go`),
+  `*domain.FieldError` — в `422 validation.failed` по `body.<поле>`; типы ответов — псевдонимы `app` 1:1 со схемами
+  контракта. Санкция — `pitches.ErrRestricted` (`403 identity.restricted`); допуск — только из сессии
+  (`Principal.HasRole("captain", "city", cityID)`), в транзакции не перечитывается (спека §3.1).
+- **Создание.** До транзакции: `geo.City` (нет или страна выключена — `422 city_not_found`), права, `ValidateNew`,
+  75 км, район из `Districts`, валюта `CityDetails.Currency` только при цене. В `db.InTx`: `LockPendingQuota`
+  (`pg_advisory_xact_lock(hashtextextended('pitches.pending:' || user_id, 0))` — тот же ключ держит страж
+  `TestCreatePitchPendingLimit`) → `CountPending` → `InsertPitch` → `pitches.submitted` → чтение карточки.
+- **Правка автора.** Город поля — чтением до транзакции (`AuthorPitchCity`: чужое = нет строки = 404), замок —
+  `LockAuthorPitch` (`… AND submitted_by = $2 FOR UPDATE`: чужая строка не блокируется). Проверки с городом — только
+  для присланного: 75 км — если точка изменилась, район — если прислан значением (архивный — 422; карточка архивный
+  отдаёт `null`, поэтому «тот же» id клиент прислать не может), валюта — при изменении цены (Review Focus 2). Город
+  не виден, а проверке он нужен, — `404 not_found`.
+- **Чтения.** Карточка — транзакция только чтения (порты «по делу» получают её); районы — `geo.City` после неё (не
+  виден город — `district: null`), фото и обложки — `media.Images` после неё. Обложка (`cover_id`) — первое живое фото
+  в `ready`; нулевой uuid — обложки нет (sqlc не выводит NULL у `LEFT JOIN LATERAL`). Список города — курсор v2
+  `pitches.city(name_normalized,id)`, `limit` 1–500 (≤ 0 — 100); `q` — `NormalizeQuery`, пусто — `400` по `query.q`
+  (`minLength`, как у geo). «Мои площадки» — курсор v1, `page.Limit`.
+- **sqlc.** Табличную функцию во `FROM` sqlc не разбирает (`table alias "n" does not exist`): `NearbyPitches` берёт
+  кандидатов подзапросом `p.id IN (SELECT n.id FROM nearby_pitches(…) n)` и считает расстояние сам тем же
+  `ST_Distance` по `geography`. Параметр с двумя приведениями пишется `sqlc.arg(x)::text::pitch_surface`: форма
+  `@x::text::enum` ломает правку запроса (`syntax error at or near "xt"`).
+- **Тесты.** `pitchestest` — порты `RelatedTo`, `FailingAccess`, посев `SeedCity`, `SeedDistrict`, `SeedUser`,
+  `SeedCaptain` (Principal с допуском), `SeedPitch` (статус и поля решения прямым SQL). `media/mediatest` модулю
+  импортировать нельзя (`TestModuleImportsRespectBoundaries`): media-сервис тестов собирается из `platform/blob`
+  (память + `DevSigner`), объекты — своим SQL (`helpers_test.go`). Точки у границы 150 м — `ST_Project` в SQL, у
+  границы 75 км — гаверсинус домена.

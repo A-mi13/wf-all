@@ -1,0 +1,13 @@
+{
+  "type": "pitches.edit_proposed",
+  "schema_version": 1,
+  "aggregate_type": "pitch_edit_proposal",
+  "aggregate_id": "01930000-0000-7000-8000-000000000005",
+  "aggregate_version": 2,
+  "payload": {
+    "proposal_id": "01930000-0000-7000-8000-000000000005",
+    "pitch_id": "01930000-0000-7000-8000-000000000001",
+    "city_id": "01930000-0000-7000-8000-000000000002",
+    "proposed_by": "01930000-0000-7000-8000-000000000003"
+  }
+}

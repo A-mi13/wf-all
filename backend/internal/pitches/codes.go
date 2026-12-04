@@ -3,6 +3,7 @@ package pitches
 import (
 	"net/http"
 
+	"wf/backend/internal/identity"
 	"wf/backend/internal/platform/httpx"
 )
 
@@ -75,4 +76,7 @@ var (
 	ErrSelfAction        = httpx.NewError(http.StatusConflict, CodeSelfAction)
 	ErrConfirmMismatch   = httpx.NewError(http.StatusUnprocessableEntity, CodeConfirmMismatch)
 	ErrMergeInvalid      = httpx.NewError(http.StatusUnprocessableEntity, CodeMergeInvalid)
+	// ErrRestricted — санкция captain (спека §3.1): общий код identity.restricted (identity.CrossModuleCodes; готовой
+	// ошибки-значения у identity нет)
+	ErrRestricted = httpx.NewError(http.StatusForbidden, identity.CodeRestricted)
 )
