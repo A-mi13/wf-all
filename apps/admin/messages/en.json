@@ -461,6 +461,16 @@
         "read": "Player profile without personal data: fields, visibility, consent log (dates, versions, field sets)",
         "moderate": "Clear free text in a profile (name, club, motto) with a reason"
       }
+    },
+    "pitches": {
+      "pitches": {
+        "read": "Queue of new pitches and edits, pitch card with its author, pitch search",
+        "moderate": "Publish and reject pitches, decide edit proposals, edit and close a pitch, take down photos",
+        "merge": "Merge a duplicate into the main pitch (irreversible)"
+      },
+      "photo_reports": {
+        "read": "Comments of pitch photo reports (free text, may contain personal data of people pictured)"
+      }
     }
   },
   "approvals": {
@@ -477,6 +487,9 @@
       },
       "identity": {
         "mfa_reset": "Player 2FA reset"
+      },
+      "pitches": {
+        "merge": "Pitch merge"
       }
     },
     "subtitle": "Two-person actions are carried out by a second staff member with the permission. A request lives for 24 hours.",
@@ -684,6 +697,20 @@
     "players": {
       "not_found": "Player not found",
       "self_action": "This is your own player account — another staff member must decide"
+    },
+    "pitches": {
+      "not_found": "Pitch not found",
+      "proposal_not_found": "Edit proposal not found",
+      "photo_not_found": "Photo not found — it was already taken down or deleted",
+      "version_conflict": "The data is out of date — reload the card",
+      "invalid_transition": "The pitch already has another status — reload the card",
+      "proposal_closed": "The proposal has already been decided, withdrawn or closed",
+      "self_action": "This is your own player account — another staff member must decide",
+      "confirm_mismatch": "The name does not match the pitch name",
+      "merge_invalid": "These pitches cannot be merged",
+      "district_not_found": "There is no such district in this city",
+      "too_far_from_city": "The point is too far from the city centre",
+      "nothing_to_change": "Everything proposed already matches the card — reject with the reason “No change”"
     }
   },
   "roles": {

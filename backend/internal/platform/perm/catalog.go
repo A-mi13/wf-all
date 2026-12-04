@@ -131,9 +131,17 @@ var rows = []row{
 		allow, allow, scoped, allow)),
 	city(changing("players.profiles.moderate", "очистить свободный текст профиля (имя, клуб, девиз) с причиной", allow,
 		allow, scoped, deny)),
+	// pitches — справочник полей (спека pitches §7.1, U8, П5): публикация и слияние — разные права; комментарии жалоб на
+	// фото — отдельное чтение (Р36: свободный текст, возможны ПД изображённого; поддержке — нет)
+	city(reading("pitches.pitches.read", "очередь новых полей и правок, карточка поля с автором, поиск полей", allow, allow,
+		scoped, allow)),
+	city(changing("pitches.pitches.moderate", "публиковать и отклонять поля, решать предложения правок, править и закрывать поле, снимать фото",
+		allow, allow, scoped, deny)),
+	city(changing("pitches.pitches.merge", "объединить дубль с основным полем (необратимо)", dual, dual, deny, deny)),
+	city(reading("pitches.photo_reports.read", "комментарии жалоб на фото поля (свободный текст, возможны ПД изображённого)",
+		allow, allow, scoped, deny)),
 
 	// черновые строки будущих модулей (макет 07, «Роли и доступ»)
-	draft(city(changing("pitches.pitches.moderate", "публиковать и объединять площадки", allow, allow, scoped, deny))),
 	draft(city(reading("moderation.reports.read", "читать жалобы и споры", allow, allow, scoped, allow))),
 	draft(city(changing("moderation.reports.resolve", "решать жалобы и споры с формулировкой", allow, allow, scoped, deny))),
 	draft(city(changing("moderation.restrictions.apply", "накладывать ограничения до 30 дней", allow, allow, scoped, deny))),

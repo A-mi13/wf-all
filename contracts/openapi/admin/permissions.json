@@ -177,9 +177,24 @@
       "mutating": true
     },
     {
+      "key": "pitches.pitches.read",
+      "draft": false,
+      "mutating": false
+    },
+    {
       "key": "pitches.pitches.moderate",
-      "draft": true,
+      "draft": false,
       "mutating": true
+    },
+    {
+      "key": "pitches.pitches.merge",
+      "draft": false,
+      "mutating": true
+    },
+    {
+      "key": "pitches.photo_reports.read",
+      "draft": false,
+      "mutating": false
     },
     {
       "key": "moderation.reports.read",

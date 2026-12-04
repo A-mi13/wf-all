@@ -16,6 +16,7 @@ import (
 	"wf/backend/internal/geo"
 	geoadmin "wf/backend/internal/geo/admin"
 	"wf/backend/internal/httpapi/admin/oapi"
+	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/apidocs"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
@@ -56,6 +57,9 @@ type Options struct {
 	// Players — операции тега players (playersadmin.New, план players Task 6). nil — нулевой хендлер: 501 на каждую
 	// операцию (тесты конвейера).
 	Players *playersHandler
+	// Pitches — операции тега pitches (план pitches, Task 8–10). nil — нулевой хендлер: 501 на каждую операцию
+	// (pendingPitches, R11).
+	Pitches *pitchesHandler
 	Clock   clock.Clock // негативный кэш сессий
 	// Approvals — подтверждения вдвоём (*approvals.Service после RegisterApprovals модулей, сборка 10c):
 	// операции тега platform listApprovals, approve, reject, cancel. Обязателен вместе с собранным Staff
@@ -190,8 +194,15 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	if ph == nil {
 		ph = &playersHandler{}
 	}
-	srv := Server{staffHandler: o.Staff, geoHandler: o.Geo, identityHandler: idh, playersHandler: ph, approvals: o.Approvals,
-		audit: o.DB, clock: o.Clock, flags: flags.NewStore(o.DB), cities: geo.New(o.DB).ExistingCityIDs}
+	// pitches — собранный хендлер или нулевой (501 на каждую операцию до реализации: план pitches, Task 1; pendingPitches
+	// в pending_pitches_test.go)
+	pch := o.Pitches
+	if pch == nil {
+		pch = &pitchesHandler{}
+	}
+	srv := Server{staffHandler: o.Staff, geoHandler: o.Geo, identityHandler: idh, playersHandler: ph, pitchesHandler: pch,
+		approvals: o.Approvals, audit: o.DB, clock: o.Clock, flags: flags.NewStore(o.DB),
+		cities: geo.New(o.DB).ExistingCityIDs}
 	if o.Approvals != nil {
 		srv.label = o.Staff.Label
 	}
@@ -248,7 +259,9 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 		// NotFoundWithoutRoute — на ошибке биндинга параметра. RequireRoute — защита в глубину:
 		// на текущем контракте интеграционно не воспроизводится (пустой обязательный параметр падает
 		// на биндинге раньше), его стережёт юнит-тест httpx.TestRequireRoute.
-		Middlewares: []oapi.MiddlewareFunc{httpx.RequireRoute},
+		// pitchesadmin.RawBody — сырое тело правки поля модератором в ctx до strict-разбора: null и «не прислано»
+		// сгенерированный тип не различает (план pitches, R3)
+		Middlewares: []oapi.MiddlewareFunc{httpx.RequireRoute, pitchesadmin.RawBody},
 		// ErrorHandlerFunc — ошибки биндинга параметров в chi-обёртке; по умолчанию oapi-codegen
 		// отвечает text/plain с текстом ошибки
 		ErrorHandlerFunc: httpx.NotFoundWithoutRoute(requestErr),

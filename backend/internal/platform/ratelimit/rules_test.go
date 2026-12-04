@@ -171,6 +171,25 @@ func TestDefaultRulesPlayersClasses(t *testing.T) {
 	}
 }
 
+// Спека pitches §6.3 (план pitches, Task 1, Global Constraints): pitch_write — 30 в час игроку, всплеск 10;
+// photo_report — 10 в час игроку, всплеск 5 (жалоба на фото — редкое действие).
+func TestDefaultRulesPitchesClasses(t *testing.T) {
+	t.Parallel()
+	want := map[string]ratelimit.ClassPolicy{
+		"pitch_write":  {User: ratelimit.Policy{Limit: 30, Period: time.Hour, Burst: 10}},
+		"photo_report": {User: ratelimit.Policy{Limit: 10, Period: time.Hour, Burst: 5}},
+	}
+	r := ratelimit.DefaultRules()
+	for class, w := range want {
+		if got, ok := r[class]; !ok || got != w {
+			t.Errorf("%s = %+v (есть: %v), want %+v", class, got, ok, w)
+		}
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseRules(t *testing.T) {
 	t.Parallel()
 	got, err := ratelimit.ParseRules("auth.ip=10/1m:5, default.device=off, upload.user=30/1h", ratelimit.DefaultRules())

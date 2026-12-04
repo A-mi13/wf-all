@@ -26,6 +26,7 @@ const DUAL = [
   'staff.access.reset',
   'geo.countries.rules',
   'identity.mfa.reset',
+  'pitches.pitches.merge',
 ];
 const expected = {
   staffLogin: ['post', '/v1/staff/auth/login', 'staff', 'anonymous'],
@@ -209,12 +210,63 @@ const expected = {
     'players',
     'players.profiles.moderate',
   ],
+  // план pitches, Task 1 (спека pitches §7.2); подробности — test/pitches.test.mjs
+  listPitchQueue: ['get', '/v1/pitches/queue', 'pitches', 'pitches.pitches.read'],
+  searchPitchesAdmin: ['get', '/v1/pitches', 'pitches', 'pitches.pitches.read'],
+  getPitchAdmin: ['get', '/v1/pitches/{pitchId}', 'pitches', 'pitches.pitches.read'],
+  getPitchEditProposalAdmin: [
+    'get',
+    '/v1/pitch-edit-proposals/{proposalId}',
+    'pitches',
+    'pitches.pitches.read',
+  ],
+  publishPitch: ['post', '/v1/pitches/{pitchId}/publish', 'pitches', 'pitches.pitches.moderate'],
+  rejectPitch: ['post', '/v1/pitches/{pitchId}/reject', 'pitches', 'pitches.pitches.moderate'],
+  updatePitchAdmin: ['patch', '/v1/pitches/{pitchId}', 'pitches', 'pitches.pitches.moderate'],
+  closePitch: ['post', '/v1/pitches/{pitchId}/close', 'pitches', 'pitches.pitches.moderate'],
+  mergePitch: ['post', '/v1/pitches/{pitchId}/merge', 'pitches', 'pitches.pitches.merge'],
+  acceptPitchEditProposal: [
+    'post',
+    '/v1/pitch-edit-proposals/{proposalId}/accept',
+    'pitches',
+    'pitches.pitches.moderate',
+  ],
+  rejectPitchEditProposal: [
+    'post',
+    '/v1/pitch-edit-proposals/{proposalId}/reject',
+    'pitches',
+    'pitches.pitches.moderate',
+  ],
+  takeDownPitchPhoto: [
+    'post',
+    '/v1/pitches/{pitchId}/photos/{photoId}/take-down',
+    'pitches',
+    'pitches.pitches.moderate',
+  ],
+  reviewPitchPhotos: [
+    'post',
+    '/v1/pitches/{pitchId}/photos/review',
+    'pitches',
+    'pitches.pitches.moderate',
+  ],
+  listPitchPhotoReports: [
+    'get',
+    '/v1/pitches/{pitchId}/photos/{photoId}/reports',
+    'pitches',
+    'pitches.photo_reports.read',
+  ],
+  dismissPitchPhotoReports: [
+    'post',
+    '/v1/pitches/{pitchId}/photos/{photoId}/reports/dismiss',
+    'pitches',
+    'pitches.pitches.moderate',
+  ],
 };
 
-test('68 операций: 33 плана A, 21 плана B, 11 identity I-1, 3 players — и только они', () => {
-  assert.equal(Object.keys(expected).length, 68);
+test('83 операции: 33 плана A, 21 плана B, 11 identity I-1, 3 players, 15 pitches — и только они', () => {
+  assert.equal(Object.keys(expected).length, 83);
   assert.deepEqual([...ops.keys()].sort(), Object.keys(expected).sort());
-  assert.equal(operations(doc).length, 68);
+  assert.equal(operations(doc).length, 83);
 });
 
 for (const [id, [verb, path, tag, perm, any]] of Object.entries(expected)) {
@@ -446,6 +498,7 @@ test('StaffSession.user_agent, Approval.action — enum, AuditRecord с actor_la
     'geo.country_rules',
     'geo.country_create',
     'identity.mfa_reset',
+    'pitches.merge',
   ]);
   assert.equal(refName(schema('Approval').properties.action), 'ApprovalAction');
   const audit = schema('AuditRecord').properties;

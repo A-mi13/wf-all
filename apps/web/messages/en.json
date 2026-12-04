@@ -82,6 +82,32 @@
       "public_not_allowed": "",
       "public_disabled": "",
       "profile_incomplete": ""
+    },
+    "media": {
+      "unavailable": "",
+      "unsupported_type": "",
+      "too_large": "",
+      "too_many_pending": "",
+      "quota_exceeded": "",
+      "upload_incomplete": "",
+      "upload_expired": "",
+      "object_unavailable": ""
+    },
+    "pitches": {
+      "not_found": "",
+      "city_not_found": "",
+      "not_captain": "",
+      "too_far_from_city": "",
+      "district_not_found": "",
+      "too_many_pending": "",
+      "not_pending": "",
+      "not_published": "",
+      "edit_pending_exists": "",
+      "nothing_to_change": "",
+      "proposal_not_found": "",
+      "proposal_closed": "",
+      "photo_limit": "",
+      "photo_not_found": ""
     }
   },
   "player": {
@@ -120,5 +146,14 @@
     "value": { "height": "", "age": "" },
     "store": { "label": "", "ios": "", "android": "" },
     "notFound": { "title": "", "home": "" }
+  },
+  "pitch": {
+    "shoes": {
+      "fg_sg": "",
+      "ag": "",
+      "tf": "",
+      "ic": "",
+      "barefoot_sand": ""
+    }
   }
 }

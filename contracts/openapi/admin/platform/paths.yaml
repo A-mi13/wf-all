@@ -137,6 +137,7 @@ approval-approve:
       - staff.access.reset
       - geo.countries.rules
       - identity.mfa.reset
+      - pitches.pitches.merge
     x-error-codes:
       - platform.approval_not_found
       - platform.approval_self
@@ -175,6 +176,9 @@ approval-approve:
         409 `platform.approval_stale`, запрос помечен `failed`. Так бывает, если у игрока уже нет 2FA,
         сброс уже назначен, аккаунт ждёт удаления или подтверждающий связан с этим игроком (связь
         «сотрудник → игрок»).
+      - `pitches.merge`: поле изменилось после запроса — stale (409 `platform.approval_stale`, запрос помечен
+        `failed`): версия исходного или основного поля не совпала с запросом (правка, публикация, закрытие, другое
+        слияние), своих кодов у подтверждения нет. Запрос нужно подать заново.
     parameters:
       - $ref: '../root.yaml#/components/parameters/ApprovalId'
       - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
@@ -208,6 +212,7 @@ approval-reject:
       - staff.access.reset
       - geo.countries.rules
       - identity.mfa.reset
+      - pitches.pitches.merge
     x-error-codes:
       - platform.approval_not_found
       - platform.approval_self

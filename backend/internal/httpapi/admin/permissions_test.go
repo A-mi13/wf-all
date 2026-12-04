@@ -114,6 +114,22 @@ var (
 		"findPlayerByNickname":     {http.MethodGet, "/v1/players/lookup", ""},
 		"getPlayerProfileAdmin":    {http.MethodGet, "/v1/players/profiles/" + anyID.String(), ""},
 		"clearPlayerProfileFields": {http.MethodPost, "/v1/players/profiles/" + anyID.String() + "/clear-fields", `{"fields":["motto"],"reason_code":"profanity"}`},
+		// план pitches, Task 1: город поля не в пути (скоуп модератора — сценарий, чужой город — 404)
+		"listPitchQueue":            {http.MethodGet, "/v1/pitches/queue?limit=100", ``},
+		"searchPitchesAdmin":        {http.MethodGet, "/v1/pitches?city_id=" + anyID.String(), ``},
+		"getPitchAdmin":             {http.MethodGet, "/v1/pitches/" + anyID.String(), ``},
+		"getPitchEditProposalAdmin": {http.MethodGet, "/v1/pitch-edit-proposals/" + anyID.String(), ``},
+		"publishPitch":              {http.MethodPost, "/v1/pitches/" + anyID.String() + "/publish", `{"version":3,"photo_ids":[]}`},
+		"rejectPitch":               {http.MethodPost, "/v1/pitches/" + anyID.String() + "/reject", `{"version":3,"reason_code":"duplicate","comment":"Дубль поля «Школа №25»"}`},
+		"updatePitchAdmin":          {http.MethodPatch, "/v1/pitches/" + anyID.String(), `{"version":3,"note":null}`},
+		"closePitch":                {http.MethodPost, "/v1/pitches/" + anyID.String() + "/close", `{"version":5,"reason_code":"no_longer_exists"}`},
+		"mergePitch":                {http.MethodPost, "/v1/pitches/" + anyID.String() + "/merge", `{"into_pitch_id":"0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c92","source_version":3,"target_version":5,"confirm":"Школа №25, коробка","reason_code":"duplicate"}`},
+		"acceptPitchEditProposal":   {http.MethodPost, "/v1/pitch-edit-proposals/" + anyID.String() + "/accept", `{"pitch_version":3}`},
+		"rejectPitchEditProposal":   {http.MethodPost, "/v1/pitch-edit-proposals/" + anyID.String() + "/reject", `{"reason_code":"no_change"}`},
+		"takeDownPitchPhoto":        {http.MethodPost, "/v1/pitches/" + anyID.String() + "/photos/" + anyID.String() + "/take-down", `{"reason_code":"people"}`},
+		"reviewPitchPhotos":         {http.MethodPost, "/v1/pitches/" + anyID.String() + "/photos/review", `{"photo_ids":["019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42"]}`},
+		"listPitchPhotoReports":     {http.MethodGet, "/v1/pitches/" + anyID.String() + "/photos/" + anyID.String() + "/reports", ``},
+		"dismissPitchPhotoReports":  {http.MethodPost, "/v1/pitches/" + anyID.String() + "/photos/" + anyID.String() + "/reports/dismiss", `{"reported_until":"2026-12-04T09:15:42.123456Z"}`},
 	}
 	// opsHeaders — заголовки запроса сверх общих (пары имя, значение): ПД и причина чтения — в заголовках, не в query
 	// (план I-1, R19); без них валидатор отвечает 400 до прав и хендлера.

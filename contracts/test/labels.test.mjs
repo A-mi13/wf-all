@@ -27,7 +27,8 @@ test('действия подтверждений — enum схемы ApprovalAc
 test('каталог собранного контракта admin', async () => {
   const { permissions, approvalActions: actions } = await loadLabelCatalog();
   assert.ok(permissions.includes('staff.roles.grant'));
-  assert.ok(!permissions.includes('pitches.pitches.moderate'), 'draft-права не подписываются');
+  assert.ok(!permissions.includes('moderation.reports.read'), 'draft-права не подписываются');
+  assert.ok(permissions.includes('pitches.pitches.merge'), 'рабочее право pitches подписывается');
   assert.ok(actions.includes('staff.invite'));
 });
 

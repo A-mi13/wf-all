@@ -1,0 +1,667 @@
+# Операции модуля pitches контракта admin (спека pitches §7.2): очередь, поиск, карточка поля и предложения, решения
+# модератора, слияние вдвоём, решения по фото и жалобам. Тег pitches — реализует internal/pitches/admin (встроен в
+# internal/httpapi/admin.Server); до реализации этапа операция отвечает 501 http.not_implemented (pendingPitches, R11).
+# Город поля не в пути: скоуп модератора (право scoped) проверяет сценарий — поле чужого города — 404
+# pitches.not_found. Решения требуют версию поля (409 pitches.version_conflict — «Данные устарели», перечитать).
+
+pitch-queue:
+  get:
+    operationId: listPitchQueue
+    tags: [pitches]
+    x-permission: pitches.pitches.read
+    x-error-codes: [validation.failed]
+    summary: Очередь площадок
+    description: |
+      Очередь модератора вместе: новые поля на проверке (`new`), предложения правок (`edit`), новые фото
+      опубликованных и закрытых полей (`photos`) и фото с жалобами (`photo_report`), старые первыми. Модератору —
+      только его города. Флаги поля (§7.4) считаются при чтении; без хранилища файлов элементов фото и флага `no_photo`
+      нет, ответ несёт `photos_available: false`. Счётчик меню опрашивает её с `X-WF-Background: 1` и `limit=100`.
+
+      Коды ошибок: 400 `validation.failed` по `query.q` — `q` пуст после нормализации (R7); по `query.cursor` —
+      курсор негодный.
+    parameters:
+      - name: city_id
+        in: query
+        required: false
+        description: Только поля этого города; без параметра — все доступные вам города
+        schema:
+          type: string
+          format: uuid
+        example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+      - name: kind
+        in: query
+        required: false
+        description: Только элементы этого вида (вкладка); без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/PitchQueueKind'
+        example: new
+      - name: flag
+        in: query
+        required: false
+        description: Только поля с этим флагом
+        schema:
+          $ref: '../root.yaml#/components/schemas/PitchQueueFlag'
+        example: duplicate_nearby
+      - name: q
+        in: query
+        required: false
+        description: >-
+          Подстрока названия поля без учёта регистра, ё/е и латинских двойников; пустая после нормализации — 400
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+        example: школа
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    responses:
+      '200':
+        description: Страница очереди
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PitchQueuePage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitches-search:
+  get:
+    operationId: searchPitchesAdmin
+    tags: [pitches]
+    x-permission: pitches.pitches.read
+    x-error-codes: [validation.failed]
+    summary: Поиск полей города
+    description: |
+      Поиск полей города по названию и статусу — выбор основного поля при слиянии. Порядок — по названию, у тёзок — по
+      id. Модератору чужого города — пустая страница.
+
+      Коды ошибок: 400 `validation.failed` по `query.q` — `q` пуст после нормализации (R7); по `query.cursor` —
+      курсор негодный.
+    parameters:
+      - name: city_id
+        in: query
+        required: true
+        description: Город полей
+        schema:
+          type: string
+          format: uuid
+        example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+      - name: q
+        in: query
+        required: false
+        description: Подстрока названия без учёта регистра, ё/е и латинских двойников; пустая после нормализации — 400
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+        example: школа
+      - name: status
+        in: query
+        required: false
+        description: Только поля с этими статусами; несколько — повторите параметр; без параметра — все
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '../root.yaml#/components/schemas/PitchStatus'
+        example: [published]
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница полей
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitchPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch:
+  parameters:
+    - $ref: '../root.yaml#/components/parameters/PitchId'
+  get:
+    operationId: getPitchAdmin
+    tags: [pitches]
+    x-permission: pitches.pitches.read
+    x-error-codes: [pitches.not_found]
+    summary: Карточка поля
+    description: |
+      Карточка поля для модератора любого статуса: все поля, автор (ник), фото с отметкой просмотра, флаги, похожие
+      поля в 150 м с расстоянием и статусом, открытые предложения, решение, `can_merge`. Причина чтения не нужна:
+      персональных данных в карточке нет (ник — не контакт).
+
+      Коды ошибок: 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    responses:
+      '200':
+        description: Карточка поля
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  patch:
+    operationId: updatePitchAdmin
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes:
+      - pitches.not_found
+      - pitches.version_conflict
+      - pitches.invalid_transition
+      - pitches.district_not_found
+      - pitches.too_far_from_city
+      - validation.failed
+    summary: Изменить поле
+    description: |
+      Модератор правит поле на проверке или опубликованное — любые поля, кроме города; правила те же, что у игрока.
+      Запись в журнал (имена полей и значения нетекстовых, без названия, адреса и заметки), событие для других
+      модулей. Ничего не изменилось — 200 без записи и события. Ответ — карточка после правки.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+      - 409 `pitches.version_conflict` — поле изменилось после открытия карточки: перечитайте.
+      - 409 `pitches.invalid_transition` — поле отклонено, закрыто или слито.
+      - 422 `pitches.district_not_found`, `pitches.too_far_from_city` — район или точка не подходят городу.
+      - 400 `validation.failed` — нет `version`, только `version`, неизвестное поле, `city_id`, `currency`; 422 по
+        полю `body.<поле>` — правило поля.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Версия и изменяемые поля
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchAdminUpdate'
+    responses:
+      '200':
+        description: Карточка после правки
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-edit-proposal:
+  get:
+    operationId: getPitchEditProposalAdmin
+    tags: [pitches]
+    x-permission: pitches.pitches.read
+    x-error-codes: [pitches.proposal_not_found]
+    summary: Предложение правки
+    description: |
+      Предложение правки: строки «Поле · Сейчас · Предлагают» (совпавшие с текущим скрыты; «было» — текущее значение
+      в момент просмотра), автор, статус и версия поля для принятия.
+
+      Коды ошибок: 404 `pitches.proposal_not_found` — предложения нет; модератору — и предложение к полю чужого
+      города.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchProposalId'
+    responses:
+      '200':
+        description: Предложение
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitchEditProposal'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-publish:
+  post:
+    operationId: publishPitch
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes:
+      - pitches.not_found
+      - pitches.version_conflict
+      - pitches.invalid_transition
+      - pitches.self_action
+    summary: Опубликовать поле
+    description: |
+      «Принять и опубликовать» поле на проверке: оно появляется в списке города. Фото из `photo_ids` (показанные в
+      карточке) отмечаются просмотренными; добавленное после открытия карточки придёт в очередь элементом `photos`.
+      Журнал и событие для других модулей (автор узнает о решении). Ответ — карточка после публикации.
+
+      Коды ошибок:
+      - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+      - 409 `pitches.version_conflict` — поле изменилось после открытия карточки: перечитайте.
+      - 409 `pitches.invalid_transition` — поле уже не на проверке.
+      - 409 `pitches.self_action` — поле добавила ваша учётка игрока (связь «сотрудник → игрок»): решает другой
+        сотрудник.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Версия и показанные фото
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchPublishRequest'
+    responses:
+      '200':
+        description: Поле опубликовано
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-reject:
+  post:
+    operationId: rejectPitch
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes:
+      - pitches.not_found
+      - pitches.version_conflict
+      - pitches.invalid_transition
+      - pitches.self_action
+      - validation.failed
+    summary: Отклонить поле
+    description: |
+      Отклонить поле на проверке с кодом причины и комментарием автору: поле видит только автор, фото поля
+      открепляются, матчи на нём закроет модуль матчей. Журнал (комментарий — причиной) и событие. Ответ — карточка
+      после отказа.
+
+      Коды ошибок:
+      - 404 `pitches.not_found`; 409 `pitches.version_conflict`, `pitches.invalid_transition` (поле уже не на
+        проверке), `pitches.self_action` — как у `publishPitch`.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Версия, причина и комментарий
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchRejectRequest'
+    responses:
+      '200':
+        description: Поле отклонено
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-close:
+  post:
+    operationId: closePitch
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes:
+      - pitches.not_found
+      - pitches.version_conflict
+      - pitches.invalid_transition
+      - validation.failed
+    summary: Закрыть поле
+    description: |
+      Закрыть опубликованное поле, которого больше нет или куда не пускают: оно уходит из списков, карточка
+      открывается из истории матчей; открытые предложения закрываются; будущие матчи разбирает модуль матчей.
+      Закрытие конечное. Журнал (комментарий — причиной) и событие. Ответ — карточка после закрытия.
+
+      Коды ошибок:
+      - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+      - 409 `pitches.version_conflict` — поле изменилось: перечитайте; 409 `pitches.invalid_transition` — поле не
+        опубликовано.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Версия, причина и комментарий
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchCloseRequest'
+    responses:
+      '200':
+        description: Поле закрыто
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-merge:
+  post:
+    operationId: mergePitch
+    tags: [pitches]
+    x-permission: pitches.pitches.merge
+    x-error-codes:
+      - pitches.not_found
+      - pitches.version_conflict
+      - pitches.confirm_mismatch
+      - pitches.merge_invalid
+      - validation.failed
+    summary: Объединить с основным полем
+    description: |
+      Слить дубль (поле пути) с основным: необратимо, поэтому вдвоём — создаётся запрос на подтверждение
+      (`pitches.merge`), его подтверждает другой админ или владелец в течение 24 часов. После подтверждения дубль
+      получает `status: merged` и `merged_into_id`, его фото открепляются, открытые предложения закрываются, матчи
+      перевешивает модуль матчей. Модератору — 403 `auth.forbidden` конвейером (права нет).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `pitches.not_found` — исходного поля нет.
+      - 422 `pitches.confirm_mismatch` — введённое название не совпало с названием исходного поля (у поля без букв и
+        цифр в названии — всегда: сначала переименуйте).
+      - 422 `pitches.merge_invalid` — пару слить нельзя: то же поле, основное не опубликовано или другого города,
+        исходное не на проверке и не опубликовано.
+      - 409 `pitches.version_conflict` — одно из полей изменилось после открытия карточки: перечитайте.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Основное поле, версии, подтверждение и причина
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchMergeRequest'
+    responses:
+      '202':
+        description: Создан запрос на подтверждение слияния
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/ApprovalAccepted'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-edit-proposal-accept:
+  post:
+    operationId: acceptPitchEditProposal
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes:
+      - pitches.proposal_not_found
+      - pitches.proposal_closed
+      - pitches.version_conflict
+      - pitches.invalid_transition
+      - pitches.self_action
+      - pitches.nothing_to_change
+      - pitches.district_not_found
+      - pitches.too_far_from_city
+      - validation.failed
+    summary: Принять предложение
+    description: |
+      Принять предложение правки: «стало» записывается поверх текущих значений, правила полей проверяются заново на
+      слитом состоянии (стоп-лист мог измениться). Версия поля растёт; журнал и события (поле изменено, решение по
+      предложению). Ответ — предложение после решения.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `pitches.proposal_not_found` — предложения нет; модератору — и к полю чужого города.
+      - 409 `pitches.proposal_closed` — предложение уже решено, отозвано или закрыто.
+      - 409 `pitches.version_conflict` — поле изменилось после просмотра: перечитайте.
+      - 409 `pitches.invalid_transition` — поле не опубликовано.
+      - 409 `pitches.self_action` — предложение вашей учётки игрока: решает другой сотрудник.
+      - 422 `pitches.nothing_to_change` — всё предложенное уже совпадает с текущим: отклоните с кодом `no_change`.
+      - 422 `pitches.district_not_found`, `pitches.too_far_from_city`, `validation.failed` по `body.changes.<поле>` —
+        предложенное больше не проходит правила.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchProposalId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Версия поля из предложения
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchEditAcceptRequest'
+    responses:
+      '200':
+        description: Предложение принято
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitchEditProposal'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-edit-proposal-reject:
+  post:
+    operationId: rejectPitchEditProposal
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes:
+      - pitches.proposal_not_found
+      - pitches.proposal_closed
+      - pitches.self_action
+      - validation.failed
+    summary: Отклонить предложение
+    description: |
+      Отклонить предложение правки с кодом причины и комментарием автору. Журнал (комментарий — причиной) и событие.
+      Ответ — предложение после решения.
+
+      Коды ошибок:
+      - 404 `pitches.proposal_not_found`; 409 `pitches.proposal_closed`, `pitches.self_action` — как у
+        `acceptPitchEditProposal`.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchProposalId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Причина и комментарий
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchEditRejectRequest'
+    responses:
+      '200':
+        description: Предложение отклонено
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitchEditProposal'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-photos-review:
+  post:
+    operationId: reviewPitchPhotos
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes: [pitches.not_found]
+    summary: Оставить новые фото
+    description: |
+      «Оставить все» в элементе «Новые фото»: перечисленные фото поля отмечаются просмотренными (уже просмотренные и
+      снятые пропускаются — два модератора могут нажать одновременно). Фото, добавленное после показа, остаётся в
+      очереди. Журнал без текста. Ответ — карточка поля.
+
+      Коды ошибок: 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Показанные фото
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchPhotoReviewRequest'
+    responses:
+      '200':
+        description: Фото отмечены просмотренными
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-photo-take-down:
+  post:
+    operationId: takeDownPitchPhoto
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes: [pitches.not_found, pitches.photo_not_found]
+    summary: Снять фото
+    description: |
+      Снять фото поля с кодом причины (фото с человеком по обращению — в течение суток): фото исчезает у всех, открытые
+      жалобы на него закрываются вместе с ним (их число — в журнале). Работает и без хранилища файлов. Ответ —
+      карточка поля.
+
+      Коды ошибок: 404 `pitches.not_found` — поля нет (модератору — и чужого города); 404 `pitches.photo_not_found` —
+      фото нет у этого поля (уже снято или удалено).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/PitchPhotoId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Причина снятия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchPhotoTakeDownRequest'
+    responses:
+      '200':
+        description: Фото снято
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-photo-reports:
+  get:
+    operationId: listPitchPhotoReports
+    tags: [pitches]
+    x-permission: pitches.photo_reports.read
+    x-error-codes: [pitches.not_found, pitches.photo_not_found]
+    summary: Жалобы на фото
+    description: |
+      Открытые жалобы на фото с комментариями (свободный текст жалобщика, возможны ПД изображённого — отдельное право
+      `pitches.photo_reports.read`, у поддержки его нет), старые первыми. Ника жалобщика нет. `created_at` — с
+      микросекундами: наибольшее из показанных передайте в `dismissPitchPhotoReports`.
+
+      Коды ошибок: 404 `pitches.not_found` — поля нет (модератору — и чужого города); 404 `pitches.photo_not_found` —
+      фото нет у этого поля.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/PitchPhotoId'
+    responses:
+      '200':
+        description: Открытые жалобы
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PitchPhotoReportList'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-photo-reports-dismiss:
+  post:
+    operationId: dismissPitchPhotoReports
+    tags: [pitches]
+    x-permission: pitches.pitches.moderate
+    x-error-codes: [pitches.not_found, pitches.photo_not_found]
+    summary: Оставить фото по жалобам
+    description: |
+      «Оставить» фото по жалобам: закрываются открытые жалобы, поданные не позже `reported_until` (комментарии
+      стираются); поданные позже остаются, и элемент остаётся в очереди. Закрыта хоть одна — фото заодно отмечается
+      просмотренным; закрывать нечего — 200 без изменений. Журнал — число закрытых жалоб и причины, без комментариев.
+      Ответ — карточка поля.
+
+      Коды ошибок: 404 `pitches.not_found` — поля нет (модератору — и чужого города); 404 `pitches.photo_not_found` —
+      фото нет у этого поля.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - $ref: '../root.yaml#/components/parameters/PitchPhotoId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+      - $ref: '../root.yaml#/components/parameters/AcceptLanguage'
+    requestBody:
+      required: true
+      description: Граница показанных жалоб
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/PitchPhotoReportsDismissRequest'
+    responses:
+      '200':
+        description: Жалобы закрыты
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminPitch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

@@ -1,0 +1,694 @@
+# Схемы модуля pitches публичного контракта (спека pitches §3.3, §3.6, §3.7, §6.1). Каждая регистрируется в
+# components.schemas корня (../root.yaml). Перечисления открытые (x-extensible-enum): клиент показывает незнакомое
+# значение общим текстом. Имена полей одинаковы на входе (PitchCreate, PitchUpdate, ключи changes предложения) и на
+# выходе (Pitch); currency — только в ответе.
+
+# --- Перечисления ---
+PitchSurface:
+  type: string
+  description: >-
+    Покрытие поля: artificial — искусственный газон, natural — натуральный газон, ground — грунт, parquet — паркет,
+    asphalt — асфальт, sand — песок, rubber — резиновая крошка или наливное покрытие, sport_floor — синтетика зала
+    (ПВХ, полиуретан)
+  enum: [artificial, natural, ground, parquet, asphalt, sand, rubber, sport_floor]
+  x-extensible-enum: true
+PitchKind:
+  type: string
+  description: 'Тип поля: outdoor — открытое, indoor — зал или манеж, covered — под крышей'
+  enum: [outdoor, indoor, covered]
+  x-extensible-enum: true
+PitchStatus:
+  type: string
+  description: >-
+    Статус поля: pending — на проверке у модератора (видят автор и участники матчей на нём); published — опубликовано;
+    rejected — отклонено (видит только автор, с причиной); closed — закрыто (поля больше нет или туда не пускают;
+    карточка открывается из истории матчей); merged — слито с основным полем (merged_into_id — перейти на него)
+  enum: [pending, published, rejected, closed, merged]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - PitchStatusPending
+    - PitchStatusPublished
+    - PitchStatusRejected
+    - PitchStatusClosed
+    - PitchStatusMerged
+ShoeClass:
+  type: string
+  description: >-
+    Класс обуви для подсказки: fg_sg — бутсы с шипами, ag — бутсы для искусственного газона, tf — многошиповки, ic —
+    зальные или кроссовки, barefoot_sand — босиком или в носках. Текст подсказки — в локалях клиента по ключу класса
+  enum: [fg_sg, ag, tf, ic, barefoot_sand]
+  x-extensible-enum: true
+  x-enum-varnames: [ShoeClassFgSg, ShoeClassAg, ShoeClassTf, ShoeClassIc, ShoeClassBarefootSand]
+PitchEditStatus:
+  type: string
+  description: >-
+    Статус предложения правки: pending — ждёт модератора; accepted — принято (поле изменено); rejected — отклонено
+    (с кодом и комментарием); withdrawn — отозвано автором; closed — поле закрыли или слили, предложение закрыто
+  enum: [pending, accepted, rejected, withdrawn, closed]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - PitchEditStatusPending
+    - PitchEditStatusAccepted
+    - PitchEditStatusRejected
+    - PitchEditStatusWithdrawn
+    - PitchEditStatusClosed
+PitchRejectionCode:
+  type: string
+  description: >-
+    Почему модератор отклонил поле: duplicate — такое поле уже есть (основное — в комментарии); wrong_location —
+    точка или адрес не совпадают с местом; not_a_pitch — это не футбольная площадка; inappropriate — недопустимый
+    текст или фото; other — другое (в комментарии)
+  enum: [duplicate, wrong_location, not_a_pitch, inappropriate, other]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - PitchRejectionDuplicate
+    - PitchRejectionWrongLocation
+    - PitchRejectionNotAPitch
+    - PitchRejectionInappropriate
+    - PitchRejectionOther
+PitchEditRejectionCode:
+  type: string
+  description: >-
+    Почему модератор отклонил предложение правки: incorrect — предложенное не соответствует месту; no_change — поле
+    уже такое; inappropriate — недопустимый текст; other — другое (в комментарии)
+  enum: [incorrect, no_change, inappropriate, other]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - PitchEditRejectionIncorrect
+    - PitchEditRejectionNoChange
+    - PitchEditRejectionInappropriate
+    - PitchEditRejectionOther
+PitchPhotoReportReason:
+  type: string
+  description: >-
+    Причина жалобы на фото поля: people — в кадре люди или читаемые номера машин; offensive — оскорбительное;
+    not_this_pitch — на фото не это поле; other — другое (поясните в комментарии)
+  enum: [people, offensive, not_this_pitch, other]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - PitchPhotoReportPeople
+    - PitchPhotoReportOffensive
+    - PitchPhotoReportNotThisPitch
+    - PitchPhotoReportOther
+
+# --- Части ---
+PitchLocation:
+  type: object
+  description: >-
+    Точка поля — пин капитана (WGS-84): lat −90…90, lon −180…180. Вне диапазона — 422 validation.failed по полю
+    body.location (правило range); дальше 75 км от центра города — 422 pitches.too_far_from_city
+  required: [lat, lon]
+  additionalProperties: false
+  properties:
+    lat:
+      type: number
+      format: double
+      description: Широта в градусах
+      example: 45.04484
+    lon:
+      type: number
+      format: double
+      description: Долгота в градусах
+      example: 41.96834
+PitchDistrict:
+  type: object
+  description: Район города, в котором поле (справочник geo, названия — на языке страны города)
+  required: [id, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id района (CityDetails.districts)
+      example: c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15
+    name:
+      type: string
+      description: Название района
+      example: Юго-Западный
+PitchRejection:
+  type: object
+  description: Решение модератора об отказе — код и комментарий; видит только автор поля
+  required: [code, comment]
+  properties:
+    code:
+      $ref: '../root.yaml#/components/schemas/PitchRejectionCode'
+    comment:
+      type: string
+      nullable: true
+      description: Комментарий модератора автору (до 1000 символов); null — без комментария
+      example: Это поле уже есть — «Школа №25, коробка»
+PitchPhoto:
+  type: object
+  description: >-
+    Фото поля. Снятые модератором и отклонённые проверкой файлов в ответ не попадают; первое по времени — обложка
+  required: [id, image, added_by_me]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id фото (= id изображения, upload_id билета) — для удаления и жалобы
+      example: 019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42
+    image:
+      $ref: '../root.yaml#/components/schemas/MediaImage'
+    added_by_me:
+      type: boolean
+      description: Фото добавили вы — можно удалить (deletePitchPhoto)
+      example: true
+
+# --- Поле ---
+Pitch:
+  type: object
+  description: >-
+    Карточка поля. Набор зависит от того, кто смотрит: rejection — только автору; can_* — для текущего игрока. Время —
+    UTC; цена — в минорных единицах валюты страны города
+  required:
+    - id
+    - city_id
+    - district
+    - name
+    - address
+    - location
+    - surface
+    - kind
+    - formats
+    - has_lighting
+    - has_changing_rooms
+    - has_parking
+    - bookable
+    - free
+    - price_per_hour_minor
+    - currency
+    - note
+    - shoes
+    - photos
+    - status
+    - merged_into_id
+    - rejection
+    - added_by_me
+    - can_propose_edit
+    - can_add_photo
+    - version
+    - created_at
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id поля
+      example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+    city_id:
+      type: string
+      format: uuid
+      description: Город поля (не меняется)
+      example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+    district:
+      type: object
+      nullable: true
+      description: Район поля или null — не указан
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PitchDistrict'
+    name:
+      type: string
+      description: Название поля
+      example: Школа №25, коробка
+    address:
+      type: string
+      description: Адрес своими словами
+      example: ул. Ленина, 25, во дворе школы
+    location:
+      $ref: '../root.yaml#/components/schemas/PitchLocation'
+    surface:
+      $ref: '../root.yaml#/components/schemas/PitchSurface'
+    kind:
+      $ref: '../root.yaml#/components/schemas/PitchKind'
+    formats:
+      type: array
+      description: Форматы игры, которые поле принимает, по возрастанию
+      items:
+        $ref: '../root.yaml#/components/schemas/MatchFormat'
+    has_lighting:
+      type: boolean
+      description: Есть освещение
+      example: true
+    has_changing_rooms:
+      type: boolean
+      description: Есть раздевалки
+      example: false
+    has_parking:
+      type: boolean
+      description: Есть парковка
+      example: true
+    bookable:
+      type: boolean
+      description: >-
+        У поля есть администратор и бронь по времени; false — дворовая коробка без брони (пересечение матчей — только
+        предупреждение)
+      example: false
+    free:
+      type: boolean
+      description: Бесплатное поле (цены нет)
+      example: true
+    price_per_hour_minor:
+      type: integer
+      format: int64
+      nullable: true
+      description: Цена аренды за час в минорных единицах currency (копейки); null — бесплатно или цена неизвестна
+      example: 250000
+    currency:
+      type: string
+      nullable: true
+      description: >-
+        Валюта цены (ISO 4217) — её ставит сервер по стране города при записи цены; null — цены нет
+      example: RUB
+    note:
+      type: string
+      nullable: true
+      description: Как пройти и что знать на месте (одна строка); null — нет
+      example: Вход со стороны стадиона, калитка открыта до 22:00
+    shoes:
+      type: array
+      description: Подходящая обувь по покрытию и типу; первый класс — рекомендованный
+      items:
+        $ref: '../root.yaml#/components/schemas/ShoeClass'
+    photos:
+      type: array
+      maxItems: 3
+      description: Фото поля по времени добавления (первое — обложка), до 3
+      items:
+        $ref: '../root.yaml#/components/schemas/PitchPhoto'
+    status:
+      $ref: '../root.yaml#/components/schemas/PitchStatus'
+    merged_into_id:
+      type: string
+      format: uuid
+      nullable: true
+      description: У merged — id основного поля (откройте его); иначе null
+      example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c92
+    rejection:
+      type: object
+      nullable: true
+      description: У rejected автору — код и комментарий модератора; иначе null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PitchRejection'
+    added_by_me:
+      type: boolean
+      description: Поле добавили вы
+      example: true
+    can_propose_edit:
+      type: boolean
+      description: >-
+        Можно предложить правку: у вас допуск капитана в городе поля, поле опубликовано, вашего открытого предложения к
+        нему нет и нет ограничения капитана
+      example: false
+    can_add_photo:
+      type: boolean
+      description: >-
+        Можно добавить фото: хранилище файлов работает, вы автор поля на проверке или капитан города опубликованного
+        поля, фото меньше 3 и нет ограничения капитана. false — кнопку не показывать
+      example: true
+    version:
+      type: integer
+      format: int64
+      description: Версия поля — растёт с каждым изменением
+      example: 3
+    created_at:
+      type: string
+      format: date-time
+      description: Когда поле добавили (UTC)
+      example: '2026-12-03T17:20:00Z'
+PitchSummary:
+  type: object
+  description: Поле в списке — для карты и строки списка (расстояние до игрока клиент считает сам по location)
+  required:
+    - id
+    - name
+    - district
+    - location
+    - surface
+    - kind
+    - formats
+    - free
+    - price_per_hour_minor
+    - currency
+    - cover
+    - status
+    - rejection
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id поля
+      example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+    name:
+      type: string
+      description: Название поля
+      example: Школа №25, коробка
+    district:
+      type: object
+      nullable: true
+      description: Район поля или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PitchDistrict'
+    location:
+      $ref: '../root.yaml#/components/schemas/PitchLocation'
+    surface:
+      $ref: '../root.yaml#/components/schemas/PitchSurface'
+    kind:
+      $ref: '../root.yaml#/components/schemas/PitchKind'
+    formats:
+      type: array
+      description: Форматы игры поля по возрастанию
+      items:
+        $ref: '../root.yaml#/components/schemas/MatchFormat'
+    free:
+      type: boolean
+      description: Бесплатное поле
+      example: false
+    price_per_hour_minor:
+      type: integer
+      format: int64
+      nullable: true
+      description: Цена за час в минорных единицах currency; null — бесплатно или неизвестна
+      example: 250000
+    currency:
+      type: string
+      nullable: true
+      description: Валюта цены (ISO 4217); null — цены нет
+      example: RUB
+    cover:
+      type: object
+      nullable: true
+      description: Обложка — первое фото поля; null — фото нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/MediaImage'
+    status:
+      $ref: '../root.yaml#/components/schemas/PitchStatus'
+    rejection:
+      type: object
+      nullable: true
+      description: Только в listMyPitches у rejected — код и комментарий модератора; в остальных списках null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PitchRejection'
+NearbyPitch:
+  description: Поле рядом с пином — поле списка и расстояние до пина
+  allOf:
+    - $ref: '../root.yaml#/components/schemas/PitchSummary'
+    - type: object
+      description: Расстояние до пина
+      required: [distance_m]
+      properties:
+        distance_m:
+          type: integer
+          description: Расстояние от пина до точки поля в метрах (округлено)
+          example: 80
+PitchPage:
+  type: object
+  description: Страница списка полей
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: Поля страницы в порядке списка
+      items:
+        $ref: '../root.yaml#/components/schemas/PitchSummary'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы — передайте его в cursor; null — страниц больше нет
+      example: eyJ2IjoyLCJmIjoiY2l0eSIsImsiOlsi0YjQutC-0LvQsDI1Il19
+NearbyPitchList:
+  type: object
+  description: Поля в 150 м от пина — опубликованные и ваши на проверке, ближние первыми
+  required: [items]
+  properties:
+    items:
+      type: array
+      description: Поля по расстоянию до пина
+      items:
+        $ref: '../root.yaml#/components/schemas/NearbyPitch'
+
+# --- Вход ---
+PitchCreate:
+  type: object
+  description: >-
+    Новое поле (капитан с допуском в городе). Длины текста считаются после нормализации (NFKC) и обрезки пробелов;
+    нарушение правила поля — 422 validation.failed по полю body.<поле> (length, format, content — ссылки, почта,
+    телефон и нецензурное, range). Неизвестное поле, currency — 400 validation.failed
+  required: [name, address, location, city_id, surface, kind, formats]
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 320
+      description: Название, 1–80 символов после нормализации
+      example: Школа №25, коробка
+    address:
+      type: string
+      minLength: 1
+      maxLength: 800
+      description: Адрес своими словами, 1–200 символов (номер дома и индекс проходят, телефон — нет)
+      example: ул. Ленина, 25, во дворе школы
+    location:
+      $ref: '../root.yaml#/components/schemas/PitchLocation'
+    city_id:
+      type: string
+      format: uuid
+      description: >-
+        Город поля (не меняется). Нет или страна выключена — 422 pitches.city_not_found; без допуска капитана в нём —
+        403 pitches.not_captain
+      example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+    district_id:
+      type: string
+      format: uuid
+      nullable: true
+      description: Район города (не архивный) или null; чужой или архивный — 422 pitches.district_not_found
+      example: c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15
+    surface:
+      $ref: '../root.yaml#/components/schemas/PitchSurface'
+    kind:
+      $ref: '../root.yaml#/components/schemas/PitchKind'
+    formats:
+      type: array
+      maxItems: 20
+      description: >-
+        Форматы игры, 1–6 значений без повторов (пусто, больше 6 — правило length, повтор — format: 422
+        validation.failed по body.formats)
+      items:
+        $ref: '../root.yaml#/components/schemas/MatchFormat'
+    has_lighting:
+      type: boolean
+      description: Есть освещение; без поля — false
+      example: true
+    has_changing_rooms:
+      type: boolean
+      description: Есть раздевалки; без поля — false
+      example: false
+    has_parking:
+      type: boolean
+      description: Есть парковка; без поля — false
+      example: true
+    bookable:
+      type: boolean
+      description: Есть администратор и бронь по времени; без поля — true
+      example: false
+    free:
+      type: boolean
+      description: Бесплатное поле; без поля — false. free = true вместе с ценой — 422 validation.failed conflict
+      example: false
+    price_per_hour_minor:
+      type: integer
+      format: int64
+      nullable: true
+      description: >-
+        Цена за час в минорных единицах валюты страны города, 1…10¹⁰ (ноль — это free; вне диапазона — 422 range);
+        только при free = false (иначе 422 validation.failed по body.price_per_hour_minor, правило conflict); null —
+        неизвестна. Валюту клиент не передаёт
+      example: 250000
+    note:
+      type: string
+      nullable: true
+      maxLength: 1200
+      description: Как пройти и что знать на месте, 1–300 символов, одна строка; null — нет
+      example: Вход со стороны стадиона, калитка открыта до 22:00
+PitchUpdate:
+  type: object
+  description: >-
+    Частичная правка поля: отсутствующее поле не меняется; null — очистить, только у district_id,
+    price_per_hour_minor и note. У флагов (has_lighting, has_changing_rooms, has_parking, bookable, free) и
+    обязательных полей null нет — 400 validation.failed: флаг присылают true или false. Город менять нельзя (city_id и
+    currency — 400). Хотя бы одно поле; неизвестное поле — 400 validation.failed. Правила — как у PitchCreate, проверяются на слитом состоянии
+    (сохранённое + присланное): free = true при сохранённой цене без price_per_hour_minor: null — 422 conflict
+  minProperties: 1
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 320
+      description: Название, 1–80 символов после нормализации
+      example: Школа №25, большая коробка
+    address:
+      type: string
+      minLength: 1
+      maxLength: 800
+      description: Адрес своими словами, 1–200 символов
+      example: ул. Ленина, 25, во дворе школы
+    location:
+      $ref: '../root.yaml#/components/schemas/PitchLocation'
+    district_id:
+      type: string
+      format: uuid
+      nullable: true
+      description: Район города (не архивный) или null — убрать; чужой или архивный — 422 pitches.district_not_found
+      example: c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15
+    surface:
+      $ref: '../root.yaml#/components/schemas/PitchSurface'
+    kind:
+      $ref: '../root.yaml#/components/schemas/PitchKind'
+    formats:
+      type: array
+      maxItems: 20
+      description: Форматы игры, 1–6 значений без повторов (иначе 422 validation.failed по body.formats)
+      items:
+        $ref: '../root.yaml#/components/schemas/MatchFormat'
+    has_lighting:
+      type: boolean
+      description: Есть освещение
+      example: true
+    has_changing_rooms:
+      type: boolean
+      description: Есть раздевалки
+      example: true
+    has_parking:
+      type: boolean
+      description: Есть парковка
+      example: false
+    bookable:
+      type: boolean
+      description: Есть администратор и бронь
+      example: true
+    free:
+      type: boolean
+      description: Бесплатное поле
+      example: true
+    price_per_hour_minor:
+      type: integer
+      format: int64
+      nullable: true
+      description: Цена за час в минорных единицах, 1…10¹⁰; null — убрать цену (обязательно вместе с free = true)
+      example: 300000
+    note:
+      type: string
+      nullable: true
+      maxLength: 1200
+      description: Заметка, 1–300 символов, одна строка; null — убрать
+      example: Вход со стороны стадиона
+PitchEditProposalCreate:
+  type: object
+  description: >-
+    Предложение правки опубликованного поля: изменения в форме PitchUpdate. Значения, совпавшие с текущими,
+    отбрасываются; не осталось ничего — 422 pitches.nothing_to_change
+  required: [changes]
+  additionalProperties: false
+  properties:
+    changes:
+      $ref: '../root.yaml#/components/schemas/PitchUpdate'
+PitchPhotoAttach:
+  type: object
+  description: Завершить загрузку фото — id загрузки из билета startPitchPhotoUpload
+  required: [upload_id]
+  additionalProperties: false
+  properties:
+    upload_id:
+      type: string
+      format: uuid
+      description: upload_id из UploadTicket
+      example: 019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42
+PitchPhotoReportCreate:
+  type: object
+  description: Жалоба на фото поля — причина и необязательный комментарий
+  required: [reason_code]
+  additionalProperties: false
+  properties:
+    reason_code:
+      $ref: '../root.yaml#/components/schemas/PitchPhotoReportReason'
+    comment:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: >-
+        Пояснение модератору, до 200 символов, одна строка: перевод строки, невидимые и управляющие символы — 422
+        validation.failed по body.comment (правило format)
+      example: На фото мой ребёнок, уберите, пожалуйста
+
+# --- Ответы ---
+PitchEditProposal:
+  type: object
+  description: Своё предложение правки поля и решение по нему
+  required:
+    [id, pitch_id, pitch_name, changes, status, reject_code, comment, created_at, decided_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id предложения
+      example: 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
+    pitch_id:
+      type: string
+      format: uuid
+      description: Id поля
+      example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+    pitch_name:
+      type: string
+      description: Текущее название поля
+      example: Школа №25, коробка
+    changes:
+      $ref: '../root.yaml#/components/schemas/PitchUpdate'
+    status:
+      $ref: '../root.yaml#/components/schemas/PitchEditStatus'
+    reject_code:
+      type: string
+      nullable: true
+      description: У rejected — код причины (значения PitchEditRejectionCode); иначе null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PitchEditRejectionCode'
+    comment:
+      type: string
+      nullable: true
+      description: Комментарий модератора к отказу (до 1000 символов); иначе null
+      example: Калитка открыта круглосуточно — проверили на месте
+    created_at:
+      type: string
+      format: date-time
+      description: Когда предложение отправлено (UTC)
+      example: '2026-12-04T09:15:00Z'
+    decided_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда решено, отозвано или закрыто (UTC); у pending — null
+      example: '2026-12-04T12:40:00Z'
+PitchEditProposalPage:
+  type: object
+  description: Страница своих предложений правки
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: Предложения, новые первыми
+      items:
+        $ref: '../root.yaml#/components/schemas/PitchEditProposal'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы — передайте его в cursor; null — страниц больше нет
+      example: eyJ2IjoxLCJrIjpbIjIwMjYtMTItMDRUMDk6MTU6MDBaIl19
+PitchPhotoReportReceived:
+  type: object
+  description: Жалоба принята — тот же ответ при первой жалобе и при повторе, пока ваша жалоба открыта
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [received]
+      x-extensible-enum: true
+      description: Всегда received

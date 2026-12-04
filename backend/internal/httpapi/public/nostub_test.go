@@ -93,6 +93,20 @@ var opsBase = map[string]opRequest{
 	"setMyPlayerVisibility": {http.MethodPut, "/v1/me/player-profile/visibility", `{"public":true,"consent_version":"2026-12-01","public_fields":["display_name","age"]}`},
 	"getPlayerCard":         {http.MethodGet, "/v1/players/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90", ""},
 	"getPublicPlayerCard":   {http.MethodGet, "/v1/public/players/kosta_10", ""},
+	// pitches — поля города, своё поле, предложения, фото (план pitches, Task 1; заглушки — pendingPitches)
+	"listCityPitches":           {http.MethodGet, "/v1/cities/3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47/pitches?limit=100&format=5x5&kind=outdoor", ``},
+	"findNearbyPitches":         {http.MethodGet, "/v1/pitches/nearby?city_id=3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47&lat=45.04484&lon=41.96834", ``},
+	"getPitch":                  {http.MethodGet, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91", ``},
+	"createPitch":               {http.MethodPost, "/v1/pitches", `{"name":"Школа №25, коробка","address":"ул. Ленина, 25","location":{"lat":45.04484,"lon":41.96834},"city_id":"3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47","surface":"artificial","kind":"outdoor","formats":["5x5","6x6"]}`},
+	"updateMyPendingPitch":      {http.MethodPatch, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91", `{"note":null,"has_lighting":true}`},
+	"listMyPitches":             {http.MethodGet, "/v1/me/pitches?limit=20", ``},
+	"proposePitchEdit":          {http.MethodPost, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/edit-proposals", `{"changes":{"note":"Вход со стороны парка"}}`},
+	"listMyPitchEditProposals":  {http.MethodGet, "/v1/me/pitch-edit-proposals", ``},
+	"withdrawPitchEditProposal": {http.MethodPost, "/v1/pitch-edit-proposals/0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02/withdraw", ``},
+	"startPitchPhotoUpload":     {http.MethodPost, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos/uploads", `{"content_type":"image/jpeg","bytes":2457600}`},
+	"attachPitchPhoto":          {http.MethodPost, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos", `{"upload_id":"019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42"}`},
+	"deletePitchPhoto":          {http.MethodDelete, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos/019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42", ``},
+	"reportPitchPhoto":          {http.MethodPost, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos/019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42/reports", `{"reason_code":"people","comment":"На фото мой ребёнок"}`},
 }
 
 // providerJWT — выдуманный id_token провайдера (форма JWT, подпись — слово signature).
@@ -135,7 +149,7 @@ var pendingOpsAtFreeze = []string{
 }
 
 // Страж «без заглушек» (план I-1, R2): собранный public.Server (подделки geo, версий и сессий) на каждой операции
-// контракта: операция из pendingOps — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
+// контракта: операция из pendingOps или pendingPitches (план pitches, Task 1) — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
 // списка — не 501 и не 401 (запрос дошёл до хендлера). Операции с замком идут с access-токеном живой подделанной
 // сессии, мутации — с новым Idempotency-Key.
 func TestNoStubOperations(t *testing.T) {
@@ -196,6 +210,12 @@ func TestNoStubOperations(t *testing.T) {
 				if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
 					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+				}
+			case slices.Contains(pendingPitches, id):
+				// временные заглушки pitches (план pitches, Task 1, R11): ровно 501 в формате Problem
+				if rec.Code != http.StatusNotImplemented || !stub ||
+					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
+					t.Errorf("%s: в pendingPitches, а ответ %d %s — реализована? убрать из pendingPitches", id, rec.Code, body)
 				}
 			case stub:
 				t.Errorf("%s: заглушка вне pendingOps — %d %s", id, rec.Code, body)

@@ -123,7 +123,9 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
   обязательны. Заглушек в собранном сервере нет (страж `TestNoStubOperations`: каждая операция контракта на
   собранных staff, geo, identity, players и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его
   Task 16, список identity admin — в Task 12 плана I-4, R1, `pendingPlayers` admin — в Task 6 плана players: admin
-  строгий, без списка). `public.Server` встраивает
+  строгий, без списка; исключение — временный `pendingPitches` плана pitches, R11: нулевой `*pitches/admin.Handler`
+  (`Options.Pitches` nil) и `pitches/httpapi.Handler` (`public.Options.Pitches`) отвечают 501, пока Task 7–10 их не
+  реализуют; звенья `RawBody` обоих — в `ChiServerOptions.Middlewares`, R3). `public.Server` встраивает
   `identity/httpapi.Handler`, `admin.Server` — `*identity/admin.Handler` (с Task 17 плана I-2) через псевдоним
   `identityHandler` — нулевой отвечает `501 http.not_implemented`. В public временный `pendingOps` = ровно `pendingI3`
   (14 операций I-3; `TestCoreOpsNotStub`) с `pendingOpsAtFreeze`, хэшем и стражем истечения `TestPendingOpsExpire`

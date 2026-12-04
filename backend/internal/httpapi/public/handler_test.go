@@ -24,6 +24,7 @@ import (
 	"wf/backend/internal/httpapi/public/oapi"
 	"wf/backend/internal/identity"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	"wf/backend/internal/pitches"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/flags"
@@ -471,6 +472,45 @@ func TestIdentityCodesDocumented(t *testing.T) {
 	}
 	if want := slices.Sorted(slices.Values(identity.PublicCodes)); !slices.Equal(documented, want) {
 		t.Fatalf("коды identity.* операций identity %v, identity.PublicCodes %v", documented, want)
+	}
+}
+
+// Страж «коды модуля задокументированы» для pitches (спека pitches §6.4; план pitches, Task 1): коды pitches.* в
+// x-error-codes операций тега pitches публичного контракта и pitches.PublicCodes совпадают в обе стороны; кодов
+// pitches.* у операций других модулей нет. Админские коды — TestPitchesAdminCodesDocumented (internal/httpapi/admin).
+func TestPitchesPublicCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var documented []string
+	for _, c := range tagCodes(t, spec, "pitches") {
+		if strings.HasPrefix(c, "pitches.") {
+			documented = append(documented, c)
+		}
+	}
+	if len(documented) == 0 {
+		t.Fatal("в контракте нет кодов pitches.* у операций тега pitches — страж проверяет вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(pitches.PublicCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды pitches.* операций pitches %v, pitches.PublicCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"pitches"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "pitches.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
 	}
 }
 
