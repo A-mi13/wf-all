@@ -143,6 +143,19 @@ BEGIN
                                                       WHEN 'worker' THEN 'SELECT, DELETE' ELSE 'SELECT' END
         WHEN r.name = 'player_public_consents' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT'
                                                              WHEN 'worker' THEN 'SELECT, DELETE' ELSE 'SELECT' END
+        -- pitches (спека pitches §5.3): строки поля и предложений не удаляет никто («надгробия» и история решений);
+        -- api заводит и правит поля, предложения, фото и жалобы; admin решает (UPDATE фото — отметка просмотра,
+        -- жалоб — решение) и снимает фото; worker (подписчик media) удаляет фото, замок поля — колоночное право
+        -- ниже. DELETE жалоб нет ни у кого: каскад от фото исполняет ссылочный триггер от имени владельца.
+        -- pitches_read_pitches — ветка представлений ниже
+        WHEN r.name = 'pitches' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
+                                              WHEN 'admin' THEN 'SELECT, UPDATE' ELSE 'SELECT' END
+        WHEN r.name = 'pitch_photos' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, DELETE'
+                                                   WHEN 'admin' THEN 'SELECT, UPDATE, DELETE' ELSE 'SELECT, DELETE' END
+        WHEN r.name = 'pitch_edit_proposals' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
+                                                           WHEN 'admin' THEN 'SELECT, UPDATE' ELSE 'SELECT' END
+        WHEN r.name = 'pitch_photo_reports' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT'
+                                                          WHEN 'admin' THEN 'SELECT, UPDATE' ELSE 'SELECT' END
         WHEN r.kind IN ('v', 'm') THEN 'SELECT'
         ELSE 'SELECT, INSERT, UPDATE, DELETE'
       END;
@@ -169,6 +182,10 @@ BEGIN
       ELSIF who = 'admin' AND r.name = 'player_profiles' THEN
         -- очистка свободного текста сотрудником (спека players §7): позиции, видимость и согласие admin не меняет
         colpriv := 'UPDATE'; cols := ARRAY['display_name', 'favourite_club', 'motto', 'version', 'updated_at'];
+      ELSIF who = 'worker' AND r.name = 'pitches' THEN
+        -- только ради замка FOR UPDATE подписчика media; строки поля воркер не меняет (спека pitches §5.3:
+        -- SELECT … FOR UPDATE требует права UPDATE хотя бы на одну колонку)
+        colpriv := 'UPDATE'; cols := ARRAY['updated_at'];
       END IF;
       IF colpriv IS NOT NULL AND (
            SELECT count(*) FROM pg_attribute a

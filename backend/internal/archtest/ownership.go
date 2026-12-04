@@ -131,9 +131,14 @@ var Schema = map[string]Object{
 	"player_public_consents": table("players"),
 	"players_read_profiles":  {View, "players", true},
 
-	// pitches
-	"pitches":        table("pitches"),
-	"nearby_pitches": {Function, "pitches", true},
+	// pitches (спека pitches §5): поле, фото, предложения правки, жалобы на фото; соседи читают поле только через
+	// представление (без note и решений модератора) и функцию кандидатов в дубли
+	"pitches":              table("pitches"),
+	"pitch_photos":         table("pitches"),
+	"pitch_edit_proposals": table("pitches"),
+	"pitch_photo_reports":  table("pitches"),
+	"pitches_read_pitches": {View, "pitches", true},
+	"nearby_pitches":       {Function, "pitches", true},
 
 	// teams
 	"teams":               table("teams"),
