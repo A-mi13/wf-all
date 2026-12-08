@@ -11,8 +11,10 @@ import { passProfileReason } from '../features/players/profileQueries';
 import {
   adminPitch,
   editItem,
+  editProposal,
   newItem,
   OTHER_CITY_ITEM,
+  OTHER_PITCH_ID,
   PHOTO_ID,
   photoReport,
   photosItem,
@@ -47,7 +49,8 @@ import { account, approval } from '../test/staff';
 // - pitches — «Площадки» (план pitches Task 11): очередь всех видов (новое поле с флагами и чистое, правка, новые
 //   фото, жалобы с «людьми»), карточка /pitches/<PITCH_ID> с флагами, похожими, фото и жалобой; права — чтение (и
 //   комментарии жалоб, кроме поддержки; модератору — scoped); Task 12 — решения (moderate, слияние у админа — dual),
-//   предложение /pitches/edits/<PROPOSAL_ID>, слияние во «Входящих» /approvals.
+//   предложение /pitches/edits/<PROPOSAL_ID>, слияние во «Входящих» /approvals; бесплатное опубликованное поле без
+//   цены /pitches/<OTHER_PITCH_ID> (цена в «Изменить» — в валюте города city_currency).
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -264,8 +267,30 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
             status: 'published',
             flags: [],
           }),
+          // бесплатное поле без цены (валюта города — city_currency): карточка /pitches/<OTHER_PITCH_ID>
+          adminPitch({
+            id: OTHER_PITCH_ID,
+            name: 'Двор на Ленина',
+            status: 'published',
+            free: true,
+            price_per_hour_minor: null,
+            currency: null,
+            flags: ['duplicate_nearby'],
+            similar: [
+              { id: PITCH_ID, name: 'Коробка на Ленина 14', status: 'pending', distance_m: 140 },
+            ],
+          }),
         ],
         reports: { [PHOTO_ID]: [photoReport({ created_at: ago(30 * MIN) })] },
+        // предложение со сменой цены — суммы в валюте города (city_currency), не в минорных единицах
+        proposals: [
+          editProposal({
+            rows: [
+              ...editProposal().rows,
+              { field: 'price_per_hour_minor', current: 250000, proposed: 300000 },
+            ],
+          }),
+        ],
       });
       // Task 12: слияние во «Входящих» — ссылки на оба поля (у дубля и основного — свои карточки)
       approvalsServer({

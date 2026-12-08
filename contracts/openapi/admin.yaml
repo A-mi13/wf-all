@@ -3008,7 +3008,8 @@ paths:
         модулей. Ничего не изменилось — 200 без записи и события. Ответ — карточка после правки.
 
         Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
-        - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+        - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города; а также город поля недоступен
+          (страна выключена), а правка меняет точку, район или цену.
         - 409 `pitches.version_conflict` — поле изменилось после открытия карточки: перечитайте.
         - 409 `pitches.invalid_transition` — поле отклонено, закрыто или слито.
         - 422 `pitches.district_not_found`, `pitches.too_far_from_city` — район или точка не подходят городу.
@@ -3263,6 +3264,7 @@ paths:
       x-permission: pitches.pitches.moderate
       x-error-codes:
         - pitches.proposal_not_found
+        - pitches.not_found
         - pitches.proposal_closed
         - pitches.version_conflict
         - pitches.invalid_transition
@@ -3279,6 +3281,8 @@ paths:
 
         Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
         - 404 `pitches.proposal_not_found` — предложения нет; модератору — и к полю чужого города.
+        - 404 `pitches.not_found` — город поля недоступен (страна выключена), а предложение меняет точку, район или
+          цену: их не с чем сверить.
         - 409 `pitches.proposal_closed` — предложение уже решено, отозвано или закрыто.
         - 409 `pitches.version_conflict` — поле изменилось после просмотра: перечитайте.
         - 409 `pitches.invalid_transition` — поле не опубликовано.
@@ -7535,6 +7539,7 @@ components:
         - free
         - price_per_hour_minor
         - currency
+        - city_currency
         - note
         - status
         - merged_into_id
@@ -7619,6 +7624,10 @@ components:
           type: string
           nullable: true
           description: Валюта цены (ISO 4217); null — цены нет
+          example: RUB
+        city_currency:
+          type: string
+          description: 'Валюта страны города (ISO 4217): в ней сервер сохранит новую цену при правке. Может отличаться от currency, если страна сменила валюту после записи цены (цена остаётся со своей валютой). Есть и у поля без цены, и при выключенной стране города (тогда правка цены отвечает 404 pitches.not_found)'
           example: RUB
         note:
           type: string
@@ -7927,6 +7936,7 @@ components:
         - pitch_id
         - pitch_name
         - city_id
+        - city_currency
         - pitch_version
         - status
         - author
@@ -7955,6 +7965,10 @@ components:
           format: uuid
           description: Город поля
           example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        city_currency:
+          type: string
+          description: 'Валюта страны города (ISO 4217): в ней показывать и сохранять предложенную цену (price_per_hour_minor в rows — минорные единицы)'
+          example: RUB
         pitch_version:
           type: integer
           format: int64

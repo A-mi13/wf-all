@@ -59,7 +59,7 @@ func (q *Queries) AdminPitchPhotos(ctx context.Context, pitchID uuid.UUID) ([]Ad
 }
 
 const adminReadPitch = `-- name: AdminReadPitch :one
-SELECT p.id, p.city_id, s.city_name, p.district_id, p.name, p.address,
+SELECT p.id, p.city_id, s.city_name, s.currency AS city_currency, p.district_id, p.name, p.address,
        ST_Y(p.location::geometry)::float8 AS lat,
        ST_X(p.location::geometry)::float8 AS lon,
        p.surface::text AS surface, p.kind::text AS kind, p.formats::text[] AS formats,
@@ -79,6 +79,7 @@ type AdminReadPitchRow struct {
 	ID                uuid.UUID
 	CityID            uuid.UUID
 	CityName          string
+	CityCurrency      string
 	DistrictID        *uuid.UUID
 	Name              string
 	Address           string
@@ -112,8 +113,8 @@ type AdminReadPitchRow struct {
 	CenterDistanceM   float64
 }
 
-// карточка поля для сотрудника: все поля, решение, автор, каноническое название города и расстояние до его центра по
-// сфере (флаг far_from_center, §7.4)
+// карточка поля для сотрудника: все поля, решение, автор, каноническое название города, валюта его страны (новая цена
+// сохранится в ней; есть и при выключенной стране) и расстояние до его центра по сфере (флаг far_from_center, §7.4)
 func (q *Queries) AdminReadPitch(ctx context.Context, id uuid.UUID) (AdminReadPitchRow, error) {
 	row := q.db.QueryRow(ctx, adminReadPitch, id)
 	var i AdminReadPitchRow
@@ -121,6 +122,7 @@ func (q *Queries) AdminReadPitch(ctx context.Context, id uuid.UUID) (AdminReadPi
 		&i.ID,
 		&i.CityID,
 		&i.CityName,
+		&i.CityCurrency,
 		&i.DistrictID,
 		&i.Name,
 		&i.Address,
@@ -158,9 +160,11 @@ func (q *Queries) AdminReadPitch(ctx context.Context, id uuid.UUID) (AdminReadPi
 
 const adminReadProposal = `-- name: AdminReadProposal :one
 SELECT e.id, e.pitch_id, e.proposed_by, u.nickname::text AS nickname, u.deleted, e.changes, e.status::text AS status, e.reject_code,
-       e.comment, e.created_at, e.decided_at, p.city_id, p.name AS pitch_name, p.version AS pitch_version
+       e.comment, e.created_at, e.decided_at, p.city_id, s.currency AS city_currency, p.name AS pitch_name,
+       p.version AS pitch_version
   FROM pitch_edit_proposals e
   JOIN pitches p ON p.id = e.pitch_id
+  JOIN geo_read_city_settings s ON s.city_id = p.city_id
   JOIN identity_read_users u ON u.id = e.proposed_by
  WHERE e.id = $1
 `
@@ -178,11 +182,13 @@ type AdminReadProposalRow struct {
 	CreatedAt    time.Time
 	DecidedAt    *time.Time
 	CityID       uuid.UUID
+	CityCurrency string
 	PitchName    string
 	PitchVersion int64
 }
 
-// предложение для сотрудника: хранимые changes, решение, автор, город, текущее название и версия поля
+// предложение для сотрудника: хранимые changes, решение, автор, город и валюта его страны, текущее название и версия
+// поля
 func (q *Queries) AdminReadProposal(ctx context.Context, id uuid.UUID) (AdminReadProposalRow, error) {
 	row := q.db.QueryRow(ctx, adminReadProposal, id)
 	var i AdminReadProposalRow
@@ -199,6 +205,7 @@ func (q *Queries) AdminReadProposal(ctx context.Context, id uuid.UUID) (AdminRea
 		&i.CreatedAt,
 		&i.DecidedAt,
 		&i.CityID,
+		&i.CityCurrency,
 		&i.PitchName,
 		&i.PitchVersion,
 	)

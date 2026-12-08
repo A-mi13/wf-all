@@ -186,7 +186,10 @@ paths:
 - **Поиск `q`** (очередь, `searchPitchesAdmin` и публичный `ListCity` — с Task 9) — один `normQuery`: NUL
   выбрасывается до SQL (не буква; Postgres отвергает NUL в тексте — было бы 500), затем `NormalizeQuery` (NFKC).
 - **Карточка** — флаги в Go из того же снимка: похожие непусты, живых фото нет при хранилище, `center_distance_m >
-  FarFlagM`; без хранилища фото пусты. `can_merge = Grant(merge) != GrantDeny`. **Предложение** — строки
+  FarFlagM`; без хранилища фото пусты. `can_merge = Grant(merge) != GrantDeny`. `city_currency` карточки и предложения —
+  `geo_read_city_settings.currency` в `AdminReadPitch`/`AdminReadProposal` (валюта страны города, в ней сохранится
+  новая цена; есть и при выключенной стране, когда `geo.City` города не видит), а не `currency` строки (страж
+  `TestCardCityCurrency` в `pitches/admin`, ответ сверяется со схемой контракта). **Предложение** — строки
   `domain.EditRows(текущие поля, ParsePatch(changes))` (через `Diff`: совпавшее с текущим скрыто). **Жалобы** —
   право `pitches.photo_reports.read` (поддержке — 403), фото — `LivePhotoOfPitch` (иначе `photo_not_found`).
 - **Сборка admin-api (R17).** `assemble` реестр не проверяет; сервер: `assemble` → `newMedia` → `wirePitches(&a, mk,

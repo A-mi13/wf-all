@@ -70,9 +70,11 @@ const coord = (v: string, max: number) => {
 
 // Правка поля модератором (спека pitches §3.8; updatePitchAdmin): любые поля §3.3, кроме города; уходят версия
 // карточки, открытой при нажатии «Изменить», и только изменённые поля (null — очистить район, цену, заметку). Цена — в
-// единицах валюты поля; валюты нет (бесплатное без цены) или её нет в списке сборки — поля цены нет. Район — из
-// справочника города при geo.cities.read, иначе не меняется. Ответ 200 — тост, окно закрыто, карточка перечитана;
-// устаревшее — тост; правила полей (422 по body.<поле>) — у полей.
+// единицах валюты страны города (city_currency: в ней сервер сохранит новую цену; есть и у бесплатного поля без цены);
+// её нет в списке сборки — поля цены нет. Цена в прежней валюте страны (currency ≠ city_currency) в поле не
+// подставляется и, пока поле не тронуто, не уходит. Район — из справочника города при geo.cities.read, иначе не
+// меняется. Ответ 200 — тост, окно закрыто, карточка перечитана; устаревшее — тост; правила полей (422 по
+// body.<поле>) — у полей.
 export function EditDialog({
   pitch,
   open,
@@ -94,7 +96,8 @@ function EditModal({ pitch: p, onClose }: { pitch: Pitch; onClose: () => void })
   const stale = useStaleDecision();
   const update = useUpdatePitch(p.id);
   const formId = useId();
-  const exponent = CURRENCIES.find((c) => c.code === p.currency)?.exponent;
+  const exponent = CURRENCIES.find((c) => c.code === p.city_currency)?.exponent;
+  const ownPrice = p.currency === null || p.currency === p.city_currency;
   const canDistricts = useCan('geo.cities.read', p.city_id);
   const form = useForm<Values>({
     defaultValues: {
@@ -112,14 +115,14 @@ function EditModal({ pitch: p, onClose }: { pitch: Pitch; onClose: () => void })
       bookable: p.bookable,
       free: p.free,
       price:
-        p.price_per_hour_minor !== null && exponent !== undefined
+        p.price_per_hour_minor !== null && exponent !== undefined && ownPrice
           ? minorToMajor(p.price_per_hour_minor, exponent)
           : '',
       note: p.note ?? '',
     },
   });
   const free = useWatch({ control: form.control, name: 'free' });
-  const { isDirty } = form.formState;
+  const { isDirty, dirtyFields } = form.formState;
 
   const patch = (v: Values): PitchPatch => {
     const out: PitchPatch = { version: p.version };
@@ -142,7 +145,11 @@ function EditModal({ pitch: p, onClose }: { pitch: Pitch; onClose: () => void })
     if (!sameSet(formats, p.formats)) out.formats = formats;
     for (const k of FLAGS) if (v[k] !== p[k]) out[k] = v[k];
     if (exponent !== undefined) {
-      const price = v.free || v.price.trim() === '' ? null : majorToMinor(v.price, exponent);
+      // нетронутое поле — прежняя цена (и в прежней валюте страны, которой в поле нет); бесплатное — без цены (§3.3)
+      let price: number | null | undefined = p.price_per_hour_minor;
+      if (v.free) price = null;
+      else if (dirtyFields.price)
+        price = v.price.trim() === '' ? null : majorToMinor(v.price, exponent);
       if (price !== undefined && price !== p.price_per_hour_minor) out.price_per_hour_minor = price;
     }
     const note = v.note.trim() || null;
@@ -230,10 +237,10 @@ function EditModal({ pitch: p, onClose }: { pitch: Pitch; onClose: () => void })
         <CheckboxField name="has_parking" label={t('fields.has_parking')} />
         <CheckboxField name="bookable" label={t('fields.bookable')} />
         <CheckboxField name="free" label={t('fields.free')} />
-        {!free && exponent !== undefined && p.currency !== null && (
+        {!free && exponent !== undefined && (
           <TextField
             name="price"
-            label={t('edit.price', { currency: p.currency })}
+            label={t('edit.price', { currency: p.city_currency })}
             inputMode="decimal"
             autoComplete="off"
             rules={{

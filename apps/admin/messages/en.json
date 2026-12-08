@@ -2088,7 +2088,8 @@
       "photos_reviewed": "Photos kept",
       "reports_dismissed": "Photo kept, reports closed",
       "proposal_accepted": "Edit accepted",
-      "proposal_rejected": "Proposal rejected"
+      "proposal_rejected": "Proposal rejected",
+      "outdated": "The data is out of date, refresh"
     },
     "reason": {
       "code": "Reason",

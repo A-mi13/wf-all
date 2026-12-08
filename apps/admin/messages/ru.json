@@ -2088,7 +2088,8 @@
       "photos_reviewed": "Фото оставлены",
       "reports_dismissed": "Фото оставлено, жалобы закрыты",
       "proposal_accepted": "Правка принята",
-      "proposal_rejected": "Предложение отклонено"
+      "proposal_rejected": "Предложение отклонено",
+      "outdated": "Данные устарели, обновите"
     },
     "reason": {
       "code": "Причина",

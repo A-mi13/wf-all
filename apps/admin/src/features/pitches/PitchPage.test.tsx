@@ -101,12 +101,13 @@ describe('карточка', () => {
     ).toBeInTheDocument();
   });
 
-  test('координаты и «Открыть на карте» — Яндекс.Карты в новой вкладке, без доступа к окну', async () => {
+  test('координаты и «Открыть на карте» — OpenStreetMap в новой вкладке, без доступа к окну', async () => {
     setup();
     await heading();
     expect(section('Площадка')).toHaveTextContent('45.04484, 41.96834');
     const link = screen.getByRole('link', { name: /Открыть на карте/ });
     expect(link).toHaveAttribute('href', mapLink(45.04484, 41.96834));
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/www\.openstreetmap\.org\//);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')?.split(' ')).toEqual(
       expect.arrayContaining(['noopener', 'noreferrer']),

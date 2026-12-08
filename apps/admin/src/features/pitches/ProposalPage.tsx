@@ -24,7 +24,7 @@ import { useGeoDistricts } from '../geo/queries';
 import { changedRows } from './decisions';
 import { EDIT_REJECT_CODES, useDecisionLabels, usePitchLabels } from './labels';
 import { DECIDE_KEY, useAcceptProposal, useRejectProposal, useStaleDecision } from './mutations';
-import { MODERATE_PERMISSION, usePitch, useProposal } from './queries';
+import { MODERATE_PERMISSION, useProposal } from './queries';
 import { ReasonDialog, type ReasonValues } from './RejectDialog';
 import styles from './pitches.module.css';
 
@@ -229,7 +229,11 @@ function Value({ row, value, proposal }: { row: Row; value: unknown; proposal: P
         <span className={styles.mono}>{String(value)}</span>
       );
     case 'price_per_hour_minor':
-      return typeof value === 'number' ? <Price pitchId={proposal.pitch_id} minor={value} /> : none;
+      return typeof value === 'number' ? (
+        <Price currency={proposal.city_currency} minor={value} />
+      ) : (
+        none
+      );
     default:
       return typeof value === 'boolean' ? (
         <>{value ? t('yes') : t('no')}</>
@@ -245,14 +249,12 @@ function DistrictName({ cityId, id }: { cityId: string; id: string }) {
   return d ? <>{d.name}</> : <span className={styles.mono}>{id}</span>;
 }
 
-// Цена — в валюте поля (её нет в предложении: из карточки поля); валюты нет в списке сборки — минорные единицы.
-function Price({ pitchId, minor }: { pitchId: string; minor: number }) {
+// Цена — в валюте страны города (city_currency предложения: в ней сохранится принятая цена); валюты нет в списке
+// сборки — минорные единицы с кодом.
+function Price({ currency, minor }: { currency: string; minor: number }) {
   const t = useTranslations('pitches.card');
   const money = useMoney();
-  const card = usePitch(pitchId);
-  const currency = card.data?.currency ?? null;
   const exponent = CURRENCIES.find((c) => c.code === currency)?.exponent;
-  if (currency === null || exponent === undefined)
-    return <>{t('price_minor', { minor, currency: currency ?? '—' })}</>;
+  if (exponent === undefined) return <>{t('price_minor', { minor, currency })}</>;
   return <>{money(minor, currency, exponent)}</>;
 }

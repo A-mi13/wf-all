@@ -41,8 +41,9 @@ Task 12 (решения, предложение правки, слияние —
 - Поля, «Что нашёл алгоритм» / «Замечаний нет» (`FlagsBlock`; у дубля — имя и расстояние
   ближайшего поля на проверке или опубликованного из `similar`), «Похожие рядом» (`SimilarList`: название — переход в
   карточку, статус, расстояние), фото (`PhotoStrip`; без хранилища блока нет), координаты с копированием и «Открыть на
-  карте» — `mapLink(lat, lon)` (`mapLink.ts`, одна константа шаблона Яндекс.Карт, `pt=<lon>,<lat>`, Р32), `<a
-  target="_blank" rel="noopener noreferrer">` с пометкой «откроется в новой вкладке» для читалки.
+  карте» — `mapLink(lat, lon)` (`mapLink.ts`, одна константа шаблона OpenStreetMap: `?mlat=<lat>&mlon=<lon>#map=17/
+  <lat>/<lon>`, Р32; российские сервисы не используем — решение пользователя 08.12), `<a target="_blank" rel="noopener
+  noreferrer">` с пометкой «откроется в новой вкладке» для читалки.
 - Комментарии жалоб на фото — `usePhotoReports(pitchId, photoId, cityId)` только при `pitches.photo_reports.read` в
   городе поля (у поддержки права нет — запроса нет совсем), `gcTime: 0` (возможны ПД изображённого). Ошибка чтения жалоб
   — строка под фото, фото остаются.
@@ -54,14 +55,19 @@ Task 12 (решения, предложение правки, слияние —
   (`['pitches','decide']`: пока одно решение идёт, остальные кнопки `disabled`), `gcTime: 0`, после любого ответа —
   `useInvalidatePitches()`; слияние после 202 ещё и `useInvalidateApprovals()`. Опоздавшее решение
   (`useStaleDecision`: `version_conflict`, `invalid_transition`, `not_found`, `photo_not_found`, `proposal_closed`,
-  `proposal_not_found`) — тост по коду и закрытое окно; прочее (`self_action`, правила полей, сеть) — текст в окне
-  (`Form`) или тост у кнопок без окна. Комментарий — без пробелов по краям, пустой не уходит.
+  `proposal_not_found`) — тост по коду и закрытое окно; повтор тем же ключом после 500 или обрыва — `409
+  idempotency.replay_unavailable` (решение записано, ответ потерян) — так же, тост `pitches.toasts.outdated` «Данные
+  устарели, обновите»; прочее (`self_action`, правила полей, сеть) — текст в окне (`Form`) или тост у кнопок без окна;
+  карточку перечитывает `onSettled` после любого исхода, и после 500. Комментарий — без пробелов по краям, пустой не
+  уходит.
 - Подвал карточки `DecisionBar` (регион «Решение по площадке», при `pitches.pitches.moderate` в городе поля): у
   `pending` — «Принять и опубликовать» (`photo_ids` — ровно `pitch.photos` отрисованной карточки, без хранилища — `[]`;
   свежий ответ не перечитывается) и «Отклонить» (`RejectDialog`; флаг `duplicate_nearby` — причина `duplicate` заранее)
   с подписью для автора; у `published` — «Изменить» (`EditDialog`: уходят версия и только изменённые поля; цена — в
-  единицах валюты поля через `decisions.ts` `minorToMajor`/`majorToMinor`, без валюты поля цены нет; район — при
-  `geo.cities.read`) и «Закрыть поле» (`CloseDialog`). Окна получают карточку на момент открытия (версия и «было»).
+  единицах валюты страны города `city_currency` (в ней сервер сохранит новую цену; есть и у бесплатного поля без
+  цены) через `decisions.ts` `minorToMajor`/`majorToMinor`; цена в прежней валюте страны (`currency ≠ city_currency`) в
+  поле не подставляется и, пока поле не тронуто (`dirtyFields.price`), не уходит; валюты нет в списке сборки — поля цены
+  нет; район — при `geo.cities.read`) и «Закрыть поле» (`CloseDialog`). Окна получают карточку на момент открытия (версия и «было»).
 - Окна причины — общий `ReasonDialog` (`RejectDialog.tsx`): код из списка, комментарий; `other` без комментария (или из
   пробелов) — кнопка `disabled`, запроса нет. Коды и подписи — `labels.ts` (`REJECT_CODES`, `CLOSE_CODES`,
   `TAKE_DOWN_CODES`, `EDIT_REJECT_CODES`, `MERGE_REASONS`, `useDecisionLabels`).
@@ -80,7 +86,8 @@ Task 12 (решения, предложение правки, слияние —
 - Карточка ещё показывает «Решение» (`decision`: кто проверил, причина и комментарий отказа, закрытие), у `merged` —
   «Открыть основное поле», «Открытые предложения» (переход на `paths.pitchEdit`).
 - Предложение `ProposalPage`: `DataTable` «Поле · Сейчас · Предлагают» (`changedRows` — совпавшие скрыты и на клиенте;
-  значения — в форме `PitchUpdate`: район по справочнику при `geo.cities.read`, цена — по валюте карточки поля),
+  значения — в форме `PitchUpdate`: район по справочнику при `geo.cities.read`, цена — `useMoney` по `city_currency`
+  предложения, карточку поля экран не запрашивает),
   «Принять» (`pitch_version`; строк нет — `disabled`, отказ с `no_change` заранее), «Отклонить» (`ReasonDialog`).
 - «Подтверждения»: `pitches.merge` — `summarizePayload` даёт `pitchSourceId`, `pitchTargetId`, `reason`, `comment`;
   `ApprovalsList` рисует «Дубль»/«Основное» названиями из карточек ссылками (при `pitches.pitches.read`, иначе
@@ -95,5 +102,6 @@ Task 12 (решения, предложение правки, слияние —
   `seen.proposals`. Миниатюры — `data:` (CSP `img-src 'self' data:`), сеть не нужна.
 - Права: `mePitches` (владелец), `meModPitches` (scoped), `meSupportPitches` (чтение без комментариев жалоб).
 - Снимки — `?shots-fixture=pitches` (`src/shots/fixtures.ts`): очередь всех видов и карточка `/pitches/<PITCH_ID>`
-  (с решениями: `moderate`, у не-модератора `merge: dual` и `can_merge`), предложение `/pitches/edits/<PROPOSAL_ID>`,
-  слияние во «Входящих» `/approvals`. Окна снимками не показать (скрипт не кликает) — их держат тесты.
+  (с решениями: `moderate`, у не-модератора `merge: dual` и `can_merge`), бесплатное опубликованное поле без цены
+  `/pitches/<OTHER_PITCH_ID>`, предложение `/pitches/edits/<PROPOSAL_ID>` (со сменой цены), слияние во «Входящих»
+  `/approvals`. Окно снимается `?shots-click=<подпись кнопки>` (`admin-ui.md`), поведение окон держат тесты.

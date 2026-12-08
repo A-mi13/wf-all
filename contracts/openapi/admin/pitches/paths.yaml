@@ -173,7 +173,8 @@ pitch:
       модулей. Ничего не изменилось — 200 без записи и события. Ответ — карточка после правки.
 
       Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
-      - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
+      - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города; а также город поля недоступен
+        (страна выключена), а правка меняет точку, район или цену.
       - 409 `pitches.version_conflict` — поле изменилось после открытия карточки: перечитайте.
       - 409 `pitches.invalid_transition` — поле отклонено, закрыто или слито.
       - 422 `pitches.district_not_found`, `pitches.too_far_from_city` — район или точка не подходят городу.
@@ -427,6 +428,7 @@ pitch-edit-proposal-accept:
     x-permission: pitches.pitches.moderate
     x-error-codes:
       - pitches.proposal_not_found
+      - pitches.not_found
       - pitches.proposal_closed
       - pitches.version_conflict
       - pitches.invalid_transition
@@ -443,6 +445,8 @@ pitch-edit-proposal-accept:
 
       Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
       - 404 `pitches.proposal_not_found` — предложения нет; модератору — и к полю чужого города.
+      - 404 `pitches.not_found` — город поля недоступен (страна выключена), а предложение меняет точку, район или
+        цену: их не с чем сверить.
       - 409 `pitches.proposal_closed` — предложение уже решено, отозвано или закрыто.
       - 409 `pitches.version_conflict` — поле изменилось после просмотра: перечитайте.
       - 409 `pitches.invalid_transition` — поле не опубликовано.

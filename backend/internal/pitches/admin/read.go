@@ -30,7 +30,8 @@ func adminPitch(p pitches.AdminPitch) oapi.AdminPitch {
 		Location: oapi.PitchLocation{Lat: p.Location.Lat, Lon: p.Location.Lon},
 		Surface:  oapi.PitchSurface(p.Surface), Kind: oapi.PitchKind(p.Kind), Formats: enums[oapi.MatchFormat](p.Formats),
 		HasLighting: p.HasLighting, HasChangingRooms: p.HasChangingRooms, HasParking: p.HasParking,
-		Bookable: p.Bookable, Free: p.Free, PricePerHourMinor: p.PricePerHourMinor, Currency: p.Currency, Note: p.Note,
+		Bookable: p.Bookable, Free: p.Free, PricePerHourMinor: p.PricePerHourMinor, Currency: p.Currency,
+		CityCurrency: p.CityCurrency, Note: p.Note,
 		Status: oapi.PitchStatus(p.Status), MergedIntoId: p.MergedIntoID, Author: author(p.Author),
 		Photos: make([]oapi.AdminPitchPhoto, 0, len(p.Photos)), PhotosAvailable: p.PhotosAvailable,
 		Flags: enums[oapi.PitchQueueFlag](p.Flags), Similar: make([]oapi.AdminPitchSimilar, 0, len(p.Similar)),
@@ -75,6 +76,7 @@ func (h *Handler) GetPitchEditProposalAdmin(ctx context.Context, req oapi.GetPit
 // adminProposal — AdminPitchEditProposal контракта (и ответ решений по предложению).
 func adminProposal(p pitches.AdminProposal) oapi.AdminPitchEditProposal {
 	body := oapi.AdminPitchEditProposal{Id: p.ID, PitchId: p.PitchID, PitchName: p.PitchName, CityId: p.CityID,
+		CityCurrency: p.CityCurrency,
 		PitchVersion: p.PitchVersion, Status: oapi.PitchEditStatus(p.Status), Author: author(p.Author),
 		Rows: make([]oapi.PitchEditRow, 0, len(p.Rows)), CreatedAt: p.CreatedAt, DecidedAt: p.DecidedAt,
 		RejectCode: enumPtr[oapi.PitchEditRejectionCode](p.RejectCode), Comment: p.Comment}

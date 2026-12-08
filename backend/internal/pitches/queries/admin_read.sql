@@ -131,9 +131,9 @@ SELECT p.id, p.name, p.name_normalized, p.address, p.city_id, p.status::text AS 
  LIMIT sqlc.arg(row_limit)::bigint;
 
 -- name: AdminReadPitch :one
--- карточка поля для сотрудника: все поля, решение, автор, каноническое название города и расстояние до его центра по
--- сфере (флаг far_from_center, §7.4)
-SELECT p.id, p.city_id, s.city_name, p.district_id, p.name, p.address,
+-- карточка поля для сотрудника: все поля, решение, автор, каноническое название города, валюта его страны (новая цена
+-- сохранится в ней; есть и при выключенной стране) и расстояние до его центра по сфере (флаг far_from_center, §7.4)
+SELECT p.id, p.city_id, s.city_name, s.currency AS city_currency, p.district_id, p.name, p.address,
        ST_Y(p.location::geometry)::float8 AS lat,
        ST_X(p.location::geometry)::float8 AS lon,
        p.surface::text AS surface, p.kind::text AS kind, p.formats::text[] AS formats,
@@ -176,11 +176,14 @@ SELECT e.id, e.proposed_by, u.nickname::text AS nickname, u.deleted, e.created_a
  ORDER BY e.created_at, e.id;
 
 -- name: AdminReadProposal :one
--- предложение для сотрудника: хранимые changes, решение, автор, город, текущее название и версия поля
+-- предложение для сотрудника: хранимые changes, решение, автор, город и валюта его страны, текущее название и версия
+-- поля
 SELECT e.id, e.pitch_id, e.proposed_by, u.nickname::text AS nickname, u.deleted, e.changes, e.status::text AS status, e.reject_code,
-       e.comment, e.created_at, e.decided_at, p.city_id, p.name AS pitch_name, p.version AS pitch_version
+       e.comment, e.created_at, e.decided_at, p.city_id, s.currency AS city_currency, p.name AS pitch_name,
+       p.version AS pitch_version
   FROM pitch_edit_proposals e
   JOIN pitches p ON p.id = e.pitch_id
+  JOIN geo_read_city_settings s ON s.city_id = p.city_id
   JOIN identity_read_users u ON u.id = e.proposed_by
  WHERE e.id = @id;
 

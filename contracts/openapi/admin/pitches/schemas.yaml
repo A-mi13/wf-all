@@ -350,6 +350,7 @@ AdminPitch:
     - free
     - price_per_hour_minor
     - currency
+    - city_currency
     - note
     - status
     - merged_into_id
@@ -434,6 +435,13 @@ AdminPitch:
       type: string
       nullable: true
       description: Валюта цены (ISO 4217); null — цены нет
+      example: RUB
+    city_currency:
+      type: string
+      description: >-
+        Валюта страны города (ISO 4217): в ней сервер сохранит новую цену при правке. Может отличаться от currency, если
+        страна сменила валюту после записи цены (цена остаётся со своей валютой). Есть и у поля без цены, и при
+        выключенной стране города (тогда правка цены отвечает 404 pitches.not_found)
       example: RUB
     note:
       type: string
@@ -722,6 +730,7 @@ AdminPitchEditProposal:
     - pitch_id
     - pitch_name
     - city_id
+    - city_currency
     - pitch_version
     - status
     - author
@@ -750,6 +759,12 @@ AdminPitchEditProposal:
       format: uuid
       description: Город поля
       example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+    city_currency:
+      type: string
+      description: >-
+        Валюта страны города (ISO 4217): в ней показывать и сохранять предложенную цену (price_per_hour_minor в rows —
+        минорные единицы)
+      example: RUB
     pitch_version:
       type: integer
       format: int64

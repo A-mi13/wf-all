@@ -37,6 +37,22 @@ const heading = () => screen.findByRole('heading', { level: 1, name: 'Предл
 const table = () => screen.getByRole('table', { name: 'Изменения' });
 
 describe('строки', () => {
+  test('цена — в валюте страны города из предложения (city_currency), не в минорных единицах', async () => {
+    setup(mePitches, {
+      proposals: [
+        editProposal({
+          city_currency: 'KZT',
+          rows: [{ field: 'price_per_hour_minor', current: 200000, proposed: 250000 }],
+        }),
+      ],
+    });
+    await heading();
+    const cells = within(within(table()).getAllByRole('row')[1]!).getAllByRole('cell');
+    // символ или код валюты — как отдаст ICU среды; минорных единиц («200000») нет
+    expect(cells[1]).toHaveTextContent(/^2\s?000,00\s(₸|KZT)$/);
+    expect(cells[2]).toHaveTextContent(/^2\s?500,00\s(₸|KZT)$/);
+  });
+
   test('«Поле · Сейчас · Предлагают»; совпавшая с карточкой строка скрыта', async () => {
     setup(mePitches, {
       proposals: [

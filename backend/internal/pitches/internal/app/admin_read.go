@@ -125,6 +125,7 @@ type AdminPitch struct {
 	Bookable, Free                            bool
 	PricePerHourMinor                         *int64
 	Currency                                  *string
+	CityCurrency                              string // валюта страны города (geo_read_city_settings): в ней сохранится новая цена
 	Note                                      *string
 	Status                                    domain.Status
 	MergedIntoID                              *uuid.UUID
@@ -168,6 +169,7 @@ type AdminSearch struct {
 // AdminProposal — предложение для сотрудника (схема AdminPitchEditProposal): Rows — только отличающиеся от текущих.
 type AdminProposal struct {
 	ID, PitchID, CityID uuid.UUID
+	CityCurrency        string // валюта страны города: в ней показывать и сохранять предложенную цену
 	PitchName           string
 	PitchVersion        int64
 	Status              ProposalStatus
@@ -279,7 +281,7 @@ func (a *Admin) Pitch(ctx context.Context, st *auth.Staff, pitchID uuid.UUID, lo
 		Surface: domain.Surface(row.Surface), Kind: domain.Kind(row.Kind), Formats: formatsOf(row.Formats),
 		HasLighting: row.HasLighting, HasChangingRooms: row.HasChangingRooms, HasParking: row.HasParking,
 		Bookable: row.Bookable, Free: row.Free, PricePerHourMinor: row.PricePerHourMinor, Currency: row.Currency,
-		Note: row.Note, Status: domain.Status(row.Status), MergedIntoID: row.MergedIntoID,
+		CityCurrency: row.CityCurrency, Note: row.Note, Status: domain.Status(row.Status), MergedIntoID: row.MergedIntoID,
 		Author: authorOf(row.SubmittedBy, row.Nickname, row.Deleted), Photos: []AdminPhoto{},
 		PhotosAvailable: available, Flags: []string{}, Similar: make([]Similar, 0, len(similar)),
 		OpenProposals: make([]OpenProposalRef, 0, len(proposals)),
@@ -362,10 +364,11 @@ func (a *Admin) Proposal(ctx context.Context, st *auth.Staff, proposalID uuid.UU
 		return AdminProposal{}, fmt.Errorf("pitches: хранимые changes предложения %s: %s %s", row.ID, fe.Field, fe.Rule)
 	}
 	return AdminProposal{
-		ID: row.ID, PitchID: row.PitchID, CityID: row.CityID, PitchName: row.PitchName, PitchVersion: row.PitchVersion,
-		Status: ProposalStatus(row.Status), Author: authorOf(row.ProposedBy, row.Nickname, row.Deleted),
-		Rows: domain.EditRows(fieldsOf(cur), patch), CreatedAt: row.CreatedAt.UTC(), DecidedAt: utcPtr(row.DecidedAt),
-		RejectCode: row.RejectCode, Comment: row.Comment,
+		ID: row.ID, PitchID: row.PitchID, CityID: row.CityID, CityCurrency: row.CityCurrency, PitchName: row.PitchName,
+		PitchVersion: row.PitchVersion, Status: ProposalStatus(row.Status),
+		Author: authorOf(row.ProposedBy, row.Nickname, row.Deleted), Rows: domain.EditRows(fieldsOf(cur), patch),
+		CreatedAt: row.CreatedAt.UTC(), DecidedAt: utcPtr(row.DecidedAt), RejectCode: row.RejectCode,
+		Comment: row.Comment,
 	}, nil
 }
 

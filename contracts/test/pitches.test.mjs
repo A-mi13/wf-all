@@ -292,6 +292,8 @@ const ADMIN = {
     [
       'pitches.district_not_found',
       'pitches.invalid_transition',
+      // город поля недоступен (страна выключена), а предложение меняет точку, район или цену (ревью Task 9, m2)
+      'pitches.not_found',
       'pitches.nothing_to_change',
       'pitches.proposal_closed',
       'pitches.proposal_not_found',

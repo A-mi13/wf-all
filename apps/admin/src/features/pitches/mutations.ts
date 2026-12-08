@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useTranslations } from 'use-intl';
 import { type ApiError, unwrap } from '../../api/client';
 import { useErrorText, useToast } from '../../ui';
 import { useApi } from '../../api/context';
@@ -194,8 +195,10 @@ export function useMergePitch(id: string) {
 }
 
 // Решение опоздало (спека pitches §7.2, R10): данные устарели, поле или предложение уже в другом состоянии, его нет —
-// окно закрывается, тост по коду; карточку перечитывает onSettled мутации. Прочие отказы (self_action, правила полей,
-// сеть) — false: текст в окне, введённое цело.
+// окно закрывается, тост по коду; карточку перечитывает onSettled мутации (и после 500 или обрыва). Повтор тем же
+// ключом после неизвестного исхода — 409 idempotency.replay_unavailable (решение записано, ответ потерян, ревью Task 9
+// m3) — так же: «Данные устарели, обновите». Прочие отказы (self_action, правила полей, сеть) — false: текст в окне,
+// введённое цело.
 const STALE = new Set([
   'pitches.version_conflict',
   'pitches.invalid_transition',
@@ -205,16 +208,20 @@ const STALE = new Set([
   'pitches.proposal_not_found',
 ]);
 
+const REPLAYED = 'idempotency.replay_unavailable';
+
 export function useStaleDecision(): (e: ApiError, close?: () => void) => boolean {
+  const t = useTranslations('pitches.toasts');
   const toast = useToast();
   const errorText = useErrorText();
   return useCallback(
     (e, close) => {
-      if (!STALE.has(e.code)) return false;
-      toast.error(errorText(e));
+      if (e.code === REPLAYED) toast.error(t('outdated'));
+      else if (STALE.has(e.code)) toast.error(errorText(e));
+      else return false;
       close?.();
       return true;
     },
-    [toast, errorText],
+    [t, toast, errorText],
   );
 }
