@@ -185,6 +185,9 @@ var codeErrors = []struct{ from, to error }{
 	{app.ErrVersionConflict, ErrVersionConflict},
 	{app.ErrInvalidTransition, ErrInvalidTransition},
 	{app.ErrSelfAction, ErrSelfAction},
+	// слияние вдвоём (Task 10)
+	{app.ErrConfirmMismatch, ErrConfirmMismatch},
+	{app.ErrMergeInvalid, ErrMergeInvalid},
 }
 
 func (s *service) ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes domain.Patch) (Proposal, error) {

@@ -57,8 +57,8 @@ type Options struct {
 	// Players — операции тега players (playersadmin.New, план players Task 6). nil — нулевой хендлер: 501 на каждую
 	// операцию (тесты конвейера).
 	Players *playersHandler
-	// Pitches — операции тега pitches (план pitches, Task 8–10). nil — нулевой хендлер: 501 на каждую операцию
-	// (pendingPitches, R11).
+	// Pitches — операции тега pitches (план pitches, Task 8–10; действие pitches.merge — RegisterApprovals в том же
+	// реестре до Validate). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Pitches *pitchesHandler
 	Clock   clock.Clock // негативный кэш сессий
 	// Approvals — подтверждения вдвоём (*approvals.Service после RegisterApprovals модулей, сборка 10c):
@@ -194,8 +194,7 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	if ph == nil {
 		ph = &playersHandler{}
 	}
-	// pitches — собранный хендлер или нулевой (501 на каждую операцию до реализации: план pitches, Task 1; pendingPitches
-	// в pending_pitches_test.go)
+	// pitches — собранный хендлер или нулевой (501 на каждую операцию: тесты конвейера; cmd/admin-api собирает настоящий)
 	pch := o.Pitches
 	if pch == nil {
 		pch = &pitchesHandler{}

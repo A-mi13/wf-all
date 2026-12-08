@@ -2,7 +2,9 @@ package admin_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 	"wf/backend/internal/httpapi/admin/oapi"
 	"wf/backend/internal/pitches"
 	pitchesadmin "wf/backend/internal/pitches/admin"
+	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/db"
 	"wf/backend/internal/platform/httpx"
@@ -131,9 +134,141 @@ func (f *fakePitches) DismissReports(ctx context.Context, a pitches.Actor, id, p
 	return pitches.AdminPitch{}, f.decided(ctx, "dismiss", a, id, ph, until)
 }
 
-// livePitches — собранный хендлер pitches на подставном сервисе (TestNoStubOperations, тест прав).
+// RequestMerge — запрос слияния (Task 10): успех — запрос подтверждения pending с payload {v: 1}.
+func (f *fakePitches) RequestMerge(ctx context.Context, a pitches.Actor, id uuid.UUID, in pitches.MergeInput,
+	svc *approvals.Service, _ approvals.Meta,
+) (approvals.Approval, error) {
+	if err := f.decided(ctx, "merge", a, id, in, svc); err != nil {
+		return approvals.Approval{}, err
+	}
+	now := time.Now().UTC()
+	return approvals.Approval{ID: uuid.New(), Action: pitches.ActionMerge, Permission: pitches.PermMerge,
+		Status: approvals.StatusPending, Payload: []byte(`{"v":1}`), RequestedBy: a.Staff.StaffID,
+		RequestedByLabel: a.Staff.Label, RequestedAt: now, ExpiresAt: now.Add(approvals.TTL)}, nil
+}
+
+// MergeAction — действие pitches.merge подделки: исполнитель ничего не делает.
+func (*fakePitches) MergeAction() approvals.Action {
+	return approvals.Action{Name: pitches.ActionMerge, Permission: pitches.PermMerge, LockActors: true,
+		Exec: func(context.Context, pgx.Tx, json.RawMessage, *auth.Staff) error { return nil }}
+}
+
+// livePitches — собранный хендлер pitches на подставном сервисе (TestNoStubOperations, тест прав); mergePitch отвечает
+// 501, пока не вызван RegisterApprovals (сборка — как в cmd/admin-api).
 func livePitches() *pitchesadmin.Handler {
 	return pitchesadmin.New(&fakePitches{decErr: pitches.ErrNotFound}) // решения — 404, как у несуществующего id
+}
+
+// Слияние через конвейер admin-api (Task 10): владелец — 202 с запросом подтверждения (тело и сервис подтверждений
+// доходят до сервиса), Cache-Control private; модератор и поддержка — 403 конвейера без вызова (у них права merge нет);
+// коды pitches.* из x-error-codes операции доходят со своим статусом.
+func TestPitchesMergeRoute(t *testing.T) {
+	t.Parallel()
+	o := testOptions(t)
+	fake := &fakePitches{db: o.DB}
+	owner := staffOf(perm.Owner, auth.StageActive, false)
+	o.Sessions = &fakeSessions{staff: map[string]*auth.Staff{
+		"tok":     owner,
+		"support": staffOf(perm.Support, auth.StageActive, false),
+		"mod":     staffOf(perm.Moderator, auth.StageActive, false, uuid.New()),
+	}}
+	ph := pitchesadmin.New(fake)
+	reg := approvals.NewRegistry()
+	svc := approvals.New(o.DB, o.Clock, reg)
+	ph.RegisterApprovals(reg, svc)
+	o.Pitches = ph
+	h := newHandler(t, o)
+	pid, into := uuid.New(), uuid.New()
+	path := "/v1/pitches/" + pid.String() + "/merge"
+	body := `{"into_pitch_id":"` + into.String() + `","source_version":3,"target_version":5,"confirm":"Школа №25",` +
+		`"reason_code":"other","comment":"Дубль"}`
+	rec := serve(h, call(http.MethodPost, path, "tok", body))
+	fake.mu.Lock()
+	ops, args, actor := fake.ops, fake.args, fake.actor
+	fake.mu.Unlock()
+	if rec.Code != http.StatusAccepted || rec.Header().Get("Cache-Control") != "private, no-store" ||
+		!strings.Contains(rec.Body.String(), `"action":"pitches.merge"`) || len(ops) != 1 || ops[0] != "merge" ||
+		actor.Staff == nil || actor.Staff.StaffID != owner.StaffID {
+		t.Fatalf("merge: %d %s, вызовы %v", rec.Code, rec.Body.String(), ops)
+	}
+	if args[0] != pid || args[1] != (pitches.MergeInput{IntoID: into, SourceVersion: 3, TargetVersion: 5,
+		Confirm: "Школа №25", ReasonCode: "other", Comment: "Дубль"}) || args[2] != svc {
+		t.Fatalf("аргументы: %v", args)
+	}
+	for _, tok := range []string{"support", "mod"} {
+		fake.mu.Lock()
+		fake.ops = nil
+		fake.mu.Unlock()
+		if rec := serve(h, call(http.MethodPost, path, tok, body)); rec.Code != http.StatusForbidden ||
+			!strings.Contains(rec.Body.String(), `"code":"auth.forbidden"`) || len(fake.ops) != 0 {
+			t.Errorf("%s: %d %s, вызовы %v", tok, rec.Code, rec.Body.String(), fake.ops)
+		}
+	}
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]*httpx.Error{}
+	for _, e := range []*httpx.Error{pitches.ErrNotFound, pitches.ErrVersionConflict, pitches.ErrConfirmMismatch,
+		pitches.ErrMergeInvalid} {
+		codes[e.Problem().Code] = e
+	}
+	n := 0
+	listed, _ := opByID(t, spec, "mergePitch").Extensions["x-error-codes"].([]any)
+	for _, raw := range listed {
+		e, ok := codes[raw.(string)]
+		if !ok {
+			continue
+		}
+		n++
+		fake.mu.Lock()
+		fake.decErr = e
+		fake.mu.Unlock()
+		if rec := serve(h, call(http.MethodPost, path, "tok", body)); rec.Code != e.Problem().Status ||
+			!strings.Contains(rec.Body.String(), `"code":"`+e.Problem().Code+`"`) {
+			t.Errorf("%s: %d %s", e.Problem().Code, rec.Code, rec.Body.String())
+		}
+	}
+	if n != len(codes) {
+		t.Fatalf("в x-error-codes mergePitch %d кодов pitches из %d", n, len(codes))
+	}
+}
+
+// Ловушка путей (бриф Task 1): литеральный сегмент рядом с параметром-uuid — роутер контракта (по нему работают
+// валидатор, права и лимиты) отдаёт запрос своей операции, а не соседней с {param}. (Перенесён из удалённого
+// pending_pitches_test.go, Task 10.)
+func TestPitchesStaticPathsRouted(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, err := httpx.Routes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pitch = "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91"
+	const photo = pitch + "/photos/019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42"
+	for _, c := range []struct{ method, path, op string }{
+		{http.MethodGet, "/v1/pitches/queue?limit=100", "listPitchQueue"},
+		{http.MethodGet, "/v1/pitches?city_id=3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47", "searchPitchesAdmin"},
+		{http.MethodGet, pitch, "getPitchAdmin"},
+		{http.MethodPost, pitch + "/merge", "mergePitch"},
+		{http.MethodPost, pitch + "/photos/review", "reviewPitchPhotos"},
+		{http.MethodPost, photo + "/take-down", "takeDownPitchPhoto"},
+		{http.MethodGet, photo + "/reports", "listPitchPhotoReports"},
+		{http.MethodPost, photo + "/reports/dismiss", "dismissPitchPhotoReports"},
+	} {
+		var got string
+		routes(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if rt, ok := httpx.RouteFrom(r.Context()); ok {
+				got = rt.Operation().OperationID
+			}
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), c.method, c.path, nil))
+		if !strings.EqualFold(got, c.op) {
+			t.Errorf("%s %s: операция %q, ждали %s", c.method, c.path, got, c.op)
+		}
+	}
 }
 
 // Маршруты chi рядом (ловушка Task 1): /v1/pitches/queue — очередь, а не карточка с pitchId = "queue";

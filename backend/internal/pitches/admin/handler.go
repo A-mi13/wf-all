@@ -3,19 +3,18 @@
 // internal/httpapi/admin.Server указателем: тег операции = модуль-реализатор (apitest.TagViolations).
 //
 // План pitches, Task 1 (контракт до кода): нулевое значение Handler — каждая операция отвечает 501
-// http.not_implemented; такие операции — в pendingPitches стража TestNoStubOperations (internal/httpapi/admin, R11).
-// Настоящие ручки на pitches.AdminService (New) — Task 8–10: чтения (очередь, поиск, карточка, предложение, жалобы на
-// фото) — queue.go и read.go; решения по полю и предложениям — decide.go, по фото и жалобам — photos.go;
-// слияние вдвоём — заглушка ниже (Task 10).
+// http.not_implemented (тесты конвейера). Настоящие ручки на pitches.AdminService (New) — Task 8–10: чтения
+// (очередь, поиск, карточка, предложение, жалобы на фото) — queue.go и read.go; решения по полю и предложениям —
+// decide.go, по фото и жалобам — photos.go; слияние вдвоём — merge.go (действие pitches.merge — RegisterApprovals).
 package admin
 
 import (
 	"context"
 	"net/http"
 
-	"wf/backend/internal/httpapi/admin/oapi"
 	"wf/backend/internal/pitches"
 	"wf/backend/internal/pitches/internal/rawbody"
+	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
 )
@@ -26,7 +25,10 @@ var RawBody = rawbody.Middleware("updatePitchAdmin")
 
 // Handler — админские ручки pitches. Нулевое значение — заглушка: каждая операция отвечает 501 (тесты конвейера);
 // собранный New — на pitches.AdminService.
-type Handler struct{ svc pitches.AdminService }
+type Handler struct {
+	svc       pitches.AdminService
+	approvals *approvals.Service // RegisterApprovals; nil — mergePitch отвечает 501
+}
 
 // New — ручки на админском сервисе pitches (cmd/admin-api: pitches.NewAdmin на пуле admin); nil — заглушка (501).
 func New(svc pitches.AdminService) *Handler { return &Handler{svc: svc} }
@@ -54,9 +56,4 @@ func (h *Handler) staff(ctx context.Context) (*auth.Staff, error) {
 		return nil, errUnauthenticated
 	}
 	return st, nil
-}
-
-// MergePitch — POST /v1/pitches/{pitchId}/merge.
-func (*Handler) MergePitch(context.Context, oapi.MergePitchRequestObject) (oapi.MergePitchResponseObject, error) {
-	return nil, errNotImplemented
 }

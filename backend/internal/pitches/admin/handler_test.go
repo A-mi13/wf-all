@@ -23,6 +23,7 @@ import (
 	"wf/backend/internal/pitches"
 	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/pitches/pitchestest"
+	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/blob"
 	"wf/backend/internal/platform/httpx"
@@ -90,7 +91,17 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{owner: p.Owner, h: pitchesadmin.New(svc), city: city}
+	h := pitchesadmin.New(svc)
+	// слияние (Task 10): действие pitches.merge в реестре; проверку инициатора и замок акторов регистрирует staff —
+	// здесь заглушки
+	areg := approvals.NewRegistry()
+	h.RegisterApprovals(areg, approvals.New(p.As, clk, areg))
+	areg.SetInitiatorCheck(func(context.Context, pgx.Tx, approvals.Approval) error { return nil })
+	areg.SetActorLock(func(context.Context, pgx.Tx, approvals.Approval, *auth.Staff) error { return nil })
+	if err := areg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return &env{owner: p.Owner, h: h, city: city}
 }
 
 func staffAs(role perm.Role, cities ...uuid.UUID) *auth.Staff {

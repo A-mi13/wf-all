@@ -230,3 +230,29 @@ paths:
   ролью `api` на той же базе, `e.playerSvc`). `WaitLockWaiters` по сроку откатывает транзакции `HoldPitch` своего пула
   до `t.Fatal`. Конвейер — `httpapi/admin` `TestPitchesDecisionRoutes` на подделке: успех подделки проводит пустую
   `db.InTx` (идемпотентность отвергает успех мутации без транзакции — 500).
+
+## Слияние вдвоём (Task 10)
+
+- **Запрос** (`RequestMerge`, `mergePitch` → `202 ApprovalAccepted`): право `pitches.pitches.merge` не `deny` (сценарий
+  сам, не только конвейер; `staffFor` не годится — у владельца и админа право `dual`) → `CheckDecisionComment` → одна
+  `db.InTx` (её ждёт `Idempotency-Key`): `MergeSide` исходного без замка (нет — `404 not_found`) → основного (нет —
+  `422 merge_invalid`) → пара (`mergeable`: исходное `published`/`pending`, основное `published`, один город, не само
+  исходное — иначе `422 merge_invalid`) → `confirmed` (R8: `normalize_text(normalize($confirm, NFKC)) =
+  name_normalized AND name_normalized <> ''`, NUL выбрасывается до SQL — иначе `422 confirm_mismatch`) → версии (`409
+  version_conflict`) → `approvals.Service.Request`. Поле не меняется. Ручка без `RegisterApprovals` — 501.
+- **Payload** (R9, `v: 1`): `approvals.Initiator` (`init_id`, `init_ver`), `source_id`, `target_id`, `city_id`
+  (`Target` → `(uuid.Nil, city_id)`), версии, `reason_code`/`comment` — только если заданы. Названий полей нет.
+- **Исполнитель** (`execMerge` под savepoint, `LockActors`): `LockPitch` обоих **по возрастанию id** (встречное B→A
+  ждёт тот же первый замок, ничего не держа; порядок «исходное, потом основное» — `40P01` на каждом прогоне, страж
+  `TestMergeCrossed`) → `MergeSide` обоих под замком → версии и `mergeable` как при запросе, иначе голый
+  `approvals.ErrStale` (`failed`, `platform.approval_stale`; цепочек нет — слитое основное тоже stale) → `MarkMerged`
+  (`reviewed_*` не трогает: слитый `pending` остаётся «не опубликованным», R6) → `DeletePitchPhotos` + `DetachInTx` →
+  `CloseOpenProposals` + `edit_decided {closed}` → `pitches.merged {pitch_id, into_pitch_id, city_id}` → аудит
+  `pitches.merged` от подтверждающего (`approver`: подпись решения), `after` — статус, `merged_into_id`, версия, число
+  фото и предложений, `initiator_id`, `approval_id` (`ApprovalIDFrom`), `reason_code`; комментарий — в `reason`.
+- **Сборка.** `pitchesadmin.Handler.RegisterApprovals(reg, svc)` — в `wirePitches` до `a.validate()` (R17); тестовые
+  сборки `httpapi/admin` (`newIdentityStaffEnv`) регистрируют подделку `livePitches` так же. Сквозной путь на настоящих
+  хуках staff, повтор по ключу и `?q=%FF` — `cmd/admin-api` `TestServerMergePitch`.
+- **`q` и невалидный UTF-8.** Валидатор контракта пропускает `?q=%FF` до ручки; `normQuery` отвечает `400 query.q`
+  до SQL (Postgres — `22021`, было бы 500; страж `TestQueryInvalidUTF8`). `confirm` приходит из JSON — декодер
+  заменяет невалидные байты на U+FFFD.

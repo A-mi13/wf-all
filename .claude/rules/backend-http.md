@@ -123,8 +123,8 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
   обязательны. Заглушек в собранном сервере нет (страж `TestNoStubOperations`: каждая операция контракта на
   собранных staff, geo, identity, players и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его
   Task 16, список identity admin — в Task 12 плана I-4, R1, `pendingPlayers` admin — в Task 6 плана players: admin
-  строгий, без списка; исключение — временный `pendingPitches` admin плана pitches, R11: нулевой
-  `*pitches/admin.Handler` (`Options.Pitches` nil) отвечает 501, пока Task 8–10 его не реализуют; public
+  строгий, без списка; `pendingPitches` admin плана pitches (R11) удалён в его Task 10 — тесты идут на подделке
+  `livePitches` с действием `pitches.merge` в реестре (нулевой `*pitches/admin.Handler` — 501, тесты конвейера); public
   `pitches/httpapi.Handler` (`public.Options.Pitches` = `pitcheshttp.New(pitches.New(…))`, сборка — `newPitches` в
   `cmd/api`) реализован в Task 7, его `pendingPitches` удалён; в `testOptions` public — подделка `nostubPitches`
   (`pitches.New` требует `media/intx`, которого сборке `internal/httpapi` archtest не даёт), сквозные тесты ручек на

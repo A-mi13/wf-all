@@ -275,6 +275,7 @@ func wirePitches(a *assembly, mk mediaKit, _ *slog.Logger) {
 	a.pitchesDeps = pitchesmod.AdminDeps{DB: a.deps.Pool, Clock: a.deps.Clock, Geo: geo.New(a.deps.Pool), Media: mk.svc,
 		MediaTx: mk.tx, StaffLinks: staffLinks{}}
 	a.pitches = pitchesadmin.New(pitchesmod.NewAdmin(a.pitchesDeps))
+	a.pitches.RegisterApprovals(a.reg, a.approvals)
 }
 
 // validate — проверка реестра подтверждений после регистрации всех действий (R17: assemble, затем у сервера —

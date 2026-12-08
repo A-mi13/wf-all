@@ -14,6 +14,7 @@ import (
 	"wf/backend/internal/media"
 	"wf/backend/internal/media/intx"
 	"wf/backend/internal/pitches/internal/app"
+	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/httpx"
@@ -51,7 +52,12 @@ type (
 	Decision = app.Decision
 	// Reason — решение по предложению: код причины и комментарий ("" — нет).
 	Reason = app.Reason
+	// MergeInput — тело mergePitch: основное поле, версии обоих полей, confirm, код причины и комментарий ("" — нет).
+	MergeInput = app.MergeInput
 )
+
+// ActionMerge — действие «вдвоём» слияния дублей в реестре подтверждений (спека §3.10 п. 4).
+const ActionMerge = app.ActionMerge
 
 // Права админки pitches (platform/perm), виды элементов очереди и флаги (§7.4).
 const (
@@ -108,7 +114,15 @@ type AdminService interface {
 	ReviewPhotos(ctx context.Context, a Actor, pitchID uuid.UUID, photoIDs []uuid.UUID) (AdminPitch, error)
 	// DismissReports — «оставить» по жалобам: закрываются открытые с created_at <= until (§3.5.2).
 	DismissReports(ctx context.Context, a Actor, pitchID, photoID uuid.UUID, until time.Time) (AdminPitch, error)
-	// Task 10 дописывает
+
+	// Слияние вдвоём (§3.10, R8, R9; Task 10). RequestMerge — mergePitch: право pitches.pitches.merge (deny — 403
+	// auth.forbidden), одна db.InTx (её же ждёт Idempotency-Key): оба поля читаются без замка; исходного нет — 404
+	// not_found; пара не та (§3.10 п. 2) — 422 merge_invalid; confirm не совпал с ключом названия исходного (NFKC, R8)
+	// — 422 confirm_mismatch; версия любого поля ≠ — 409 version_conflict; иначе запрос approvals (202).
+	RequestMerge(ctx context.Context, a Actor, sourceID uuid.UUID, in MergeInput, approvalsSvc *approvals.Service,
+		m approvals.Meta) (approvals.Approval, error)
+	// MergeAction — действие pitches.merge для реестра подтверждений (LockActors, исполнитель под savepoint).
+	MergeAction() approvals.Action
 }
 
 // AdminDeps — зависимости админских сценариев (cmd/admin-api: пул роли admin, тот же media-кит, что у сервера,
@@ -210,6 +224,16 @@ func (s *adminService) DismissReports(ctx context.Context, a Actor, pitchID, pho
 	out, err := s.a.DismissReports(ctx, a, pitchID, photoID, until)
 	return out, adminError(err)
 }
+
+func (s *adminService) RequestMerge(ctx context.Context, a Actor, sourceID uuid.UUID, in MergeInput,
+	approvalsSvc *approvals.Service, m approvals.Meta,
+) (approvals.Approval, error) {
+	out, err := s.a.RequestMerge(ctx, a, sourceID, in, approvalsSvc, m)
+	return out, adminError(err)
+}
+
+// MergeAction — исполнитель отдаёт ошибки как есть: ErrStale и сбои понимает платформа, кодов модуля у действия нет.
+func (s *adminService) MergeAction() approvals.Action { return s.a.MergeAction() }
 
 // adminError — сигналы админских сценариев в коды контракта; прочее — как clientError.
 func adminError(err error) error { return adminErrorAt(err, "body.") }

@@ -2,7 +2,6 @@ package admin_test
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -19,12 +18,13 @@ import (
 // сессию владельца, D9), выход — последним. Ответ хендлера — любой, кроме 501 и отказа конвейера.
 // Временного списка заглушек нет: pendingOps плана B (R17) удалён в его Task 16, список identity плана I-1 (R2) —
 // в Task 12 плана I-4 (R1), когда все операции admin реализованы; players — в Task 6 плана players (pendingPlayers
-// удалён). Новая операция контракта без хендлера — падение. Временное исключение — pendingPitches (план pitches, Task 1,
-// R11; pending_pitches_test.go): ровно 501, пока Task 8–10 их не реализуют.
+// удалён), pitches — в Task 10 плана pitches (pendingPitches удалён, R11). Новая операция контракта без хендлера —
+// падение.
 func TestNoStubOperations(t *testing.T) {
 	t.Parallel()
 	// действия geo и identity «вдвоём» — как в сборке admin-api (Task 13; I-2 Task 17): без них страны и сброс 2FA
-	// отвечали бы 501; players — настоящий хендлер (план players, Task 6)
+	// отвечали бы 501; players — настоящий хендлер (план players, Task 6); pitches — подделка сервиса с действием
+	// pitches.merge в реестре (план pitches, Task 10)
 	e := newIdentityStaffEnv(t)
 	owner := e.firstLogin("olga.v@wf.example", string(perm.Owner))
 	spec, err := oapi.GetSpec()
@@ -53,14 +53,7 @@ func TestNoStubOperations(t *testing.T) {
 				rec := e.send(req.method, req.path, token, key, req.body, opsHeaders[opID(op)]...)
 				body := rec.Body.String()
 				stub := rec.Code == http.StatusNotImplemented || strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`)
-				switch {
-				case slices.Contains(pendingPitches, opID(op)):
-					// временные заглушки pitches (план pitches, Task 1, R11): ровно 501 в формате Problem
-					if rec.Code != http.StatusNotImplemented || !stub ||
-						!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-						t.Errorf("%s: в pendingPitches, а ответ %d %s — реализована? убрать из pendingPitches", opID(op), rec.Code, body)
-					}
-				case stub:
+				if stub {
 					t.Errorf("%s: заглушка — %d %s", opID(op), rec.Code, body)
 				}
 				if rec.Code == http.StatusUnauthorized || strings.Contains(body, `"code":"`+httpx.CodeSetupRequired+`"`) {

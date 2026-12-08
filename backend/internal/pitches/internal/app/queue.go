@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -106,10 +107,14 @@ func scope(st *auth.Staff, perm string) (all bool, cities []uuid.UUID) {
 
 // normQuery — форма поиска q (R7): NUL выбрасывается до SQL (не буква и не цифра — normalize_text выбросил бы его сам,
 // а текстовый параметр с NUL Postgres отвергает), затем NormalizeQuery (NFKC — ключ name_normalized, 0031); пусто —
-// ErrBadQuery; пустой ввод — без фильтра (nil).
+// ErrBadQuery; пустой ввод — без фильтра (nil). Невалидный UTF-8 (?q=%FF — валидатор контракта его пропускает) —
+// тоже ErrBadQuery до SQL: Postgres отвергает такую строку параметра (22021 — было бы 500).
 func normQuery(ctx context.Context, q *pitchesdb.Queries, raw string) (*string, error) {
 	if raw == "" {
 		return nil, nil
+	}
+	if !utf8.ValidString(raw) {
+		return nil, ErrBadQuery
 	}
 	norm, err := q.NormalizeQuery(ctx, strings.ReplaceAll(raw, "\x00", ""))
 	if err != nil {
