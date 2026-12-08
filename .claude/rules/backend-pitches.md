@@ -141,6 +141,27 @@ paths:
   реестр, ключи процессов R2, обработка — `media/jobs.ProcessWorker` (модулю pitches недоступен, поэтому тест не в
   `internal/pitches`); запуск — `bash scripts/s3.sh up` + `eval "$(bash scripts/s3.sh env)"`.
 
+## HTTP (Task 7)
+
+- **Ручки** — `pitches/httpapi` (`pitcheshttp.New(pitches.Service)`; нулевой `Handler` — 501): `pitches.go`
+  (карточка, добавление, правка своего), `lists.go` (списки, «рядом»), `proposals.go`, `photos.go` (фото, жалоба,
+  схемы `MediaImage`/`UploadTicket`). Сборка — `newPitches` в `cmd/api/main.go` на том же `geo.Service`, что geo и
+  players, и `mediaKit` процесса (`mk.svc`, `mk.tx`); `PitchAccess` пуст до `matches`.
+- **Тела частичной правки** (`updateMyPendingPitch`, `changes` у `proposePitchEdit`) — только из ctx: звено
+  `pitcheshttp.RawBody` (в `ChiServerOptions.Middlewares` public) → `domain.ParsePatch`; ошибка формы — 400 по
+  `body.<поле>` / `body.changes.<поле>` (валидатор обычно раньше). Сгенерированный `PitchUpdate` null не различает —
+  не использовать ни на входе, ни в ответе: `changes` предложений отдаёт свой `proposalJSON` (`Patch.JSON`, очистка —
+  `"note": null`).
+- **Ответы:** `Cache-Control: private, no-store` у каждого; `createPitch` — 201 и `Location: /v1/pitches/{id}` (повтор
+  по ключу отдаёт его же); `reportPitchPhoto` — 202 `{status: received}`; умолчания `PitchCreate` — флаги false,
+  `bookable` true. Локаль сервису — `""`: операции не объявляют `Accept-Language`, район не переводится.
+- **Точка «рядом»** — `checkPoint` до сервиса (NaN, ±Inf, диапазон → 400 по `query.lat`/`query.lon`).
+  `reason_code` жалобы вне enum — 400 валидатора контракта по `body.reason_code`.
+- **Тесты:** сквозные на настоящей сборке — `cmd/api/pitches_test.go` (`TestPitchesHTTP*`, `TestPitchesNoStore`,
+  `TestPitchesSame404`, `TestPitchesRateLimitClasses`, `TestPitchesNoneStorage`): сборке `internal/httpapi` archtest
+  не даёт `media/intx` и `pitchestest`. В `internal/httpapi/public` — маршруты (`TestPitchesStaticPathsRouted`) и
+  подделка `nostubPitches` для `TestNoStubOperations`; без хендлера — `pitches/httpapi/handler_test.go`.
+
 ## Админка (Task 8 — чтения и сборка)
 
 - **Сервис.** `pitches.NewAdmin(AdminDeps{DB, Clock, Geo, Media, MediaTx, StaffLinks})` (nil — паника; сценарии —
