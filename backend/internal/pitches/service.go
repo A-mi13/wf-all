@@ -10,6 +10,7 @@ import (
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/media"
+	"wf/backend/internal/media/intx"
 	"wf/backend/internal/pitches/internal/app"
 	"wf/backend/internal/pitches/internal/domain"
 	"wf/backend/internal/platform/auth"
@@ -37,6 +38,8 @@ type (
 	Proposal       = app.Proposal
 	ProposalPage   = app.ProposalPage
 	ProposalStatus = app.ProposalStatus
+	// ReportInput — тело reportPitchPhoto: код причины и необязательный комментарий ("" — нет).
+	ReportInput = app.ReportInput
 )
 
 // Статусы предложения (enum pitch_edit_status).
@@ -73,6 +76,21 @@ type Service interface {
 	WithdrawProposal(ctx context.Context, userID, proposalID uuid.UUID) (Proposal, error)
 	// ListMyProposals — свои предложения, новые сверху (§3.6): курсор page v1, limit — page.Limit.
 	ListMyProposals(ctx context.Context, userID uuid.UUID, cursor string, limit int) (ProposalPage, error)
+	// StartPhotoUpload — «начать загрузку» фото (§3.5): проверки чтением без db.InTx (единственная — внутри
+	// media.NewUpload). Не видно — ErrNotFound; rejected, closed, merged — ErrNotPublished (R18); pending не автора,
+	// published без допуска — ErrNotCaptain; санкция — ErrRestricted; 3 живых — ErrPhotoLimit; коды media — как есть
+	// (none — 503 media.unavailable).
+	StartPhotoUpload(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, d media.Declared) (media.Ticket, error)
+	// AttachPhoto — «завершить» (§3.5, §3.13): ConfirmUpload до транзакции, затем одна db.InTx (FOR UPDATE поля →
+	// права заново → уже у поля — тот же ответ → предел → INSERT → AttachInTx). Ошибки — как у StartPhotoUpload и
+	// коды media (object_unavailable, upload_incomplete, upload_expired).
+	AttachPhoto(ctx context.Context, p *auth.Principal, pitchID, uploadID uuid.UUID, locale string) (Pitch, error)
+	// DeletePhoto — удаление своего фото (§3.5, R16): одна db.InTx (FOR UPDATE поля → DELETE своей строки →
+	// DetachInTx); не видно, чужое или нет — ErrPhotoNotFound.
+	DeletePhoto(ctx context.Context, p *auth.Principal, pitchID, photoID uuid.UUID, locale string) (Pitch, error)
+	// ReportPhoto — жалоба на фото (§3.5.2): nil и при повторе (ответ 202 тот же). Не видно — ErrNotFound, фото нет
+	// у поля или оно не живое — ErrPhotoNotFound, комментарий — 422 по body.comment; санкции не мешают.
+	ReportPhoto(ctx context.Context, userID, pitchID, photoID uuid.UUID, in ReportInput) error
 }
 
 // Deps — зависимости сервиса (cmd/api).
@@ -80,19 +98,21 @@ type Deps struct {
 	DB    *pgxpool.Pool
 	Clock clock.Clock
 	Geo   geo.Service   // город: видимость, центр, районы без архивных, валюта страны (R4)
-	Media media.Service // фото и обложки (Images), can_add_photo (Available)
+	Media media.Service // фото и обложки (Images), can_add_photo (Available), билеты и «завершить»
+	// MediaTx — операции media в транзакции поля (прикрепить и открепить фото; пара intx pitches → media)
+	MediaTx *intx.Tx
 	// PitchAccess — порты «по делу» (спека §10.1); до matches — пустой срез
 	PitchAccess []PitchAccess
 }
 
-// New — сервис; без пула, часов, geo или media, с nil-портом — паника (ошибка сборки).
+// New — сервис; без пула, часов, geo, media или MediaTx, с nil-портом — паника (ошибка сборки).
 func New(d Deps) Service {
 	access := make([]app.Access, 0, len(d.PitchAccess))
 	for _, a := range d.PitchAccess {
 		access = append(access, a)
 	}
 	return &service{a: app.New(app.Deps{DB: d.DB, Clock: d.Clock, Geo: d.Geo, Media: d.Media,
-		PitchAccess: access})}
+		MediaTx: d.MediaTx, PitchAccess: access})}
 }
 
 type service struct{ a *app.App }
@@ -155,6 +175,8 @@ var codeErrors = []struct{ from, to error }{
 	{app.ErrNothingToChange, ErrNothingToChange},
 	{app.ErrProposalNotFound, ErrProposalNotFound},
 	{app.ErrProposalClosed, ErrProposalClosed},
+	{app.ErrPhotoLimit, ErrPhotoLimit},
+	{app.ErrPhotoNotFound, ErrPhotoNotFound},
 }
 
 func (s *service) ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes domain.Patch) (Proposal, error) {
@@ -170,6 +192,31 @@ func (s *service) WithdrawProposal(ctx context.Context, userID, proposalID uuid.
 func (s *service) ListMyProposals(ctx context.Context, userID uuid.UUID, cursor string, limit int) (ProposalPage, error) {
 	out, err := s.a.ListMyProposals(ctx, userID, cursor, limit)
 	return out, clientError(err)
+}
+
+func (s *service) StartPhotoUpload(ctx context.Context, p *auth.Principal, pitchID uuid.UUID,
+	d media.Declared,
+) (media.Ticket, error) {
+	out, err := s.a.StartPhotoUpload(ctx, p, pitchID, d)
+	return out, clientError(err)
+}
+
+func (s *service) AttachPhoto(ctx context.Context, p *auth.Principal, pitchID, uploadID uuid.UUID,
+	locale string,
+) (Pitch, error) {
+	out, err := s.a.AttachPhoto(ctx, p, pitchID, uploadID, locale)
+	return out, clientError(err)
+}
+
+func (s *service) DeletePhoto(ctx context.Context, p *auth.Principal, pitchID, photoID uuid.UUID,
+	locale string,
+) (Pitch, error) {
+	out, err := s.a.DeletePhoto(ctx, p, pitchID, photoID, locale)
+	return out, clientError(err)
+}
+
+func (s *service) ReportPhoto(ctx context.Context, userID, pitchID, photoID uuid.UUID, in ReportInput) error {
+	return clientError(s.a.ReportPhoto(ctx, userID, pitchID, photoID, in))
 }
 
 // clientError — ошибка сценария в ответ клиенту: коды модуля, нарушение правила поля — 422 validation.failed по

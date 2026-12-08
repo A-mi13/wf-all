@@ -139,7 +139,7 @@ func (a *App) assemble(ctx context.Context, p *auth.Principal, s snapshot, city 
 	restricted := p.Restricted(RestrictionCaptain)
 	captain := p.HasRole(RoleCaptain, ScopeCity, r.CityID)
 	out.CanProposeEdit = status == domain.StatusPublished && captain && !r.OwnOpenProposal && !restricted
-	out.CanAddPhoto = a.d.Media.Available() && !restricted && len(s.photos) < domain.MaxPhotos &&
-		(status == domain.StatusPending && author || status == domain.StatusPublished && captain)
+	// те же права, что у start/attach (canAddPhoto): R13
+	out.CanAddPhoto = a.d.Media.Available() && len(s.photos) < domain.MaxPhotos && canAddPhoto(p, r) == nil
 	return out, nil
 }

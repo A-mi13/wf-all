@@ -46,7 +46,7 @@ paths:
 
 ## Сервис игрока (Task 4)
 
-- **Сборка.** `pitches.New(Deps{DB, Clock, Geo, Media, PitchAccess})` (nil-зависимость или nil-порт — паника);
+- **Сборка.** `pitches.New(Deps{DB, Clock, Geo, Media, MediaTx, PitchAccess})` (nil-зависимость или nil-порт — паника);
   сценарии — `internal/app`, корень переводит сигнальные ошибки в `*httpx.Error` (`codeErrors` в `service.go`),
   `*domain.FieldError` — в `422 validation.failed` по `body.<поле>`; типы ответов — псевдонимы `app` 1:1 со схемами
   контракта. Санкция — `pitches.ErrRestricted` (`403 identity.restricted`); допуск — только из сессии
@@ -70,9 +70,10 @@ paths:
   `ST_Distance` по `geography`. Параметр с двумя приведениями пишется `sqlc.arg(x)::text::pitch_surface`: форма
   `@x::text::enum` ломает правку запроса (`syntax error at or near "xt"`).
 - **Тесты.** `pitchestest` — порты `RelatedTo`, `FailingAccess`, посев `SeedCity`, `SeedDistrict`, `SeedUser`,
-  `SeedCaptain` (Principal с допуском), `SeedPitch` (статус и поля решения прямым SQL). `media/mediatest` модулю
-  импортировать нельзя (`TestModuleImportsRespectBoundaries`): media-сервис тестов собирается из `platform/blob`
-  (память + `DevSigner`), объекты — своим SQL (`helpers_test.go`). Точки у границы 150 м — `ST_Project` в SQL, у
+  `SeedCaptain` (Principal с допуском), `SeedPitch` (статус и поля решения прямым SQL), `SeedPhoto` (объект media
+  цели `pitch_photo` в нужном состоянии и строка `pitch_photos`). `media/mediatest` и `media/jobs` модулю импортировать
+  нельзя (`TestModuleImportsRespectBoundaries`, и в тестах): media-сервис тестов собирается из `platform/blob` (память +
+  `DevSigner`) с боевой `pitches.Purpose()`, `intx` — с клиентом River только для вставки (`helpers_test.go`). Точки у границы 150 м — `ST_Project` в SQL, у
   границы 75 км — гаверсинус домена.
 
 ## Тексты поля (П10)
@@ -81,8 +82,13 @@ paths:
   NFD собирается, крайние `unicode.IsSpace` обрезаны) — во всех точках: `ValidateNew`, `Merge`, `Diff` (сравнение «изменилось
   ли» — с хранимой формой). Содержимое `freetext.Check` проверяет по NFKC-копии, длину — по хранимой форме (обрезка шире
   `btrim` CHECK `0030` — CHECK не падает; страж `TestCreatePitchTextNFC`). Комментарии (жалоба, решения модератора) —
-  `freetext.Clean` (NFKC), `players` — тоже. Поиск и дубли — `normalize_text(name)` как есть: «№» и «No» дают один
-  ключ, «㎡» и надстрочные цифры — нет (отчёт П10, решение — у пользователя).
+  `freetext.Clean` (NFKC), `players` — тоже.
+- **Ключ поиска и дублей — NFKC-копия названия** (решение пользователя 08.12, `0031`): `name_normalized =
+  normalize_text(normalize(name, NFKC))` — «㎡» → «м2», надстрочные и подстрочные цифры, буквы и цифры в кружках
+  («Ⓐrena», «①»), полноширинные формы и лигатуры раскладываются в ключе, «№»/«No» совпадали и без NFKC (`unaccent`);
+  хранение и отображение — NFC «как ввели». **Любой ввод, сравниваемый с `name_normalized`, — через NFKC в том же
+  выражении** (`normalize_text(normalize($x, NFKC))`): поиск `q` — `NormalizeQuery`, сверка `confirm` слияния (R8,
+  Task 10), будущие поиски админки. Голый `normalize_text($x)` против ключа — ошибка (страж `TestListCityNFKCKey`).
 
 ## Предложения правок (Task 5)
 
@@ -100,3 +106,37 @@ paths:
 - **Мои предложения** (`ListMyProposals`): курсор v1 `(created_at, id)`, `page.Limit`, `pitch_name` — текущее название
   поля; хранимые `changes` — тем же `domain.ParsePatch` (R3), не разобрались — 500 (не `422`: `FieldError` не
   оборачивается `%w`). Индекса `(proposed_by, created_at)` в `0030` нет — при росте таблицы добавить миграцией.
+
+## Фото и жалобы (Task 6)
+
+- **Цель и владелец.** `pitches.Purpose()` (`purpose.go`) — `pitch_photo`: public, JPEG/PNG/WebP, 15 МиБ, 40 Мп, `thumb`
+  320 / `card` 960 / `full` 1920 (WebP с потерями q80), `OwnerTypes [pitch_photo]`, `ContentCheck` (прод — `CheckOff`);
+  строка в `cmd/internal/mediapurposes.prodPurposes` (стражи `TestProdPurposes`, `TestE2EPurposes`, `TestPurpose`).
+  Имя цели и тип владельца — `domain.PhotoPurpose`/`PhotoOwnerType` (корень — псевдоним). Пара `intx` — `{"pitches",
+  "media"}` в `archtest.IntxPairs` (спека бэкенда §4.4 её уже перечисляет).
+- **Права фото — одна функция** `app.canAddPhoto` (start, attach, `can_add_photo` R13): статус раньше прав (R18: не
+  `pending`/`published` — `409 not_published`), `pending` — только автор, `published` — допуск в городе, иначе `403
+  not_captain`, затем санкция; видимость (§3.6) — раньше всего (`404 not_found`).
+- **Начать** (`StartPhotoUpload`): видимость, права и предел живых — `readTx` (транзакция только чтения на пуле, не
+  `db.InTx`: порты «по делу» требуют `pgx.Tx`); единственная `db.InTx` запроса — внутри `media.NewUpload` (своя —
+  500). Коды media (`503 media.unavailable` в `none`, лимиты) — как есть.
+- **Завершить** (`AttachPhoto`): `ConfirmUpload` до транзакции → `db.InTx`: `LockPitch` → карточка и видимость под
+  замком → права заново → `PhotoAttached` (строка этого объекта у поля — тот же ответ **до** предела, r1-m1; страж
+  `TestAttachPhotoConcurrent/двойной_клик`) → живых < 3 (`LivePhotos`) → `InsertPhoto … ON CONFLICT (object_id) DO
+  NOTHING` (`reviewed_at NULL`) → `AttachInTx` (отказ media откатывает строку). Ответ — снимок в транзакции, районы и
+  изображения после коммита (`card`): сбой `Images` после коммита — 500 (как Task 4 m1).
+- **Удалить** (`DeletePhoto`): `LockPitch` → не видно — `404 photo_not_found` → `DeleteMyPhoto` (`object_id`,
+  `pitch_id`, `added_by_user`; нет — тот же 404; жалобы — каскадом) → `DetachInTx` (R16, без аудита). Санкции не
+  мешают.
+- **Жалоба** (`ReportPhoto`): `SharePitch` → `now` сразу после замка (R12) → видимость (`404 not_found`, раньше
+  комментария) → `CheckReportComment` (`""` — нет комментария; 422 по `body.comment`) → `LivePhotoOfPitch` (нет или не
+  живое — `404 photo_not_found`) → `INSERT … ON CONFLICT (object_id, reporter_id) WHERE resolved_at IS NULL DO NOTHING`
+  — повтор и параллельная жалоба пары — `nil` (202). Санкции не проверяются, событий и аудита нет.
+- **Подписчик** `pitches.photos` (`subscribers`, `media.object_rejected` и `media.object_taken_down`, `EveryEvent`; имя —
+  ключ `event_inbox`, не менять; регистрация — `workerhost.Subscriptions`): чужой `owner_type` — `nil` (R15); без
+  `object_id`/`owner_id` — ошибка; в tx доставки `LockPitch(owner_id)` (нет поля — `nil`) → `DeleteEndedPhoto` по
+  `object_id` **и** `pitch_id` (строку чужого поля без его замка не трогает); `intx` не зовётся. Под ролью `worker`
+  держится на колоночном `UPDATE (updated_at)` (`TestPhotoSubscriber` — `dbtest.NewPoolsAs(t, "worker")`).
+- **Живой путь на S3** — `cmd/internal/mediapurposes/pitch_photo_e2e_s3_test.go` (`TestPitchPhotoE2ES3`): боевой
+  реестр, ключи процессов R2, обработка — `media/jobs.ProcessWorker` (модулю pitches недоступен, поэтому тест не в
+  `internal/pitches`); запуск — `bash scripts/s3.sh up` + `eval "$(bash scripts/s3.sh env)"`.

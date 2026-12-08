@@ -4,7 +4,7 @@ import "wf/backend/internal/pitches/internal/domain"
 
 // PhotoOwnerType — тип владельца фото поля в media (R15): OwnerRef{Type: PhotoOwnerType, ID: pitch_id}; подписчик
 // событий media пропускает события с иным owner_type.
-const PhotoOwnerType = "pitch_photo"
+const PhotoOwnerType = domain.PhotoOwnerType
 
 // Перечисления поля для соседей (matches, notify) — те же значения, что в домене и контракте.
 type (

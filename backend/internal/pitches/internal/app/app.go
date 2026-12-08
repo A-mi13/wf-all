@@ -18,6 +18,7 @@ import (
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/media"
+	"wf/backend/internal/media/intx"
 	"wf/backend/internal/pitches/internal/domain"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/clock"
@@ -56,16 +57,18 @@ type Deps struct {
 	Clock       clock.Clock
 	Geo         geo.Service
 	Media       media.Service
+	MediaTx     *intx.Tx // операции media в транзакции поля: прикрепить, открепить фото
 	PitchAccess []Access
 }
 
 // App — сценарии pitches игрока.
 type App struct{ d Deps }
 
-// New — сборка; без пула, часов, geo или media, с nil-портом — паника (ошибка сборки, отказ старта).
+// New — сборка; без пула, часов, geo, media или media/intx, с nil-портом — паника (ошибка сборки, отказ старта).
 func New(d Deps) *App {
-	if d.DB == nil || d.Clock == nil || d.Geo == nil || d.Media == nil || slices.Contains(d.PitchAccess, nil) {
-		panic("pitches: New без пула, часов, geo, media или с пустым портом PitchAccess")
+	if d.DB == nil || d.Clock == nil || d.Geo == nil || d.Media == nil || d.MediaTx == nil ||
+		slices.Contains(d.PitchAccess, nil) {
+		panic("pitches: New без пула, часов, geo, media, media/intx или с пустым портом PitchAccess")
 	}
 	return &App{d: d}
 }

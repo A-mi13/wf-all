@@ -12,16 +12,19 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/media"
+	"wf/backend/internal/media/intx"
 	"wf/backend/internal/pitches"
 	"wf/backend/internal/pitches/internal/domain"
 	"wf/backend/internal/pitches/pitchestest"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/blob"
 	"wf/backend/internal/platform/httpx"
-	"wf/backend/internal/platform/id"
+	"wf/backend/internal/platform/queue"
 	"wf/backend/internal/platform/ratelimit"
 	"wf/backend/internal/platform/testkit/clocktest"
 	"wf/backend/internal/platform/testkit/dbtest"
@@ -35,34 +38,48 @@ var center = domain.Point{Lat: 45.0, Lon: 41.9}
 
 // env — сервис под ролью api на своём клоне базы: owner — посев и проверки.
 type env struct {
-	owner *pgxpool.Pool
-	as    *pgxpool.Pool
-	clock *clocktest.Fake
-	media media.Service
-	city  uuid.UUID // город включённой страны XA, валюта RUB, центр center
+	owner   *pgxpool.Pool
+	as      *pgxpool.Pool
+	clock   *clocktest.Fake
+	media   media.Service
+	mediaTx *intx.Tx
+	inbox   blob.Store // входящее хранилища в памяти: «загрузка по билету» — Put по upload_id
+	city    uuid.UUID  // город включённой страны XA, валюта RUB, центр center
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	p := dbtest.NewPoolsAs(t, "api")
 	clk := clocktest.New(testNow)
-	// хранилище в памяти: сервису нужны только чтения (Images) и Available; mediatest модулю недоступен (archtest)
+	// хранилище в памяти (билеты, HEAD входящего, чтения) и intx на том же пуле с клиентом River только для вставки;
+	// цель — боевая pitches.Purpose(); mediatest модулю недоступен (archtest)
 	signer, err := blob.NewDevSigner([]byte("pitches-test-dev-sign-key-0123456789"), mediaBaseURL, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := media.NewRegistry()
+	reg, err := media.NewRegistry(pitches.Purpose())
 	if err != nil {
 		t.Fatal(err)
 	}
+	buckets := blob.NewMemoryBuckets()
+	log := slog.New(slog.DiscardHandler)
 	ms, err := media.New(media.Deps{Pool: p.As, Clock: clk, Registry: reg,
-		Blob: blob.Opened{Buckets: blob.NewMemoryBuckets(), Presigner: signer, Purger: blob.NoopPurger{}, Dev: signer,
+		Blob: blob.Opened{Buckets: buckets, Presigner: signer, Purger: blob.NoopPurger{}, Dev: signer,
 			PublicBaseURL: mediaBaseURL + "/_media/pub/", Available: true},
-		Limiter: ratelimit.NewPG(p.As, clk, ratelimit.Players), Log: slog.New(slog.DiscardHandler)})
+		Limiter: ratelimit.NewPG(p.As, clk, ratelimit.Players), Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{owner: p.Owner, as: p.As, clock: clk, media: ms}
+	ins, err := river.NewClient(riverpgxv5.New(p.As), queue.InsertConfig(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mtx, err := intx.New(intx.Deps{Clock: clk, Registry: reg, River: ins, PublicBaseURL: mediaBaseURL + "/_media/pub/",
+		Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{owner: p.Owner, as: p.As, clock: clk, media: ms, mediaTx: mtx, inbox: buckets.In}
 	e.city = e.seedCity(t, pitchestest.City{Code: "XA", Enabled: true})
 	return e
 }
@@ -71,17 +88,26 @@ type svcOpt func(*pitches.Deps)
 
 func withAccess(a ...pitches.PitchAccess) svcOpt { return func(d *pitches.Deps) { d.PitchAccess = a } }
 
-// noStorage — media в режиме none (Available = false), чтения — как у настоящего.
+// noStorage — media в режиме none (Available = false; билет и «завершить» — 503, как media.service), чтения — как у
+// настоящего.
 type noStorage struct{ media.Service }
 
 func (noStorage) Available() bool { return false }
+
+func (noStorage) NewUpload(context.Context, string, media.OwnerRef, media.Uploader, media.Declared) (media.Ticket, error) {
+	return media.Ticket{}, media.ErrUnavailable
+}
+
+func (noStorage) ConfirmUpload(context.Context, uuid.UUID, media.OwnerRef, media.Uploader) error {
+	return media.ErrUnavailable
+}
 
 func withoutStorage() svcOpt {
 	return func(d *pitches.Deps) { d.Media = noStorage{d.Media} }
 }
 
 func (e *env) svc(opts ...svcOpt) pitches.Service {
-	d := pitches.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Media: e.media}
+	d := pitches.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Media: e.media, MediaTx: e.mediaTx}
 	for _, o := range opts {
 		o(&d)
 	}
@@ -156,31 +182,13 @@ func (e *env) pitch(t *testing.T, p pitchestest.Pitch) uuid.UUID {
 // mediaBaseURL — адрес хранилища в памяти тестов.
 const mediaBaseURL = "http://media.test"
 
-// photo — фото поля: объект media в состоянии st (публичный, у ready — вариант thumb) и строка pitch_photos (время —
-// at); id объекта. Посев прямым SQL владельцем базы по CHECK 0028 (как mediatest.SeedObject — его модулю
-// импортировать нельзя).
+// photo — фото поля (pitchestest.SeedPhoto): объект media в состоянии st и строка pitch_photos; id объекта.
 func (e *env) photo(t *testing.T, pitchID, by uuid.UUID, st media.State, at time.Time) uuid.UUID {
 	t.Helper()
-	oid := id.New()
-	var ready, ended, reject any
-	switch st {
-	case media.StateReady:
-		ready = at
-	case media.StateRejected:
-		ended, reject = at, string(media.RejectCorrupt)
-	case media.StateDetached, media.StateTakenDown:
-		ended = at
+	oid, err := pitchestest.SeedPhoto(context.Background(), e.owner, pitchID, by, st, at)
+	if err != nil {
+		t.Fatal(err)
 	}
-	e.exec(t, `INSERT INTO media_objects (id, purpose, visibility, state, owner_type, owner_id, uploaded_by_user,
-		declared_type, declared_bytes, created_at, uploaded_at, ready_at, ended_at, reject_code)
-		VALUES ($1, 'pitch_photo', 'public', $2, $3, $4, $5, 'image/png', 10, $6, $6, $7, $8, $9)`,
-		oid, string(st), pitches.PhotoOwnerType, pitchID, by, at, ready, ended, reject)
-	if st == media.StateReady {
-		e.exec(t, `INSERT INTO media_variants (object_id, name, blob_key, content_type, width, height, bytes)
-			VALUES ($1, 'thumb', $2, 'image/webp', 10, 8, 100)`, oid, oid.String()+"/thumb.webp")
-	}
-	e.exec(t, `INSERT INTO pitch_photos (object_id, pitch_id, added_by_user, created_at) VALUES ($1, $2, $3, $4)`,
-		oid, pitchID, by, at)
 	return oid
 }
 

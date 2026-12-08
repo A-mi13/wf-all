@@ -261,8 +261,8 @@ func lazyMediaDeps(t *testing.T, idd identity.WorkerDeps) mediajobs.WorkerDeps {
 	return mediajobs.WorkerDeps{Pool: idd.Pool, Clock: idd.Clock, Registry: reg, Check: mediapurposes.Check(), Log: idd.Log}
 }
 
-// Подписчики воркера: media и players на удаление аккаунта (спека media §3.10, players §3.8) — в реестре relay и
-// переигровки (один реестр у отдельного воркера и встроенного режима api: оба собирает workerhost.Run).
+// Подписчики воркера: media и players на удаление аккаунта (спека media §3.10, players §3.8), pitches на снятие фото —
+// в реестре relay и переигровки (один реестр у отдельного воркера и встроенного режима api: оба собирает workerhost.Run).
 func TestWorkerSubscriptions(t *testing.T) {
 	t.Parallel()
 	reg, err := Subscriptions(slog.New(slog.DiscardHandler))
@@ -272,6 +272,12 @@ func TestWorkerSubscriptions(t *testing.T) {
 	for _, sub := range []string{"media.uploaders", "players.profiles"} {
 		if _, ok := reg.Get(sub, "identity.user_deleted"); !ok {
 			t.Fatalf("подписки %s на identity.user_deleted нет в реестре воркера", sub)
+		}
+	}
+	// pitches: снятие и отклонение фото поля (спека pitches §3.5)
+	for _, typ := range []string{"media.object_rejected", "media.object_taken_down"} {
+		if _, ok := reg.Get("pitches.photos", typ); !ok {
+			t.Fatalf("подписки pitches.photos на %s нет в реестре воркера", typ)
 		}
 	}
 }
