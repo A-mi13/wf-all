@@ -3,7 +3,9 @@
 Дата: 2026-12-03. Статус: редакция 5 — решения пользователя по проверке спеки (03.12, П5–П7), ревью спеки раунд 0
 (`.superpowers/sdd/2026-12-03-pitches-spec/review.md`: I1, I3, I4, m1–m16) и закрытие I2 решениями пользователя П8–П9
 с выводами записки юриста (`.superpowers/sdd/2026-12-03-pitches-spec/lawyer-answers.md`) внесены; ред. 5 — раунд 1
-ревью (R1-I1…R1-I3, r1-m1, r1-m3, r1-m4; r1-m2 — решением контроллера Р36). Основа — спека бэкенда
+ревью (R1-I1…R1-I3, r1-m1, r1-m3, r1-m4; r1-m2 — решением контроллера Р36); ред. 6 (08.12, план pitches Task 13) —
+по сделанному: решения плана R1, R4, R6, R8, R9, R10, R13, R18, ключ названия по NFKC (`0031`), ссылка на карту —
+OpenStreetMap (Р32), решения по фото — в карточке поля (§7.3). Основа — спека бэкенда
 `docs/superpowers/specs/2026-10-01-backend-architecture-design.md` (дальше «спека бэкенда»: §4.1 владение `pitches`,
 §4.3 слияние полей, §4.4 `media/intx`, §6.4–6.5 идемпотентность и outbox, §7.4 «Поля: тип, покрытие, обувь», §10
 разрушающие действия и раздел полей в админке, §11 изменения схемы, §13 порядок), доменные правила
@@ -30,7 +32,8 @@
 | П7 | Телефон администратора поля (проверка спеки 03.12) | **не храним вовсе**: колонку `admin_phone` удаляет миграция `0030`, в контракте и админке его нет; вопрос юристу снят | §3.3, §5.1, §15 |
 | П8 | Новые фото опубликованного поля (ревью спеки I2, 03.12) | фото видно **сразу** (пост-модерация), а в очереди модератора появляется элемент «новые фото» по полю (какие фото, кто добавил); модератор просмотрел → «оставить» (элемент закрыт) или «снять» (`TakeDown`) | §3.5.1, §7 |
 | П9 | Жалоба на фото (ревью спеки I2, 03.12) | **в этом плане**: любой вошедший игрок жмёт «Пожаловаться на фото» с причиной из короткого списка (+ необязательный короткий комментарий); жалоба попадает в ту же очередь (элемент «жалоба на фото», жалобы на одно фото схлопываются); лимит частоты; повтор того же игрока на то же фото не дублирует. Позже жалобы заберёт `moderation` | §3.5.2, §7, §1.5 |
-| П10 | Форма хранения текста поля (после Task 4, 04.12) | `name`, `address`, `note` хранятся в NFC **«как ввели»** («№» остаётся «№», а не «No»; `freetext.CleanNFC`); проверка текста (мат, ссылки, телефоны) — по NFKC-копии; длина — символов хранимой формы; поиск и дубли — `normalize_text` как есть. `players` и комментарии (жалоба, решения модератора) не меняются | §3.3 |
+| П10 | Форма хранения текста поля (после Task 4, 04.12) | `name`, `address`, `note` хранятся в NFC **«как ввели»** («№» остаётся «№», а не «No»; `freetext.CleanNFC`); проверка текста (мат, ссылки, телефоны) — по NFKC-копии; длина — символов хранимой формы; поиск и дубли — ключ `name_normalized = normalize_text(normalize(name, NFKC))`
+(решение пользователя 08.12, миграция `0031`; 04.12 было «`normalize_text` как есть»). `players` и комментарии (жалоба, решения модератора) не меняются | §3.3 |
 
 ### 0.2. Решения автора спеки (на проверку пользователю)
 
@@ -70,7 +73,7 @@
 | Р29 | Решение по своему полю или своему предложению (сотрудник, связанный со своей учёткой игрока, U5) — `409 pitches.self_action` | §7.2 |
 | Р30 | ~~Жалоб на фото до модуля `moderation` нет~~ — заменено П8 и П9 (пост-модерация новых фото и простая жалоба в этом плане) | — |
 | Р31 | Вице-капитаны (фото, предложения правок): решит спека `teams` аддитивно — новой реализацией проверки «кто капитан города» без смены контракта; сейчас — только держатели допуска | §3.1, §2.2 |
-| Р32 | Ссылка «Открыть на карте» в админке — Яндекс.Карты по координатам (`https://yandex.ru/maps/?pt=<lon>,<lat>&z=17&l=map`): запуск — в РФ; сервис меняется одной строкой (константа шаблона ссылки) | §7.3 |
+| Р32 | Ссылка «Открыть на карте» в админке — OpenStreetMap по координатам (`https://www.openstreetmap.org/?mlat=<lat>&mlon=<lon>#map=17/<lat>/<lon>`; решение пользователя 08.12: без российских сервисов, прежде было Яндекс.Карты); сервис меняется одной строкой (константа шаблона ссылки) | §7.3 |
 | Р33 | «Новые фото» — не отдельная таблица, а признак `pitch_photos.reviewed_at` (`NULL` — модератор не видел); элемент очереди — поле (опубликованное или закрытое), у которого есть непросмотренные фото; публикация поля отмечает просмотренными только фото, перечисленные в запросе (те, что модератор видел в карточке; ред. 5, ревью R1-I2) | §3.5.1 |
 | Р34 | Жалобу на фото санкции **не закрывают** (в отличие от Р14): изображённый человек или родитель должен суметь пожаловаться всегда, в том числе повторно после решения «оставить»; злоупотребление сдерживают лимит частоты и «одна **открытая** жалоба игрока на фото» (ред. 5, ревью R1-I3) | §3.5.2 |
 | Р35 | Комментарий жалобы — до 200 символов, одна строка, проверка только класса символов (`displayname.OK`: без перевода строки, bidi и невидимых), без проверки содержимого; в аудит не попадает и стирается при решении по жалобе: хранится, только пока жалоба открыта (подписчик удаления аккаунта не нужен) | §3.5.2 |
@@ -159,7 +162,7 @@
 
 | Модуль | Как связаны |
 | --- | --- |
-| `geo` (ниже) | `geo.Service.City` — центр города (`location`), районы без архивных, видимость города; `geo.Service.CitySettings` — валюта страны; FK `pitches.city_id → cities`, `district_id → districts` — только в базе |
+| `geo` (ниже) | `geo.Service.City` одним вызовом — центр города (`location`), районы без архивных, видимость города и валюта страны (`CityDetails.Currency`; `CitySettings` не нужен — план R4); флаг «далеко от центра» в очереди admin-api считает SQL по экспортированному `geo_read_city_settings.centroid`; FK `pitches.city_id → cities`, `district_id → districts` — только в базе |
 | `identity` (ниже) | допуск капитана — `auth.Principal.Roles` (`captain`/`city`), ограничение `captain` — `Principal.Restricted`; ник автора для админки — `identity_read_users`; порт `identity.StaffLinks` (U5) — в admin-api |
 | `media` (ниже) | цель `pitch_photo`; `media.Service.NewUpload`/`ConfirmUpload`/`Images`; `media/intx.AttachInTx`, `DetachInTx`, `TakeDownInTx`; события `media.object_rejected`, `media.object_taken_down` |
 | `players` (ниже) | не связаны (общая проверка текста уходит в `platform`) |
@@ -202,7 +205,7 @@
      табличный тест у границы;
    - район, если задан, — из районов города без архивных (`geo.Service.City().Districts`), иначе
      `422 pitches.district_not_found` (Р26);
-   - валюта цены — `CitySettings.Currency` страны города, клиент её не передаёт (жёсткое правило 2);
+   - валюта цены — `City().Currency` (валюта страны города), клиент её не передаёт (жёсткое правило 2);
    - в транзакции: `pg_advisory_xact_lock` по автору → `count(pending) < 5`, иначе `409 pitches.too_many_pending`
      (Р17: не даёт засыпать очередь модератора) → `INSERT` строки `pending`, `version = 1` → событие
      `pitches.submitted`.
@@ -382,13 +385,16 @@
 | `published` | любой вошедший игрок | да |
 | `rejected` | только автор (с кодом и комментарием модератора) | нет |
 | `closed` | любой вошедший игрок (по id — из истории матчей), с пометкой «закрыто» | нет |
-| `merged` | кто видел бы исходное поле; ответ несёт `merged_into_id` — клиент переходит на основное | нет |
+| `merged` | кто видел бы исходное поле: было опубликовано (`reviewed_at IS NOT NULL`) — любой вошедший игрок, иначе — как `pending` (автор, «по делу»; план R6); ответ несёт `merged_into_id` — клиент переходит на основное | нет |
 
 Остальным — `404 pitches.not_found`, тот же ответ, что для несуществующего. Права вычисляются на каждый запрос,
 кэша нет (как `players` §3.3).
 
 - **Список города** `listCityPitches(cityId)`: только `published`; фильтры `kind[]`, `surface[]`, `format[]`,
-  `free`, поиск `q` по названию (подстрока по `name_normalized` — `normalize_text`, регистр, `ё`, латинские двойники);
+  `free`, поиск `q` по названию — подстрока по ключу `name_normalized = normalize_text(normalize(name, NFKC))`
+  (миграция `0031`; регистр, `ё`, латинские двойники, «㎡» и надстрочные цифры); запрос `q` приводится тем же
+  выражением — любой ввод, сравниваемый с ключом, идёт через NFKC: «Школа №25» находится по «Школа No25», но не по
+  «школа 25» (№ → «No» — буквы, не пропадают); пустая после приведения форма — `400 validation.failed` (план R7);
   порядок — по `(name_normalized, id)` (второй ключ — у тёзок «Школа №25»), курсор `platform/page` по этой паре,
   `limit` 1–500 (по умолчанию 100): на карту города клиенту нужны
   все пины, а полей в городе — сотни (макет 02: «47 площадок»).
@@ -472,12 +478,18 @@ wf-native (правило 6); подсказку на карточке матч�
    админ может слить и его), основное — `published` того же города, не само исходное; основное выбирается из
    похожих или поиском по городу.
 3. `mergePitch {into_pitch_id, source_version, target_version, confirm, reason_code?, comment?}`: `confirm` —
-   название исходного поля, сравнение по `normalize_text` (§10 спеки бэкенда: разрушающее действие), иначе
-   `422 pitches.confirm_mismatch`; проверки пары — `422 pitches.merge_invalid`; версии — `409 pitches.version_conflict`.
+   название исходного поля (§10 спеки бэкенда: разрушающее действие); сверка — в SQL тем же выражением, что ключ
+   названия: `normalize_text(normalize($confirm, NFKC)) = name_normalized AND name_normalized <> ''` (план R8, `0031`):
+   «Школа №25» совпадает с «Школа No25», но не с «школа 25»; пустой ключ названия — всегда
+   `422 pitches.confirm_mismatch` (такое поле модератор сперва переименует), иначе несовпадение — тот же код; проверки
+   пары — `422 pitches.merge_invalid`; версии — `409 pitches.version_conflict`.
 4. Право «вдвоём» (П5): ответ `202 Approval`, действие `pitches.merge` (`approvals.Action{Permission:
-   "pitches.pitches.merge", LockActors: true}`), payload `{v: 1, source_id, target_id, city_id, source_version,
-   target_version, reason_code, comment}` — `city_id` в payload обязателен: `Target` получает только payload
-   (`approvals.go`) и отдаёт `(uuid.Nil, city_id)` (цель действия — не сотрудник). Подтверждает другой админ или
+   "pitches.pitches.merge", LockActors: true}`), payload `{v: 1, init_id, init_ver, source_id, target_id, city_id,
+   source_version, target_version, reason_code?, comment?}` (план R9): `init_id`, `init_ver` — встроенный
+   `approvals.Initiator` (действие модуля не из `staff` при `LockActors` несёт инициатора сам, `backend-platform.md`);
+   `reason_code` слияния — открытый enum `duplicate`, `other` (у `other` комментарий обязателен); `city_id` в payload
+   обязателен: `Target` получает только payload (`approvals.go`) и отдаёт `(uuid.Nil, city_id)` (цель действия — не
+   сотрудник). Подтверждает другой админ или
    владелец (не инициатор) в течение 24 часов (`platform/approvals`, `docs/05` §7). Ключ `pitches.pitches.merge`
    **вручную** добавляется в `x-permission-any` операций `approveApproval` и `rejectApproval`
    (`contracts/openapi/admin/platform/paths.yaml`); страж `TestApprovalDecisionPermissionsAreDual` сам не меняется — он
@@ -490,9 +502,10 @@ wf-native (правило 6); подсказку на карточке матч�
    `status = merged`, `merged_into_id`, `version + 1`; строки фото исходного удаляются, объекты открепляются (Р20);
    открытые предложения закрываются (§3.4 п. 5); аудит `pitches.merged` (инициатор и подтвердивший, комментарий — в
    `reason`); событие `pitches.merged {pitch_id, into_pitch_id, city_id}`.
-6. Цепочек нет: основное — только `published`, слитое — конечное. Ссылки на исходное (`matches.pitch_id`,
-   `challenges.pitch_id`) перевешивают их владельцы по событию; строка исходного остаётся навсегда («надгробие» с
-   `merged_into_id`).
+6. Цепочки бывают: основное в момент слияния — только `published`, а слитое — конечное, но последовательные
+   слияния A→B, затем B→C дают A → B → C (ревью Task 10, m1). Клиент и `matches` идут по `merged_into_id` до первого
+   поля не в статусе `merged`. Ссылки на исходное (`matches.pitch_id`, `challenges.pitch_id`) перевешивают их
+   владельцы по событию; строка исходного остаётся навсегда («надгробие» с `merged_into_id`).
 
 ### 3.11. Решение автору (Р22)
 
@@ -592,7 +605,9 @@ goose — 29; типы `moderation_status` и `pitch_surface` использую
    `captain_applications`), `+ reviewed_by_label text`, `+ reject_code text`, `+ reject_comment text`,
    `+ closed_at timestamptz`, `+ close_code text`, `+ version bigint NOT NULL DEFAULT 1`,
    `+ name_normalized text GENERATED ALWAYS AS (normalize_text(name)) STORED` (`backend-schema.md`: индекс по
-   нормализованному тексту — по генерируемой колонке); `submitted_by` — `NOT NULL`, FK `ON DELETE RESTRICT` (было
+   нормализованному тексту — по генерируемой колонке; с П10 название хранится в NFC, поэтому миграция
+   `0031_pitches_name_nfkc.sql` меняет выражение на `normalize_text(normalize(name, NFKC))` через
+   `ALTER COLUMN … SET EXPRESSION` — решение пользователя 08.12, `backend/migrations/README.md`); `submitted_by` — `NOT NULL`, FK `ON DELETE RESTRICT` (было
    `SET NULL`); `merged_into_id` — FK `ON DELETE RESTRICT`; `DEFAULT now()` у времени — снимается (время — из
    `clock.Clock` параметром, как в `media`).
 5. CHECK: длины текста §3.3; `formats` — 1–6 без повторов; цена `> 0`; цена ⇔ валюта (есть);
@@ -707,7 +722,8 @@ goose — 29; типы `moderation_status` и `pitch_surface` использую
   `kind`, `formats`, `has_lighting`, `has_changing_rooms`, `has_parking`, `bookable`, `free`,
   `price_per_hour_minor` (int64 | null), `currency` (ISO 4217 | null; имена — как во входе, §3.3), `note`, `shoes: ShoeClass[]`, `photos: PitchPhoto[]`, `status`, `merged_into_id` (у `merged`),
   `rejection: {code, comment} | null` (только автору), `added_by_me` (bool, Р23), `can_propose_edit` (bool: допуск в
-  городе, `published`, нет своего открытого предложения), `can_add_photo` (bool), `version`, `created_at`.
+  городе ∧ `published` ∧ нет своего открытого предложения ∧ нет санкции `captain`, Р14), `can_add_photo` (bool:
+  `media.Service.Available()` ∧ права §3.1 ∧ живых фото < 3 ∧ нет санкции; план R13), `version`, `created_at`.
 - `PitchSummary` (списки): `id`, `name`, `district`, `location`, `surface`, `kind`, `formats`, `free`,
   `price_per_hour_minor`, `currency`, `cover: MediaImage | null`, `status`, `rejection: {code, comment} | null`
   (только в `listMyPitches`, у `rejected`).
@@ -717,7 +733,9 @@ goose — 29; типы `moderation_status` и `pitch_surface` использую
   `json.RawMessage`, как `players` R1); `PitchCreate` — поля §3.3 без `currency`, `PitchUpdate` — те же без
   `city_id`. `PitchEditProposal` (`id`, `pitch_id`, `pitch_name`, `changes` — объект с ключами `PitchUpdate`,
   `status`, `reject_code`, `comment`, `created_at`, `decided_at`); ответ `listMyPitchEditProposals` —
-  `{items: PitchEditProposal[], next}`.
+  `{items: PitchEditProposal[], next_cursor}`.
+- Страница списков — `next_cursor` (`string | null`; конвенция контракта: `geo`, `identity`, `Cursor` в `root.yaml`;
+  план R1), а не `next`.
 - Перечисления `PitchSurface`, `PitchKind`, `PitchStatus`, `ShoeClass`, `PitchRejectionCode`, `PitchEditStatus` —
   открытые (`x-extensible-enum: true`); `MatchFormat` — общий с будущими `teams`/`matches` (в `root.yaml`, если его там
   ещё нет).
@@ -729,17 +747,17 @@ goose — 29; типы `moderation_status` и `pitch_surface` использую
 
 | Метод и путь | operationId | И | Л | Тело → ответ | Коды `pitches.*` |
 | --- | --- | --- | --- | --- | --- |
-| `GET /v1/cities/{cityId}/pitches` | `listCityPitches` | — | default | query `kind`, `surface`, `format`, `free`, `q`, `cursor`, `limit` → `200 {items: PitchSummary[], next}`, `private, no-store` | `city_not_found` 404 |
+| `GET /v1/cities/{cityId}/pitches` | `listCityPitches` | — | default | query `kind`, `surface`, `format`, `free`, `q`, `cursor`, `limit` → `200 {items: PitchSummary[], next_cursor}`, `private, no-store` | `city_not_found` 404 |
 | `GET /v1/pitches/nearby` | `findNearbyPitches` | — | default | query `city_id`, `lat`, `lon` → `200 {items: [PitchSummary + distance_m]}` (≤ 150 м, §3.2) | `city_not_found` 404 |
 | `GET /v1/pitches/{pitchId}` | `getPitch` | — | default | → `200 Pitch` | `not_found` 404 |
 | `POST /v1/pitches` | `createPitch` | да | `pitch_write` | `PitchCreate` → `201 Pitch`, `Location` | `city_not_found` 422, `not_captain` 403, `too_far_from_city` 422, `district_not_found` 422, `too_many_pending` 409, `identity.restricted` 403 |
 | `PATCH /v1/pitches/{pitchId}` | `updateMyPendingPitch` | да | `pitch_write` | `PitchUpdate` → `200 Pitch` | `not_found` 404 (не автор), `not_pending` 409, `too_far_from_city`, `district_not_found` 422, `identity.restricted` 403 |
-| `GET /v1/me/pitches` | `listMyPitches` | — | default | `cursor`, `limit` → `200 {items: PitchSummary[], next}` | — |
+| `GET /v1/me/pitches` | `listMyPitches` | — | default | `cursor`, `limit` → `200 {items: PitchSummary[], next_cursor}` | — |
 | `POST /v1/pitches/{pitchId}/edit-proposals` | `proposePitchEdit` | да | `pitch_write` | `{changes: PitchUpdate}` → `201 PitchEditProposal` | `not_found` 404, `not_published` 409, `not_captain` 403, `edit_pending_exists` 409, `nothing_to_change` 422, `identity.restricted` 403 |
-| `GET /v1/me/pitch-edit-proposals` | `listMyPitchEditProposals` | — | default | `cursor`, `limit` → `200 {items: PitchEditProposal[], next}` | — |
+| `GET /v1/me/pitch-edit-proposals` | `listMyPitchEditProposals` | — | default | `cursor`, `limit` → `200 {items: PitchEditProposal[], next_cursor}` | — |
 | `POST /v1/pitch-edit-proposals/{proposalId}/withdraw` | `withdrawPitchEditProposal` | да | `pitch_write` | → `200 PitchEditProposal` | `proposal_not_found` 404, `proposal_closed` 409 |
-| `POST /v1/pitches/{pitchId}/photos/uploads` | `startPitchPhotoUpload` | да | `media_upload` | `UploadRequest` → `201 UploadTicket` | `not_found` 404, `not_captain` 403, `photo_limit` 409, `media.*` (`OwnerCodes`) |
-| `POST /v1/pitches/{pitchId}/photos` | `attachPitchPhoto` | да | `pitch_write` | `{upload_id}` → `200 Pitch` | `photo_limit` 409, `not_captain` 403, `media.upload_incomplete` 409, `media.upload_expired` 410, `media.object_unavailable` 409 |
+| `POST /v1/pitches/{pitchId}/photos/uploads` | `startPitchPhotoUpload` | да | `media_upload` | `UploadRequest` → `201 UploadTicket` | `not_found` 404, `not_captain` 403, `not_published` 409 (поле отклонено, закрыто или слито — план R18), `photo_limit` 409, `media.*` (`OwnerCodes`) |
+| `POST /v1/pitches/{pitchId}/photos` | `attachPitchPhoto` | да | `pitch_write` | `{upload_id}` → `200 Pitch` | `photo_limit` 409, `not_captain` 403, `not_published` 409 (R18), `media.upload_incomplete` 409, `media.upload_expired` 410, `media.object_unavailable` 409 |
 | `DELETE /v1/pitches/{pitchId}/photos/{photoId}` | `deletePitchPhoto` | да | `pitch_write` | → `200 Pitch` | `photo_not_found` 404 |
 | `POST /v1/pitches/{pitchId}/photos/{photoId}/reports` | `reportPitchPhoto` | да | `photo_report` | `{reason_code, comment?}` → `202 {status: received}` (и при повторе той же пары, пока её жалоба открыта, — без новой строки; после решения «оставить» — новая жалоба, §3.5.2) | `not_found` 404 (поле не видно), `photo_not_found` 404 |
 
@@ -762,7 +780,13 @@ Public: `pitches.not_found` 404, `pitches.city_not_found` 404/422, `pitches.not_
 `pitches.too_far_from_city` 422, `pitches.district_not_found` 422, `pitches.too_many_pending` 409,
 `pitches.not_pending` 409, `pitches.not_published` 409, `pitches.edit_pending_exists` 409,
 `pitches.nothing_to_change` 422, `pitches.proposal_not_found` 404, `pitches.proposal_closed` 409,
-`pitches.photo_limit` 409, `pitches.photo_not_found` 404. Admin — §7.2. Константы и списки `pitches.PublicCodes`,
+`pitches.photo_limit` 409, `pitches.photo_not_found` 404. Admin (план R10; операции — §7.2): `pitches.not_found`
+404, `pitches.proposal_not_found` 404, `pitches.photo_not_found` 404, `pitches.version_conflict` 409,
+`pitches.invalid_transition` 409, `pitches.proposal_closed` 409, `pitches.self_action` 409,
+`pitches.confirm_mismatch` 422, `pitches.merge_invalid` 422, `pitches.district_not_found` 422,
+`pitches.too_far_from_city` 422, `pitches.nothing_to_change` 422 (принятие предложения, у которого всё совпало с
+текущим); `updatePitchAdmin` без реальных изменений — `200` без записи, аудита и события (как пустой патч
+`players`). Константы и списки `pitches.PublicCodes`,
 `pitches.AdminCodes` со стражами в обе стороны (`TestPitchesPublicCodesDocumented`,
 `TestPitchesAdminCodesDocumented`), префикс `pitches.` — в `TestAdminCodePrefixesKnown`; тексты `errors.<код>` — в
 `apps/web/messages` и `apps/admin/messages` (`.claude/rules/contracts.md`).
@@ -831,18 +855,21 @@ U5 (Р29): публикация, отклонение своего поля и �
 ### 7.3. Экраны (`apps/admin`, правила `admin`, `admin-ui`; новое правило `admin-pitches`)
 
 - Пункт меню «Площадки» в «Очереди» со счётчиком (макет 07) → `/pitches`: таблица «Площадка · Добавил · Город ·
-  Флаг · Ждёт», вкладки «Новые» / «Правки» / «Новые фото» / «Жалобы на фото» / «Все», фильтры город и флаг, поиск.
-  Флаг «чисто» — зелёный, остальные — жёлтые (макет). Вкладки фото без хранилища скрыты (`photos_available: false`).
-- Элемент «Новые фото» (П8): название поля, миниатюры непросмотренных фото с ником добавившего и временем; у каждой —
-  «Снять» (диалог причины), внизу — «Оставить все» (`reviewPitchPhotos` с id показанных фото). Элемент «Жалоба на
-  фото» (П9): фото крупно, число жалоб, причины с количеством; комментарии — только при праве
-  `pitches.photo_reports.read` (`listPitchPhotoReports`, Р36); «Снять» или «Оставить»
-  (`dismissPitchPhotoReports` с `created_at` самой новой показанной жалобы). «Принять и опубликовать» в карточке
+  Флаг · Ждёт», вкладки «Все» (первая) / «Новые» / «Правки» / «Новые фото» / «Жалобы на фото», фильтры город и флаг,
+  поиск. Флаг «чисто» — зелёный, остальные — жёлтые (макет). Вкладки фото без хранилища скрыты
+  (`photos_available: false`).
+- **Решения по фото и жалобам — в карточке поля, не в строке очереди** (решение контроллера по Task 12: одно место
+  решения; «показанные» — фото и жалобы, отрисованные карточкой). Строка очереди элементов «Новые фото» (П8) и «Жалоба
+  на фото» (П9) показывает миниатюры (у `photos` — непросмотренные фото с ником добавившего и временем; у
+  `photo_report` — фото, число жалоб, причины с количеством) и «Открыть» → карточка. В карточке: у каждого
+  непросмотренного фото — «Снять» (диалог причины), «Оставить все» (`reviewPitchPhotos` с id показанных фото); у фото с
+  жалобами — комментарии только при праве `pitches.photo_reports.read` (`listPitchPhotoReports`, Р36), «Снять» или
+  «Оставить» (`dismissPitchPhotoReports` с `created_at` самой новой показанной жалобы). «Принять и опубликовать»
   передаёт id фото, показанных в карточке (§3.5.1).
   Подсказка у причины `people`: «Фото с человеком по обращению снимаем в течение суток».
 - Карточка `/pitches/:id`: поля, фото (снять — диалог причины; без хранилища блока фото нет, §7.4), блок «Что нашёл
   алгоритм» / «Замечаний нет» по флагам, «Похожие рядом» с расстоянием, координаты и ссылка «Открыть на карте» —
-  Яндекс.Карты по координатам в новой вкладке (Р27, Р32: шаблон ссылки — одна константа). Подвал: «Принять и
+  OpenStreetMap по координатам в новой вкладке (Р27, Р32: шаблон ссылки — одна константа). Подвал: «Принять и
   опубликовать», «Отклонить» (диалог: причина, комментарий; при флаге «дубль рядом» причина `duplicate` выбрана
   заранее); подпись «Тому, кто добавил, придёт решение с причиной. Отклонённая площадка остаётся видна только ему». У
   опубликованного — «Изменить», «Закрыть поле».
@@ -994,7 +1021,8 @@ type PitchAccess interface {
 - **Видимость** — матрица «автор / «по делу» (тестовый порт) / капитан города / посторонний» × все статусы → поля или
   `404`; `rejection` только автору (подсадка: отдавать причину отказа всем).
 - **Список города** — только `published` (подсадка: забыть фильтр статуса); фильтры и поиск по `normalize_text`
-  (регистр, `ё`, латинские двойники).
+  (регистр, `ё`, латинские двойники) и по NFKC-ключу `0031` («Школа №25» ↔ «Школа No25», не «школа 25»). Локаль
+  публичных ручек — `""` (операции pitches `Accept-Language` не объявляют), а не `i18n.Negotiate`.
 - **Создание** — нет допуска → `403`; санкция `captain` → `403 identity.restricted` (и у
   `updateMyPendingPitch`); 75 км ± 1 м; архивный район → `422`; `free: true` при цене → `422 conflict`; цена 0 и
   10¹⁰ + 1 → `422`; валюта — страны города, клиентская игнорируется (её нет в схеме); шестое поле на проверке → `409`; два
@@ -1031,8 +1059,8 @@ type PitchAccess interface {
   строки нет, ответ тот же `202` (подсадка: убрать `ON CONFLICT`); жалоба → «оставить» → жалоба той же пары — новая
   строка и элемент `photo_report` с одной открытой жалобой (подсадка: уникальность пары без `WHERE resolved_at IS
   NULL`; R1-I3); жалобы двух игроков — один элемент с числом 2; поле не видно — `404`; санкция `captain` не мешает;
-  11-я жалоба за час → `429`; комментарий с переводом строки, bidi или невидимым символом → `422 format`, «обычный»
-  текст с ником и цифрами проходит (r1-m3); «оставить» — `resolved_at`, комментарии стёрты, в аудите нет
+  6-я жалоба подряд → `429` (класс `photo_report`: 10 в час, всплеск 5 — всплеск кончается раньше часового
+  предела); комментарий с переводом строки, bidi или невидимым символом → `422 format`, «обычный» текст с ником и цифрами проходит (r1-m3); «оставить» — `resolved_at`, комментарии стёрты, в аудите нет
   комментариев; барьер (R1-I2): модератор читает жалобы → подаётся новая → `dismiss` с прежним `reported_until` — новая
   жалоба открыта, элемент в очереди (подсадка: закрывать все открытые); «снять» — строки жалоб ушли каскадом; две
   параллельные жалобы на одно фото через барьер — без `500`.
@@ -1040,7 +1068,7 @@ type PitchAccess interface {
   поля» на уровне базы (тест миграции: нарушение → 23514).
 - **Слияние** — `202` у владельца и админа; модератор → `403 auth.forbidden` и не подтверждает чужой запрос;
   подтверждение инициатором → `409 platform.approval_self`; изменение версии любого поля до подтверждения → `failed`
-  (`stale`); встречные слияния A→B и B→A — одно исполняется, второе `failed`, без `40P01`; цепочки нет; события и
+  (`stale`); встречные слияния A→B и B→A — одно исполняется, второе `failed`, без `40P01`; события и
   аудит; `can_merge` в `AdminPitch` по роли.
 - **`UseInTx`** — `pending` чужим → `ErrPitchUnavailable`; отклонение ждёт транзакцию с `FOR SHARE` (барьер).
 - **U5** — `self_action` на публикации своего поля и решении своего предложения; связь, внесённая во время решения,
@@ -1071,17 +1099,22 @@ type PitchAccess interface {
   `lockForDecision` пускают при `!= Deny`, `results.reports.annul` уже в `TestCityBound`.
 - Каскад `pitch_photos → pitch_photo_reports` при `DELETE` фото ролями `api`, `admin`, `worker` без права `DELETE` на
   жалобы (ссылочный триггер — от имени владельца таблицы, ожидаем успех) — случай в `grants_test.go`.
-- Формат ссылки Яндекс.Карт `https://yandex.ru/maps/?pt=<lon>,<lat>&z=17&l=map` (порядок «долгота, широта») — сверить
-  с документацией Яндекса при реализации.
+- Формат ссылки OpenStreetMap `https://www.openstreetmap.org/?mlat=<lat>&mlon=<lon>#map=17/<lat>/<lon>` (порядок
+  «широта, долгота»; Р32, решение пользователя 08.12 — вместо Яндекс.Карт) — сверить с документацией OSM при
+  реализации.
 - Обложки списка: `media.Service.Images(ctx, ids)` — пакетное чтение есть (`media/read.go`); проверить план запроса
   на 500 id (`media_read_objects` с вариантами).
 - `geo.Service.City` отдаёт районы без архивных и `location` центра (спека geo §4.1) — проверено по спеке, не по
   коду ответа: убедиться, что `District` не содержит архивных и в методе без локали (`locale = ""`).
 - Путь `GET /v1/pitches/nearby` рядом с `/v1/pitches/{pitchId}` — прецедент `/v1/cities/nearest` и
   `/v1/cities/{cityId}` уже работает в контракте и роутере; повторить проверку валидатора на новом пути.
-- Поведение `normalize_text` для сравнения `confirm` с названием (кавычки «», `№`).
+- ~~Поведение `normalize_text` для сравнения `confirm` с названием (кавычки «», `№`)~~ — решено планом: кавычки
+  выбрасываются, `№` до нормализации проходит через NFKC (→ «No»), сверка — тем же выражением, что ключ (§3.10 п. 3,
+  R8, `0031`).
 
 ## 14. Правка других документов (в коммитах плана)
+
+**Исполнено** планом pitches (Task 13, 08.12): все пункты ниже, кроме ответа нативщику — его отправляет пользователь.
 
 - Спека бэкенда: §4.1 (таблицы `pitch_photos`, `pitch_edit_proposals`, представление `pitches_read_pitches`), §4.2
   (имя примера), §4.4 (пара `matches → pitches/intx.UseInTx` — пометкой «вводит план matches»), §4.6 (каталог событий
@@ -1148,7 +1181,7 @@ type PitchAccess interface {
    элементами «новые фото» и «жалоба на фото» (П8, П9), решения, правка и закрытие, «оставить»/«снять» фото, действие
    `pitches.merge` («вдвоём») в `approvals`, U5, админские ручки.
 4. **P-4 Экраны админки**: «Площадки» (очередь со вкладками фото, карточка, предложение, диалоги; кнопка слияния или
-   подсказка по `can_merge`; ссылка на Яндекс.Карты), подписи `approvals.actions`.
+   подсказка по `can_merge`; ссылка на OpenStreetMap), подписи `approvals.actions`.
 5. **P-5 Стенд и живая проверка фото.** Критерии готовности:
    - стенд (деплой — по разрешению пользователя): очередь, публикация, отклонение с причиной `duplicate`, предложение
      правки, слияние вдвоём двумя учётками (админ + владелец); фото — `503 media.unavailable`, флага «нет фото» нет;

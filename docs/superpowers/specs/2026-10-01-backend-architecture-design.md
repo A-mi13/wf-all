@@ -91,7 +91,7 @@ backend/internal/<модуль>/
 | `media` | media_objects, media_uploads, media_variants; экспортированное представление media_read_objects (миграция `0028`, спека media §5) | билеты загрузки, проверка типа по содержимому, перекодирование в WebP, отдача публичного с домена медиа и закрытого подписанной ссылкой, удаление и чистка файлов, S3-реализация `platform/blob` (спека `docs/superpowers/specs/2026-11-18-media-design.md`) |
 | `economy` | wallets, ledger_entries, subscriptions, catalog_items, user_inventory, team_inventory, achievements, user_achievements, lootbox_*, quests, user_quests, referrals | очки и кредиты (двойная запись), каталог (аватары-архетипы, гербы, рамки), инвентарь, права на платные опции, подписки через IAP, достижения, задания, рефералы |
 | `players` | player_profiles, player_public_consents; экспортированное представление players_read_profiles (миграция `0029`, спека players §5) | карточка игрока: позиции, заявленный и подтверждённый уровень, «Имя» (`display_name` переехал из `users`), нога, рост, номер, клуб, девиз, выбранный аватар, предпочитаемое время, показ возраста; видимость карточки и журнал согласий на распространение, публичная карточка по нику (спека `docs/superpowers/specs/2026-12-01-players-design.md`) |
-| `pitches` | pitches | поля, покрытия, обувь, дубли в радиусе 150 м, слияние, модерация |
+| `pitches` | pitches, pitch_photos, pitch_edit_proposals, pitch_photo_reports; функция nearby_pitches(); экспортированное представление pitches_read_pitches (миграции `0030`, `0031`, спека pitches §5) | поля, покрытия, обувь, дубли в радиусе 150 м, предложения правки, фото поля (цель media `pitch_photo`) и их пост-модерация, слияние вдвоём, модерация; **жалобы на фото полей — временно** (`pitch_photo_reports`): данные и элемент очереди заберёт `moderation`, перенос описывает его спека (спека `docs/superpowers/specs/2026-12-03-pitches-design.md`, П9) |
 | `teams` | teams, team_slug_history, team_members, team_join_requests, captaincy_transfers | команды, нейминг, состав, заявки и приглашения, капитанство (испытательный срок, передача, вице, пропажа капитана, смена города капитаном); заявка в капитаны — у `identity` (спека identity §2.3) |
 | `matches` | matches, match_slots, match_participants, match_comments, challenges, challenge_responses, position_reservations | матчи трёх типов, видимость, слоты и позиции, запись, лист ожидания, явка, возрастные пороги, расчёт аренды, жизненный цикл, вызовы, сменный вратарь, брони позиций, комментарии |
 | `results` | match_reports, match_events, match_votes, match_ratings | протокол в три экрана, подтверждение соперником, окно оспаривания, споры, голосование, оценки, античит протокола |
@@ -100,7 +100,7 @@ backend/internal/<модуль>/
 | `competitions` | competitions, competition_teams | турниры, сетки, таблицы |
 | `predictions` | predictions | прогнозы за заработанные очки |
 | `chat` | новые таблицы (спека `chat`) | чат матча и команды |
-| `moderation` | abuse_reports, sanctions, anomaly_flags | жалобы, решения о санкциях, очереди аномалий |
+| `moderation` | abuse_reports, sanctions, anomaly_flags | жалобы (жалобы на фото полей до него — у `pitches`, затем переезжают сюда), решения о санкциях, очереди аномалий |
 | `notify` | notifications, notification_preferences, notification_settings, push_tokens | входящие, пуши, письма-уведомления, категории, тихие часы |
 | `ads` | ad_placements, ad_dismissals | рекламные блоки |
 | `platform` | audit_log, outbox, event_inbox, event_cursors, idempotency_keys, staff_idempotency_keys, feature_flags, rate_limits, humancheck_spent, app_versions, approvals, river_* | общие механизмы (§6), минимальная версия приложения (`platform/appversion`, спека `geo` §3.5), каталог прав сотрудников (`platform/perm`) и подтверждение вдвоём (`platform/approvals`, §4.4) |
@@ -116,7 +116,7 @@ backend/internal/<модуль>/
 через интерфейсы здесь не работают, поэтому чтение устроено так:
 
 - **Экспортированные представления.** Владелец публикует SQL-представления — свой
-  контракт чтения: `<модуль>_read_<имя>` (например, `geo_read_city_settings`, `pitches_read_public`,
+  контракт чтения: `<модуль>_read_<имя>` (например, `geo_read_city_settings`, `pitches_read_pitches`,
   `matches_read_feed`). Представление стабильно: удалить или переименовать колонку — то
   же, что сломать API модуля. В карте владения представление помечено как
   экспортированное.
@@ -184,7 +184,8 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 | Ставка прогноза | `predictions` → `economy/intx.DebitInTx` |
 | Протокол: явка и самоподтверждение участников | `results` → `matches/intx.SetAttendanceInTx` |
 | Протокол принят или истёк: статус матча | `results` → `matches/intx.SetOutcomeInTx` |
-| Файлы владельца: прикрепление загрузки, прямая загрузка, открепление, снятие | `economy`, `pitches`, `moderation`, `results`, поддержка, `chat` → `media/intx.{AttachInTx,CreateDirectInTx,DetachInTx,TakeDownInTx}` (спека media §2.3); пары в `archtest.IntxPairs` добавляют **планы владельцев** вместе со своим кодом (план media R11, 26.11): после плана `media` пар нет, место «поддержки» в `archtest.Layers` решает её спека |
+| Файлы владельца: прикрепление загрузки, прямая загрузка, открепление, снятие | `economy`, `pitches`, `moderation`, `results`, поддержка, `chat` → `media/intx.{AttachInTx,CreateDirectInTx,DetachInTx,TakeDownInTx}` (спека media §2.3); пары в `archtest.IntxPairs` добавляют **планы владельцев** вместе со своим кодом (план media R11, 26.11); первая пара — `{"pitches", "media"}` (план pitches: фото поля — прикрепить, открепить, снять), место «поддержки» в `archtest.Layers` решает её спека |
+| Матч на поле: статус поля под `FOR SHARE` при создании и переносе матча (спека pitches §3.9, §10.2) | `matches` → `pitches/intx.UseInTx` — **пару `{"matches", "pitches"}` в `archtest.IntxPairs` и код вводит план `matches`**; здесь — контракт (спека pitches §10.2) |
 
 - Список расширяется только правкой этой спеки (или спеки модуля со ссылкой сюда) —
   страж §12.3.
@@ -224,7 +225,9 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 
 Имя — `<модуль>.<факт в прошедшем времени>`. Payload — только идентификаторы и
 непрофильные значения; персональных данных (почта, телефон, дата рождения) в событиях
-нет. Полный каталог — в спеке каждого модуля (`geo` — спека `geo` §6, `identity` — спека identity §8.1); опорные
+нет. Полный каталог — в спеке каждого модуля (`geo` — спека `geo` §6, `identity` — спека identity §8.1,
+`pitches` — спека pitches §9: `submitted`, `published`, `rejected`, `changed`, `closed`, `merged`, `edit_proposed`,
+`edit_decided`); опорные
 события:
 
 | Событие | Кто слушает |
@@ -235,6 +238,7 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 | `teams.member_joined`, `teams.member_left` | notify, stats |
 | `teams.captain_changed` | notify, stats |
 | `pitches.merged` | matches (перевесить матчи) |
+| `pitches.rejected`, `pitches.closed` | matches (закрыть матчи на поле), notify |
 | `matches.published` | notify (составу, городу по фильтрам), stats |
 | `matches.roster_changed` | notify («осталось 2») — доли и `confirmed` пересчитываются в транзакции записи, не по событию |
 | `matches.cancelled` | notify (сразу, мимо тихих часов), reputation, stats |
@@ -455,7 +459,7 @@ strict-хендлер. Ошибки механизмов — `httpx.ProblemError
   повторяет запрос с решением в заголовке `X-WF-Humancheck`. Middleware только кладёт решение
   в `ctx`; проверяет его `humancheck.Require` в сценарии модуля, когда потребовал риск, — без
   требования решение не тратится.
-- Сторонний провайдер (Cloudflare Turnstile, Yandex SmartCaptcha, hCaptcha) — ещё одна
+- Сторонний провайдер (Cloudflare Turnstile, hCaptcha) — ещё одна
   реализация интерфейса, включается флагом по стране; доступность и условия — проверить
   при подключении.
 - Остальные слои: блок-лист одноразовых почтовых доменов (обновляемый файл), скрытое поле и
@@ -572,10 +576,10 @@ strict-хендлер. Ошибки механизмов — `httpx.ProblemError
 - `pitch_kind` — `outdoor`, `indoor` (зал, манеж), `covered`.
 - `pitch_surface` — `artificial`, `natural`, `ground`, `parquet`, `asphalt`, `sand` +
   новые `rubber` (резиновая крошка, наливное) и `sport_floor` (синтетика зала: ПВХ,
-  полиуретан). Окончательный список — в спеке `pitches`.
+  полиуретан). Список окончательный — спека pitches §3.7 (миграция `0030`).
 - Обувь — чистая функция в `pitches/internal/domain`: (покрытие, тип) → набор классов
-  (`fg_sg`, `ag`, `tf`, `ic`, `barefoot_sand` — точный набор в спеке `pitches`). API отдаёт
-  ключи, тексты — в локалях клиентов.
+  `fg_sg`, `ag`, `tf`, `ic`, `barefoot_sand`, первый — рекомендованный; таблица всех сочетаний — спека pitches §3.7,
+  обёртка для других модулей — `pitches.Shoes`. API отдаёт ключи, тексты — в локалях клиентов.
 - Покрытие, тип и обувь — на карточке матча и в напоминании; в ленте — фильтры по типу и
   покрытию.
 
@@ -897,8 +901,8 @@ River-клиент admin-api под ролью `admin` (5 исполнителе
 | identity | `role_assignments`: `role_name` — только `captain`, `role_scope` — только `city` (миграция `0020`). План I-2: `0024_identity_status` — значение `pending_deletion` в `user_status` (отдельной миграцией без транзакции); `0025_identity` — `users.email NOT NULL`, − CHECK `users_contact_present`, + `version`, CHECK `users_email_format`, поля удаления; новые `credentials`, `auth_codes`, `auth_challenges`, `refresh_tokens`, `security_events`, `user_identities`, `passkeys`, `user_mfa`, `user_recovery_codes`, `mfa_resets`, `consents`, `devices`, `device_accounts`, `user_restrictions`, `staff_player_links` (владелец — `staff`); `sessions` перестроена (строка = вход; сессии сотрудников — свои, `staff_sessions`); `captain_applications` переходит к `identity`; `0026_identity_deletion` — `users.status_before_deletion`, `birth_date` NULL только у `deleted`, затирание ПД удалённых до неё (спека identity §5.1–§5.3). План I-4: `0027_identity_captaincy` — представление `identity_read_auth_method_usage`, индексы очереди и истории заявок, `banned` в `status_before_deletion`, живой код смены почты по `(purpose, user_id, email)` (спека identity §0.2) |
 | staff | миграция `0020_staff.sql`: `staff_accounts`, `staff_roles`, `staff_role_cities`, `staff_mfa`, `staff_recovery_codes`, `staff_invites`, `staff_sessions` (спека сотрудников §3.1) |
 | players | **исполнено** миграцией `0029_players.sql` (план players, Task 2): тип `play_time`, `player_profiles`, `player_public_consents`; игровые поля (включая `display_name`) перенесены из `users` одной транзакцией «создать → скопировать → удалить»; `identity_read_users` + `adult`, `age_years`; представление `players_read_profiles`; флаг `players_public_profiles` (спека players §5, `backend/migrations/README.md`) |
-| media | миграция `0028_media.sql` (план media): `media_objects`, `media_uploads`, `media_variants`, представление `media_read_objects`, CHECK пар «состояние — поля», права ролей (спека media §5); `pitches.photo_urls`, `catalog_items.asset_url`, `ad_placements.image_url` → ссылки на `media_objects` без FK — в спеках и планах владельцев |
-| pitches | новые значения `pitch_surface` (отдельная миграция) |
+| media | миграция `0028_media.sql` (план media): `media_objects`, `media_uploads`, `media_variants`, представление `media_read_objects`, CHECK пар «состояние — поля», права ролей (спека media §5); `pitches.photo_urls`, `catalog_items.asset_url`, `ad_placements.image_url` → ссылки на `media_objects` без FK — в спеках и планах владельцев (`pitches` — исполнено `0030`: колонка удалена, фото — `pitch_photos`) |
+| pitches | **исполнено** миграцией `0030_pitches.sql` (план pitches, Task 3): заготовка `0005` приведена одной транзакцией с предохранителем (таблица пуста) — тип `pitch_surface` пересоздан через `text` с `rubber`, `sport_floor` (отступление от «отдельной миграции без транзакции», спека pitches §1.5), статус `pitch_status`, решение модератора — сотрудник и снимок имени, CHECK пар «статус — поля», без триггера `updated_at`; новые `pitch_photos`, `pitch_edit_proposals`, `pitch_photo_reports`, `nearby_pitches()` заново, представление `pitches_read_pitches`; `0031_pitches_name_nfkc.sql` — ключ `name_normalized` по NFKC-копии названия (спека pitches §5, `backend/migrations/README.md`) |
 | teams | один источник испытательного срока: `captain_applications.is_probationary` vs `teams.is_probationary` — решение в спеке `teams` |
 | matches, results | колонка `version` у `matches` и `match_reports`; реестр «отдал / не отдал» — один источник: `payment_notes` (`reputation`) vs `match_participants.paid` — решение в спеке `reputation` |
 | chat | новые таблицы — в спеке `chat` |
@@ -983,7 +987,8 @@ geo 2/2: UI-фундамент админки (план `plans/2026-11-03-ui-fou
 покупки, лутбоксы) и план I-3 `identity` (соцвходы, ключи доступа) — в конце, ближе к выпуску в сторы. Платные опции
 в спеках `players`/`teams`/`matches` не выкидываются: описываются точкой проверки права, реализация — в `economy`.
 `players` сделан первым (спека `docs/superpowers/specs/2026-12-01-players-design.md`, план
-`docs/superpowers/plans/2026-12-01-players.md`).
+`docs/superpowers/plans/2026-12-01-players.md`), `pitches` — вторым (спека `docs/superpowers/specs/2026-12-03-pitches-design.md`,
+план `docs/superpowers/plans/2026-12-03-pitches.md`; пару `matches → pitches/intx` вводит план `matches`, §4.4).
 
 **Мобильный клиент (wf-native) не ждёт реализации: контракт первым.** Чтобы нативщик начал работу раньше кода:
 
