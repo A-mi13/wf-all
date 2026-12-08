@@ -32,6 +32,20 @@ type (
 	// ListFilter — фильтры listCityPitches (R2, R7): пустой срез и nil Free — без фильтра; Q — сырой ввод; Limit 1–500
 	// (≤ 0 — 100, больше — 500), Cursor — page v2.
 	ListFilter = app.ListFilter
+	// Proposal — своё предложение правки (схема PitchEditProposal): PitchName — текущее название поля, Changes — только
+	// изменённые поля (Patch.JSON — тело changes ответа); ProposalPage — страница, NextCursor nil — конец.
+	Proposal       = app.Proposal
+	ProposalPage   = app.ProposalPage
+	ProposalStatus = app.ProposalStatus
+)
+
+// Статусы предложения (enum pitch_edit_status).
+const (
+	ProposalPending   = app.ProposalPending
+	ProposalAccepted  = app.ProposalAccepted
+	ProposalRejected  = app.ProposalRejected
+	ProposalWithdrawn = app.ProposalWithdrawn
+	ProposalClosed    = app.ProposalClosed
 )
 
 // Service — сценарии игрока над полями (спека §3.1–§3.3, §3.6). Ошибки — *httpx.Error (ErrNotFound и др.; правило
@@ -50,6 +64,15 @@ type Service interface {
 	Nearby(ctx context.Context, p *auth.Principal, cityID uuid.UUID, at domain.Point, locale string) ([]NearbyPitch, error)
 	// ListMine — свои поля всех статусов, новые сверху (§3.6): курсор page v1, limit — page.Limit.
 	ListMine(ctx context.Context, userID uuid.UUID, cursor string, limit int, locale string) (SummaryPage, error)
+	// ProposeEdit — предложение правки опубликованного поля (§3.4 п. 2): одна db.InTx (FOR SHARE поля → правила →
+	// INSERT → pitches.edit_proposed). Не видно — ErrNotFound, не published — ErrNotPublished, всё совпало —
+	// ErrNothingToChange, своё открытое есть (и двойной клик — 23505) — ErrEditPendingExists; правило поля — 422 по
+	// body.changes.<поле>.
+	ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes domain.Patch) (Proposal, error)
+	// WithdrawProposal — отзыв своего (§3.4 п. 4): чужое или нет — ErrProposalNotFound, не pending — ErrProposalClosed.
+	WithdrawProposal(ctx context.Context, userID, proposalID uuid.UUID) (Proposal, error)
+	// ListMyProposals — свои предложения, новые сверху (§3.6): курсор page v1, limit — page.Limit.
+	ListMyProposals(ctx context.Context, userID uuid.UUID, cursor string, limit int) (ProposalPage, error)
 }
 
 // Deps — зависимости сервиса (cmd/api).
@@ -127,11 +150,35 @@ var codeErrors = []struct{ from, to error }{
 	{app.ErrTooManyPending, ErrTooManyPending},
 	{app.ErrNotPending, ErrNotPending},
 	{app.ErrBadQuery, errBadQuery},
+	{app.ErrNotPublished, ErrNotPublished},
+	{app.ErrEditPendingExists, ErrEditPendingExists},
+	{app.ErrNothingToChange, ErrNothingToChange},
+	{app.ErrProposalNotFound, ErrProposalNotFound},
+	{app.ErrProposalClosed, ErrProposalClosed},
+}
+
+func (s *service) ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes domain.Patch) (Proposal, error) {
+	out, err := s.a.ProposeEdit(ctx, p, pitchID, changes)
+	return out, clientErrorAt(err, "body.changes.")
+}
+
+func (s *service) WithdrawProposal(ctx context.Context, userID, proposalID uuid.UUID) (Proposal, error) {
+	out, err := s.a.WithdrawProposal(ctx, userID, proposalID)
+	return out, clientError(err)
+}
+
+func (s *service) ListMyProposals(ctx context.Context, userID uuid.UUID, cursor string, limit int) (ProposalPage, error) {
+	out, err := s.a.ListMyProposals(ctx, userID, cursor, limit)
+	return out, clientError(err)
 }
 
 // clientError — ошибка сценария в ответ клиенту: коды модуля, нарушение правила поля — 422 validation.failed по
 // body.<поле>; прочее — как есть (page.ErrBadCursor — 400; иное — 500, текст только в журнал сервера).
-func clientError(err error) error {
+func clientError(err error) error { return clientErrorAt(err, "body.") }
+
+// clientErrorAt — clientError с префиксом поля тела: у предложения правила полей — по body.changes.<поле> (контракт
+// proposePitchEdit).
+func clientErrorAt(err error, prefix string) error {
 	if err == nil {
 		return nil
 	}
@@ -141,7 +188,7 @@ func clientError(err error) error {
 		}
 	}
 	if fe, ok := errors.AsType[*domain.FieldError](err); ok {
-		return fieldProblem{field: "body." + fe.Field, rule: fe.Rule}
+		return fieldProblem{field: prefix + fe.Field, rule: fe.Rule}
 	}
 	return err
 }

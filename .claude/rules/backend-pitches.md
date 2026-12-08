@@ -74,3 +74,29 @@ paths:
   импортировать нельзя (`TestModuleImportsRespectBoundaries`): media-сервис тестов собирается из `platform/blob`
   (память + `DevSigner`), объекты — своим SQL (`helpers_test.go`). Точки у границы 150 м — `ST_Project` в SQL, у
   границы 75 км — гаверсинус домена.
+
+## Тексты поля (П10)
+
+- `name`, `address`, `note` хранятся в NFC «как ввели» (`domain.storeText` = `freetext.CleanNFC`: «№» остаётся «№»,
+  NFD собирается, крайние `unicode.IsSpace` обрезаны) — во всех точках: `ValidateNew`, `Merge`, `Diff` (сравнение «изменилось
+  ли» — с хранимой формой). Содержимое `freetext.Check` проверяет по NFKC-копии, длину — по хранимой форме (обрезка шире
+  `btrim` CHECK `0030` — CHECK не падает; страж `TestCreatePitchTextNFC`). Комментарии (жалоба, решения модератора) —
+  `freetext.Clean` (NFKC), `players` — тоже. Поиск и дубли — `normalize_text(name)` как есть: «№» и «No» дают один
+  ключ, «㎡» и надстрочные цифры — нет (отчёт П10, решение — у пользователя).
+
+## Предложения правок (Task 5)
+
+- **Предложить** (`ProposeEdit`): город поля — чтением до транзакции (`PitchCity`); в `db.InTx` — `SharePitch`
+  (`FOR SHARE` отдельным оператором) → карточка под замком → не видно (§3.6) — `404 not_found` раньше статуса и прав →
+  не `published` — `409 not_published` → допуск и санкция → `domain.Diff` (пусто — `422 nothing_to_change`) →
+  `domain.Merge` на слитом (75 км и район — только для присланного) → своё открытое (`own_open_proposal`) — `409
+  edit_pending_exists` → `InsertProposal` (`changes = Diff(...).JSON()`) → 23505 `pitch_edit_proposals_open_key` — тот
+  же `409` (двойной клик с разными ключами; страж `TestProposeEditDoubleClick` — внешняя транзакция держит
+  незакоммиченную строку пары) → `pitches.edit_proposed`. Правило поля — `422` по `body.changes.<поле>`
+  (`clientErrorAt`).
+- **Отозвать** (`WithdrawProposal`): поле предложения — чтением до замков (`MyProposalPitch`: чужое = нет строки =
+  `404 proposal_not_found`); в транзакции — `LockPitch` (`FOR UPDATE` поля, §3.13 п. 1) → `LockMyProposal` → не
+  `pending` — `409 proposal_closed` → `withdrawn`, `decided_at`, `version + 1`; события нет (спека §9).
+- **Мои предложения** (`ListMyProposals`): курсор v1 `(created_at, id)`, `page.Limit`, `pitch_name` — текущее название
+  поля; хранимые `changes` — тем же `domain.ParsePatch` (R3), не разобрались — 500 (не `422`: `FieldError` не
+  оборачивается `%w`). Индекса `(proposed_by, created_at)` в `0030` нет — при росте таблицы добавить миграцией.
