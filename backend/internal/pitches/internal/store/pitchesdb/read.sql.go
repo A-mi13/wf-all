@@ -337,10 +337,11 @@ func (q *Queries) NearbyPitches(ctx context.Context, arg NearbyPitchesParams) ([
 }
 
 const normalizeQuery = `-- name: NormalizeQuery :one
-SELECT normalize_text($1::text)::text AS q
+SELECT normalize_text(normalize($1::text, NFKC))::text AS q
 `
 
-// форма поиска q (R7): та же normalize_text, что у name_normalized; пустая — 400
+// форма поиска q (R7): то же выражение, что у name_normalized (0031) — normalize_text NFKC-копии; пустая — 400.
+// Любой ввод, сравниваемый с name_normalized, — через NFKC (правило модуля)
 func (q *Queries) NormalizeQuery(ctx context.Context, q_ string) (string, error) {
 	row := q.db.QueryRow(ctx, normalizeQuery, q_)
 	var q__2 string

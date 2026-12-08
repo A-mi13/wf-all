@@ -308,6 +308,10 @@ ORDER BY 1`
 func TestPitchesMigrationDown(t *testing.T) {
 	t.Parallel()
 	db := dbtest.New(t)
+	// форма — на версии 0030: следующие миграции (0031 — выражение name_normalized) её меняют
+	if err := migrateTo(t, db, pitchesVersion); err != nil {
+		t.Fatalf("down до 0030: %v", err)
+	}
 	up := snapshotOf(t, db, pitchesSnapshotSQL)
 	if err := migrateTo(t, db, playersVersion); err != nil {
 		t.Fatalf("down 0030 на пустой: %v", err)

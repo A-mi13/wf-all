@@ -27,8 +27,9 @@ SELECT pp.object_id, pp.added_by_user
  ORDER BY pp.created_at, pp.object_id;
 
 -- name: NormalizeQuery :one
--- форма поиска q (R7): та же normalize_text, что у name_normalized; пустая — 400
-SELECT normalize_text(@q::text)::text AS q;
+-- форма поиска q (R7): то же выражение, что у name_normalized (0031) — normalize_text NFKC-копии; пустая — 400.
+-- Любой ввод, сравниваемый с name_normalized, — через NFKC (правило модуля)
+SELECT normalize_text(normalize(@q::text, NFKC))::text AS q;
 
 -- name: ListCityPitches :many
 -- опубликованные поля города (спека §3.6): фильтры — пустой массив или NULL = без фильтра; format — поле принимает
