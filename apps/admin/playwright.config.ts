@@ -20,6 +20,7 @@ import {
   mailpitEnv,
   origin,
   PAIRS,
+  pitchesProject,
   type ProjectName,
   PUBLIC_API_URL,
   viteEnv,
@@ -124,6 +125,10 @@ if (geo) specs[geo].push('geo.spec.ts');
 // проекте: игроки и заявки в общей базе, счётчик очереди «Капитаны» — один на прогон.
 const identity = identityProject(projects);
 if (identity) specs[identity].push('identity-api.spec.ts', 'captaincy.spec.ts');
+// Фото площадок (pitches.spec.ts) — капитан через api, модератор в «Площадках»; хранилище — dev-Garage (без него
+// локально сценарий пропускается, при CI=true падает — photoScenario в e2e/env.ts).
+const pitches = pitchesProject(projects);
+if (pitches) specs[pitches].push('pitches.spec.ts');
 
 export default defineConfig({
   testDir: './e2e',

@@ -106,13 +106,13 @@ export class PublicApi {
 
   // Запрос; мутация с замком (token) — с новым Idempotency-Key. humancheck.required — решить задачу и повторить раз.
   async call<T = unknown>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     opts: { body?: unknown; token?: string; human?: string } = {},
   ): Promise<Res<T>> {
     const headers: Record<string, string> = {};
     if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
-    if (opts.token && method === 'POST') headers['Idempotency-Key'] = randomUUID();
+    if (opts.token && method !== 'GET') headers['Idempotency-Key'] = randomUUID();
     if (opts.human) headers['X-WF-Humancheck'] = opts.human;
     const r = await this.ctx.fetch(path, { method, headers, data: opts.body });
     const text = await r.text();
@@ -220,6 +220,11 @@ export class PublicApi {
     body: Record<string, string>,
   ): Promise<Res<{ id: string; status: string; code?: string; available_at?: string }>> {
     return this.call('POST', '/v1/captain-applications', { token: access(p), body });
+  }
+
+  // Токен доступа игрока — для запросов, которых нет среди методов клиента (поля и фото, pitches.spec.ts).
+  token(p: Player): string {
+    return access(p);
   }
 
   private remember(p: Player, r: AuthResult) {

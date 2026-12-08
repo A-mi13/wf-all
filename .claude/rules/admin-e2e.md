@@ -40,11 +40,17 @@ paths:
   идемпотентности на мутациях с замком, `403 humancheck.required` — решает PoW и повторяет, политику не ослабляет).
 - Файлы (план media, Task 11): **все три** бинарника — `admin-api`, `api` и воркер — собираются с тегом `wf_e2e`
   (тестовые цели `e2e_image`, `e2e_image_private` из `cmd/internal/mediapurposes/e2e.go` одинаковы у трёх, ручки
-  `/_e2e/media/*`); хранилище прогона — `fs` у трёх (`blobEnv` в `e2e/env.ts`: общий корень `.tools/e2e/blob`, один
-  одноразовый ключ подписи, `*_BLOB_FS_BASE_URL` = адрес публичного api 18184). dev-пути `POST /_blob/in` и
-  `GET /_media/{pub,priv}/…` отдаёт api прогона; CSP статики `prod` получает origin api в `img-src`. Сценария загрузки в
-  Playwright пока нет (тестовые ручки проверяют `TestMediaE2E`, `TestMediaE2EAdmin` в `backend:test`); живой прогон
-  ловит старт воркера с тегом и хранилищем (`media_storage=true` в строке «воркер запущен»).
+  `/_e2e/media/*`). Хранилище прогона (`blobEnv`, `blobMode` в `e2e/env.ts`) — по `WF_TEST_S3_ENDPOINT`, как у тестов
+  S3 в `backend:test`: задан (`bash scripts/s3.sh up` и `eval "$(bash scripts/s3.sh env)"` в той же оболочке, что
+  `./task admin:e2e`; в CI — шаг «Garage для тестов» job `e2e` в `admin.yml`, как в `backend.yml`) — **dev-Garage
+  (S3)** у трёх процессов: ключи `*_BLOB_S3_*` как у `deploy/server`, у каждого свой ключ доступа
+  (`WF_TEST_S3_<API|ADMIN|WORKER>_*`, права плана media R2), бакеты `wf-in|wf-pub|wf-priv`, публичные варианты —
+  `*_MEDIA_PUBLIC_BASE_URL` = сайт бакета `http://wf-pub.web.localhost:<WF_S3_WEB_PORT|13902>/` (`s3MediaBaseURL`; его
+  origin — в `img-src` CSP статики `prod`); нет ключа при заданном адресе — ошибка с именем переменной. Сырые
+  `WF_TEST_S3_*_KEY` затёрты у всех дочерних процессов (`RUN_SECRETS`). Без `WF_TEST_S3_*` — запасной **fs** (прогон без
+  Docker): общий корень `.tools/e2e/blob`, один ключ подписи, `*_BLOB_FS_BASE_URL` = api 18184 (пути `/_blob/in`,
+  `/_media/*` отдаёт api прогона, его origin — в `img-src`). Стражи выбора — `env.test.ts`. Живой прогон ловит старт
+  воркера с хранилищем (`media_storage=true` в строке «воркер запущен»).
 - Лимиты admin-api в прогоне — умолчания (`ADMIN_RATE_LIMITS` пустой у всех пар, страж `env.test.ts`): обход разделов
   `prod.spec` — живой страж `ratelimit.AdminRules` и класса фоновых `staff_background` (`backend-http.md`); расширенный
   лимит прогона спрятал бы их поломку (итоговое ревью I-4, I1).
@@ -83,6 +89,17 @@ paths:
   (4 условия «выполнено»), контакты с причиной, «Одобрить» → `permits` игрока, журнал `captain_application_approved` и
   `pii_read` (без почты); второй — «Отклонить» «Другое» с комментарием → письмо → повторная подача `409
   application_cooldown`; «Игроки» — поиск по почте → карточка без 2FA; без `securitypolicyviolation`.
+- `pitches.spec.ts` — фото площадок на dev-Garage, проект `pitchesProject` (= `identityProject`: prod — миниатюры с
+  сайта бакета под настоящей CSP). Только S3: `photoScenario()` — без `WF_TEST_S3_*` локально `skip`, при `CI=true` —
+  ошибка загрузки файла с причиной. Капитан: заявка через api → свой владелец (TOTP; слаг почты без «xxxxx-xxxxx» —
+  иначе почта в письме сойдёт за код приглашения) одобряет ручкой → **новый вход** (принципал api кэшируется по сессии
+  до 5 с — старый токен ещё без допуска) → `createPitch` → 3 фото: билет → форма POST прямо в Garage (поля билета,
+  файл последним) → `attachPitchPhoto` → воркер: `ready`, каждый вариант — `image/webp` с сайта бакета (`*.localhost` —
+  `node:http` на 127.0.0.1 с исходным Host) → 4-е — `409 pitches.photo_limit` → «Новые» → карточка (3 загруженные
+  миниатюры) → «Принять и опубликовать» → `deletePitchPhoto` (объект `detached` — `psql` под ролью admin по
+  `WF_E2E_ADMIN_DATABASE_URL`; варианты исчезают с сайта бакета — `media.purge` воркера) → новое фото → «Новые фото» →
+  «Оставить все» → жалоба второго игрока `202` → «Жалобы на фото» → «Снять» с причиной → фото нет в карточке и
+  `getPitch`, объект `taken_down`, варианты — 404; без `securitypolicyviolation`.
 - TOTP — `TotpDevice` (код шага один раз, иначе ждёт следующий), письма — `waitForMail` (фон admin-api шлёт не сразу);
   «письмо одно» — принято не раньше подтверждения и `expectMailCountStable` (~3 с опроса), а не одна проверка «сейчас
   одно».

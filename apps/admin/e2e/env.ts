@@ -102,6 +102,12 @@ export function identityProject(projects: readonly ProjectName[]): ProjectName |
   return geoProject(projects);
 }
 
+// Сценарий фото площадок (pitches.spec.ts): капитан и модератор — как у сценариев api, в том же проекте (общая база,
+// счётчик очереди «Площадки» один на прогон); prod — миниатюры с сайта бакета под настоящей CSP.
+export function pitchesProject(projects: readonly ProjectName[]): ProjectName | undefined {
+  return identityProject(projects);
+}
+
 // Публичный api прогона (cmd/api с тегом wf_e2e): свой порт, база wf_e2e под ролью api, без встроенного воркера —
 // письма с кодами ставит в очередь mail, отправляет воркер прогона (кольцо identity общее).
 export const PUBLIC_API = { port: 18184 } as const;
@@ -110,18 +116,80 @@ export const PUBLIC_API_URL = `http://127.0.0.1:${PUBLIC_API.port}`;
 export const E2E_LEGAL_DOCUMENTS =
   'terms=1.0.0|https://wf-e2e.test/legal/terms,privacy=1.0.0|https://wf-e2e.test/legal/privacy';
 
-// Хранилище прогона (спека media §6.3, §6.4): fs — один каталог у api, воркера и admin-api, пути /_blob и /_media
-// отдаёт публичный api прогона. Ключ подписи — один у трёх процессов (admin-api подписывает ссылки на закрытое, api их
-// проверяет); не секрет: fs живёт только в dev и e2e, прод-образ его отвергает (WF_BUILD_KIND=prod).
+// Хранилище прогона (спека media §6.3, §6.4). Режим — по WF_TEST_S3_ENDPOINT, как у тестов S3 в backend:test
+// (blobtest.S3Env): задан (`eval "$(bash scripts/s3.sh env)"`, в CI — шаг «Garage для тестов») — dev-Garage (S3), иначе
+// запасной fs (прогон без Docker; сценарий фото тогда не идёт — photoScenario).
+export type BlobMode = 'fs' | 's3';
+export function blobMode(env: NodeJS.ProcessEnv = process.env): BlobMode {
+  return env.WF_TEST_S3_ENDPOINT?.trim() ? 's3' : 'fs';
+}
+
+// fs — один каталог у api, воркера и admin-api, пути /_blob и /_media отдаёт публичный api прогона. Ключ подписи — один
+// у трёх процессов (admin-api подписывает ссылки на закрытое, api их проверяет); не секрет: fs живёт только в dev и
+// e2e, прод-образ его отвергает (WF_BUILD_KIND=prod).
 const E2E_BLOB_ROOT = path.join(ROOT, '.tools', 'e2e', 'blob');
 const E2E_BLOB_SIGN_KEY = Buffer.alloc(32, 'wf-e2e-blob-sign').toString('base64url');
-function blobEnv(prefix: 'API_' | 'ADMIN_' | 'WORKER_'): NodeJS.ProcessEnv {
+
+// S3 — dev-Garage scripts/s3.sh: бакеты wf-in, wf-pub, wf-priv; ключ доступа — свой у процесса (права плана media R2:
+// api и admin — in и чтение priv, воркер — все три), как у deploy/server; публичные варианты — сайт бакета wf-pub
+// (порт WF_S3_WEB_PORT, как у s3.sh и TestPitchPhotoE2ES3).
+const S3_ROLES = { API_: 'API', ADMIN_: 'ADMIN', WORKER_: 'WORKER' } as const;
+type BlobPrefix = keyof typeof S3_ROLES;
+const S3_KEY_NAMES = Object.values(S3_ROLES).flatMap((r) => [
+  `WF_TEST_S3_${r}_ACCESS_KEY`,
+  `WF_TEST_S3_${r}_SECRET_KEY`,
+]);
+
+// Адрес публичных вариантов на dev-Garage: сайт бакета wf-pub (корневой домен web.localhost в scripts/s3/garage.toml).
+export function s3MediaBaseURL(env: NodeJS.ProcessEnv = process.env): string {
+  return `http://wf-pub.web.localhost:${env.WF_S3_WEB_PORT?.trim() || '13902'}/`;
+}
+
+function s3Var(env: NodeJS.ProcessEnv, name: string): string {
+  const v = env[name];
+  if (!v) {
+    throw new Error(
+      `e2e: WF_TEST_S3_ENDPOINT задан, а ${name} пуст — eval "$(bash scripts/s3.sh env)" в той же оболочке, что ./task admin:e2e`,
+    );
+  }
+  return v;
+}
+
+function blobEnv(prefix: BlobPrefix): NodeJS.ProcessEnv {
+  const env = process.env;
+  if (blobMode(env) === 'fs') {
+    return {
+      [`${prefix}BLOB_BACKEND`]: 'fs',
+      [`${prefix}BLOB_FS_ROOT`]: E2E_BLOB_ROOT,
+      [`${prefix}BLOB_FS_BASE_URL`]: PUBLIC_API_URL,
+      [`${prefix}BLOB_DEV_SIGN_KEY`]: E2E_BLOB_SIGN_KEY,
+    };
+  }
+  const role = S3_ROLES[prefix];
   return {
-    [`${prefix}BLOB_BACKEND`]: 'fs',
-    [`${prefix}BLOB_FS_ROOT`]: E2E_BLOB_ROOT,
-    [`${prefix}BLOB_FS_BASE_URL`]: PUBLIC_API_URL,
-    [`${prefix}BLOB_DEV_SIGN_KEY`]: E2E_BLOB_SIGN_KEY,
+    [`${prefix}BLOB_BACKEND`]: 's3',
+    [`${prefix}BLOB_S3_ENDPOINT`]: s3Var(env, 'WF_TEST_S3_ENDPOINT'),
+    [`${prefix}BLOB_S3_PUBLIC_ENDPOINT`]: s3Var(env, 'WF_TEST_S3_PUBLIC_ENDPOINT'),
+    [`${prefix}BLOB_S3_REGION`]: s3Var(env, 'WF_TEST_S3_REGION'),
+    [`${prefix}BLOB_S3_BUCKET_IN`]: 'wf-in',
+    [`${prefix}BLOB_S3_BUCKET_PUB`]: 'wf-pub',
+    [`${prefix}BLOB_S3_BUCKET_PRIV`]: 'wf-priv',
+    [`${prefix}BLOB_S3_ACCESS_KEY`]: s3Var(env, `WF_TEST_S3_${role}_ACCESS_KEY`),
+    [`${prefix}BLOB_S3_SECRET_KEY`]: s3Var(env, `WF_TEST_S3_${role}_SECRET_KEY`),
+    [`${prefix}MEDIA_PUBLIC_BASE_URL`]: s3MediaBaseURL(env),
   };
+}
+
+// Сценарий фото (pitches.spec.ts) — только на S3: без Garage локально пропускается, при CI=true — ошибка с причиной
+// (как blobtest.S3Env: в CI шаг «Garage для тестов» обязан выставить переменные).
+export function photoScenario(env: NodeJS.ProcessEnv = process.env): 'run' | 'skip' {
+  if (blobMode(env) === 's3') return 'run';
+  if (env.CI === 'true') {
+    throw new Error(
+      'e2e: CI=true, но WF_TEST_S3_ENDPOINT пуст — шаг «Garage для тестов» не выставил переменные dev-Garage',
+    );
+  }
+  return 'skip';
 }
 
 // Проекты прогона: WF_E2E_PROJECTS (через запятую), по умолчанию DEFAULT_PROJECTS. CI — chromium,prod
@@ -154,7 +222,8 @@ export function cleanEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
 // identity (WF_E2E_IDENTITY_SECRET_KEYS, план I-2) — воркеру и api (одно кольцо: письма с кодами api собирает воркер)
 // под именами WORKER_IDENTITY_SECRET_KEYS и API_IDENTITY_SECRET_KEYS. База, сид токенов, ключи антибота и устройств
 // api (план I-4, Task 11) — только api, под именами API_*.
-const RUN_SECRETS = {
+// Ключи dev-Garage (WF_TEST_S3_<роль>_*_KEY) — так же: каждому процессу только его ключ под именем *_BLOB_S3_*.
+const RUN_SECRETS: Readonly<Record<string, string>> = {
   WF_E2E_STAFF_SECRET_KEYS: '',
   WF_E2E_ADMIN_DATABASE_URL: '',
   WF_E2E_WORKER_DATABASE_URL: '',
@@ -163,7 +232,8 @@ const RUN_SECRETS = {
   WF_E2E_JWT_SEEDS: '',
   WF_E2E_HUMANCHECK_KEYS: '',
   WF_E2E_DEVICE_KEYS: '',
-} as const;
+  ...Object.fromEntries(S3_KEY_NAMES.map((k) => [k, ''])),
+};
 
 function required(name: string): string {
   const v = process.env[name];

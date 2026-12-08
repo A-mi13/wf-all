@@ -126,6 +126,21 @@ export const KEYS = [
   'captains.title',
   'players.title',
   'nav.pitches',
+  // фото площадок на dev-Garage (pitches.spec.ts): очередь, карточка, решения по полю и фото
+  'pitches.table.label',
+  'pitches.table.open_label', // «Открыть: {name}»
+  'pitches.card.photo_alt', // «Фото от {author}»
+  'pitches.decision.publish',
+  'pitches.toasts.published',
+  'pitches.photos.keep_all',
+  'pitches.toasts.photos_reviewed',
+  'pitches.photos.take_down_label', // «Снять фото от {author}»
+  'pitches.reports.label', // «Жалобы на фото от {author}»
+  'pitches.take_down.title',
+  'pitches.take_down.submit',
+  'pitches.reason.code',
+  'pitches.take_down_codes.not_this_pitch',
+  'pitches.toasts.photo_taken_down',
 ] as const;
 
 export type Key = (typeof KEYS)[number];
