@@ -30,12 +30,14 @@ export function PitchesPage() {
   const search = effectiveSearch(raw, photosAvailable);
   if (session.status !== 'active') return null;
 
+  // «Все» — первой (как по умолчанию): на телефоне вкладки не прокручиваются, последняя пряталась за краем (ревью
+  // Task 11, m2)
   const tabs: TabItem[] = [
+    { value: ALL, label: t('tabs.all') },
     ...KINDS.filter((k) => photosAvailable || !PHOTO_KINDS.includes(k)).map((k) => ({
       value: k,
       label: t(`tabs.${k}`),
     })),
-    { value: ALL, label: t('tabs.all') },
   ];
 
   // Фильтры — в адрес: replace, чтобы «Назад» не листал каждый щелчок; пустые значения не пишутся.

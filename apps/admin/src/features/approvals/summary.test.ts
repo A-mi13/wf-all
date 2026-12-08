@@ -327,3 +327,42 @@ describe('identity.mfa_reset', () => {
     expect(s.mfaReset?.others).toEqual(['email', 'role']);
   });
 });
+
+// Слияние площадок (план pitches Task 12, R9): дубль и основное по id, причина и комментарий; служебные поля
+// (v, init_*, версии, city_id) не показываются; поля pitches.* у других действий не читаются.
+describe('pitches.merge', () => {
+  const merge = {
+    v: 1,
+    init_id: '0192f1c4-7a3e-7b21-9c5d-3e8f1a2b4c6d',
+    init_ver: 4,
+    source_id: '0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91',
+    target_id: '0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c92',
+    city_id: '3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47',
+    source_version: 3,
+    target_version: 7,
+    reason_code: 'duplicate',
+    comment: 'Одна и та же коробка',
+  };
+
+  test('дубль, основное, причина, комментарий', () => {
+    expect(summarizePayload(merge, 'pitches.merge')).toEqual({
+      pitchSourceId: merge.source_id,
+      pitchTargetId: merge.target_id,
+      reason: 'duplicate',
+      comment: 'Одна и та же коробка',
+    });
+  });
+
+  test('без причины и комментария, мусор — мимо', () => {
+    expect(
+      summarizePayload(
+        { ...merge, reason_code: 5, comment: '  ', target_id: null },
+        'pitches.merge',
+      ),
+    ).toEqual({ pitchSourceId: merge.source_id });
+  });
+
+  test('поля pitches.merge у staff.* не читаются', () => {
+    expect(summarizePayload(merge, 'staff.invite')).toEqual({ comment: 'Одна и та же коробка' });
+  });
+});

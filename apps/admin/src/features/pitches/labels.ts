@@ -71,3 +71,83 @@ export function usePitchLabels() {
       a.deleted || a.nickname === null ? t('deleted_author') : a.nickname,
   };
 }
+
+type RejectCode = components['schemas']['PitchRejectionCode'];
+type CloseCode = components['schemas']['PitchCloseCode'];
+type TakeDownCode = components['schemas']['PitchPhotoTakeDownCode'];
+type EditRejectCode = components['schemas']['PitchEditRejectionCode'];
+type MergeReason = components['schemas']['PitchMergeReason'];
+type EditStatus = components['schemas']['PitchEditStatus'];
+type Field = components['schemas']['PitchField'];
+
+// Коды решений (спека pitches §7.2, открытые enum): порядок — как в списке выбора.
+export const REJECT_CODES: readonly RejectCode[] = [
+  'duplicate',
+  'wrong_location',
+  'not_a_pitch',
+  'inappropriate',
+  'other',
+];
+export const CLOSE_CODES: readonly CloseCode[] = ['no_longer_exists', 'not_accessible', 'other'];
+export const TAKE_DOWN_CODES: readonly TakeDownCode[] = [
+  'not_this_pitch',
+  'people',
+  'inappropriate',
+  'other',
+];
+export const EDIT_REJECT_CODES: readonly EditRejectCode[] = [
+  'incorrect',
+  'no_change',
+  'inappropriate',
+  'other',
+];
+export const MERGE_REASONS: readonly MergeReason[] = ['duplicate', 'other'];
+const EDIT_STATUSES: readonly EditStatus[] = [
+  'pending',
+  'accepted',
+  'rejected',
+  'withdrawn',
+  'closed',
+];
+const EDIT_STATUS_TONE: Record<EditStatus, ChipTone> = {
+  pending: 'warning',
+  accepted: 'success',
+  rejected: 'danger',
+  withdrawn: 'neutral',
+  closed: 'neutral',
+};
+export const FIELDS: readonly Field[] = [
+  'name',
+  'address',
+  'location',
+  'district_id',
+  'surface',
+  'kind',
+  'formats',
+  'has_lighting',
+  'has_changing_rooms',
+  'has_parking',
+  'bookable',
+  'free',
+  'price_per_hour_minor',
+  'note',
+];
+
+// Подписи решений: причины отказа, закрытия, снятия фото, отказа по предложению, слияния; статус предложения; имя поля
+// предложения. Незнакомое значение — «Другое значение».
+export function useDecisionLabels() {
+  const t = useTranslations('pitches');
+  return {
+    reject: (c: string) => (isIn(REJECT_CODES)(c) ? t(`reject_codes.${c}`) : t('unknown')),
+    close: (c: string) => (isIn(CLOSE_CODES)(c) ? t(`close_codes.${c}`) : t('unknown')),
+    takeDown: (c: string) => (isIn(TAKE_DOWN_CODES)(c) ? t(`take_down_codes.${c}`) : t('unknown')),
+    editReject: (c: string) =>
+      isIn(EDIT_REJECT_CODES)(c) ? t(`edit_reject_codes.${c}`) : t('unknown'),
+    merge: (c: string) => (isIn(MERGE_REASONS)(c) ? t(`merge_reasons.${c}`) : t('unknown')),
+    field: (f: string) => (isIn(FIELDS)(f) ? t(`fields.${f}`) : t('unknown')),
+    editStatus: (s: string): { tone: ChipTone; text: string } =>
+      isIn(EDIT_STATUSES)(s)
+        ? { tone: EDIT_STATUS_TONE[s], text: t(`proposal_status.${s}`) }
+        : { tone: 'neutral', text: t('unknown') },
+  };
+}

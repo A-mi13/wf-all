@@ -17,8 +17,10 @@ import {
   photoReport,
   photosItem,
   pitchesServer,
+  PITCH_ID,
   pitchPhoto,
   reportItem,
+  SIMILAR_ID,
 } from '../test/pitches';
 import { problem } from '../test/problem';
 import { http, server } from '../test/server';
@@ -44,7 +46,8 @@ import { account, approval } from '../test/staff';
 //   чтение и очистка профиля (владелец, админ); модератору — только чтение (кадр «без права очистки»).
 // - pitches — «Площадки» (план pitches Task 11): очередь всех видов (новое поле с флагами и чистое, правка, новые
 //   фото, жалобы с «людьми»), карточка /pitches/<PITCH_ID> с флагами, похожими, фото и жалобой; права — чтение (и
-//   комментарии жалоб, кроме поддержки; модератору — scoped).
+//   комментарии жалоб, кроме поддержки; модератору — scoped); Task 12 — решения (moderate, слияние у админа — dual),
+//   предложение /pitches/edits/<PROPOSAL_ID>, слияние во «Входящих» /approvals.
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -250,8 +253,38 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
           photosItem({ since: ago(90 * MIN) }),
           reportItem({ since: ago(40 * MIN) }),
         ],
-        pitches: [adminPitch({ photos: [pitchPhoto({ created_at: ago(26 * 60 * MIN) })] })],
+        pitches: [
+          adminPitch({
+            photos: [pitchPhoto({ created_at: ago(26 * 60 * MIN) })],
+            can_merge: me?.role !== 'moderator',
+          }),
+          adminPitch({
+            id: SIMILAR_ID,
+            name: 'Коробка у школы 25',
+            status: 'published',
+            flags: [],
+          }),
+        ],
         reports: { [PHOTO_ID]: [photoReport({ created_at: ago(30 * MIN) })] },
+      });
+      // Task 12: слияние во «Входящих» — ссылки на оба поля (у дубля и основного — свои карточки)
+      approvalsServer({
+        incoming: [
+          approval({
+            id: '0193b2d6-1a2b-7c3d-8e4f-5a6b7c8d9e01',
+            action: 'pitches.merge',
+            permission: 'pitches.pitches.merge',
+            requested_at: ago(20 * MIN),
+            expires_at: ago(-(24 * 60 - 20) * MIN),
+            payload: {
+              v: 1,
+              source_id: PITCH_ID,
+              target_id: SIMILAR_ID,
+              reason_code: 'duplicate',
+              comment: 'Одна и та же коробка, добавлена дважды',
+            },
+          }),
+        ],
       });
       const scoped = me?.role === 'moderator';
       return (
@@ -261,6 +294,8 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
             ...me.permissions,
             'pitches.pitches.read': scoped ? 'scoped' : 'allow',
             'pitches.photo_reports.read': scoped ? 'scoped' : 'allow',
+            'pitches.pitches.moderate': scoped ? 'scoped' : 'allow',
+            ...(scoped ? {} : { 'pitches.pitches.merge': 'dual' as const }),
           },
         }
       );

@@ -66,7 +66,12 @@ export function QueueTable({
     {
       id: 'pitch',
       header: t('table.pitch'),
-      cell: (row) => <span className={styles.name}>{row.pitch.name}</span>,
+      cell: (row) => (
+        <span className={styles.stack}>
+          <span className={styles.name}>{row.pitch.name}</span>
+          <Thumbs row={row} />
+        </span>
+      ),
     },
     { id: 'author', header: t('table.author'), width: 'md', cell: author },
     { id: 'city', header: t('table.city'), width: 'md', cell: (row) => row.pitch.city_name },
@@ -134,6 +139,38 @@ export function QueueTable({
       dirty={dirty}
       onReset={onReset}
     />
+  );
+}
+
+// Миниатюры элемента фото (спека pitches §7.3): у «Новых фото» — непросмотренные фото с ником добавившего в подписи,
+// у жалобы — фото, на которое жалуются. Решения по ним — в карточке поля («Открыть»).
+function Thumbs({ row }: { row: Item }) {
+  const t = useTranslations('pitches');
+  const labels = usePitchLabels();
+  const photos =
+    row.kind === 'photos'
+      ? (row.photos ?? []).map((p) => ({
+          id: p.id,
+          url: p.image.variants.thumb?.url,
+          alt: t('card.photo_alt', { author: labels.author(p.added_by) }),
+        }))
+      : row.kind === 'photo_report' && row.photo
+        ? [
+            {
+              id: row.photo.id,
+              url: row.photo.image.variants.thumb?.url,
+              alt: t('table.reported_photo'),
+            },
+          ]
+        : [];
+  const shown = photos.filter((p) => p.url);
+  if (shown.length === 0) return null;
+  return (
+    <span className={styles.queueThumbs}>
+      {shown.map((p) => (
+        <img key={p.id} className={styles.queueThumb} src={p.url} alt={p.alt} />
+      ))}
+    </span>
   );
 }
 

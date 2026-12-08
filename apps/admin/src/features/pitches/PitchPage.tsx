@@ -1,14 +1,26 @@
-import { useParams } from '@tanstack/react-router';
-import { type ReactNode, useId } from 'react';
+import { useNavigate, useParams } from '@tanstack/react-router';
+import { type ReactNode, useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { isApiError } from '../../api/client';
 import type { components } from '../../api/gen/admin';
 import { useDateTime, useMoney } from '../../i18n/format';
-import { CopyButton, DataState, Icon, PageHeader, Skeleton, StatusChip } from '../../ui';
+import { paths } from '../../app/paths';
+import {
+  Button,
+  CopyButton,
+  DataState,
+  Icon,
+  PageHeader,
+  RelativeTime,
+  Skeleton,
+  StatusChip,
+} from '../../ui';
 import { CURRENCIES } from '../geo/currencies';
+import { DecisionBar } from './DecisionBar';
 import { FlagsBlock } from './FlagsBlock';
-import { usePitchLabels, useStatusView } from './labels';
+import { useDecisionLabels, usePitchLabels, useStatusView } from './labels';
 import { mapLink } from './mapLink';
+import { MergeDialog } from './MergeDialog';
 import { PhotoStrip } from './PhotoStrip';
 import { usePitch } from './queries';
 import { SimilarList } from './SimilarList';
@@ -18,11 +30,12 @@ type Pitch = components['schemas']['AdminPitch'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Карточка поля (спека pitches §7.3, §7.4; план pitches Task 11; вложенный адрес «Площадок» — право раздела проверяет
-// каркас, решает сервер) — только чтение: поля, «Что нашёл алгоритм» / «Замечаний нет», фото (без хранилища — нет
-// блока), «Похожие рядом», координаты и «Открыть на карте» (Яндекс.Карты в новой вкладке, Р32). Персональных данных в
-// карточке нет (ник — не контакт), причина чтения не нужна. 404 (нет поля, чужой город модератора) и id не uuid —
-// «не найдена или вне ваших городов». Решения (публикация, отказ, правка, слияние, фото) — Task 12.
+// Карточка поля (спека pitches §7.3, §7.4; планы pitches Task 11, 12; вложенный адрес «Площадок» — право раздела
+// проверяет каркас, решает сервер): поля, «Что нашёл алгоритм» / «Замечаний нет», фото (без хранилища — нет блока;
+// снять, «Оставить все», жалобы), «Похожие рядом» («Объединить с этой» при can_merge), координаты и «Открыть на карте»
+// (Яндекс.Карты в новой вкладке, Р32). Сбоку — решения (DecisionBar), итог прошлого решения, ссылка на основное поле у
+// объединённого, открытые предложения правки. Персональных данных в карточке нет (ник — не контакт), причина чтения
+// не нужна. 404 (нет поля, чужой город модератора) и id не uuid — «не найдена или вне ваших городов».
 export function PitchPage() {
   const params = useParams({ strict: false });
   const id = typeof params.pitchId === 'string' ? params.pitchId : '';
@@ -82,6 +95,9 @@ function PitchView({ pitch: p }: { pitch: Pitch }) {
       ? t('price_minor', { minor: p.price_per_hour_minor, currency: p.currency })
       : money(p.price_per_hour_minor, p.currency, exponent);
   };
+  // окно слияния: undefined — закрыто, '' — без выбора, id — «Объединить с этой»
+  const [mergeWith, setMergeWith] = useState<string | undefined>(undefined);
+  const canMerge = p.can_merge && (p.status === 'pending' || p.status === 'published');
   const { lat, lon } = p.location;
   const coords = `${lat}, ${lon}`;
 
@@ -147,8 +163,11 @@ function PitchView({ pitch: p }: { pitch: Pitch }) {
           </dl>
         </section>
         <div className={styles.side}>
+          <DecisionBar pitch={p} onMerge={() => setMergeWith('')} />
+          <DecisionInfo pitch={p} />
           <FlagsBlock pitch={p} />
-          <SimilarList items={p.similar} />
+          <SimilarList items={p.similar} onMerge={canMerge ? setMergeWith : undefined} />
+          <OpenProposals pitch={p} />
         </div>
         {p.photos_available && (
           <div className={styles.wide}>
@@ -156,6 +175,98 @@ function PitchView({ pitch: p }: { pitch: Pitch }) {
           </div>
         )}
       </div>
+      <MergeDialog pitch={p} initialTarget={mergeWith} onClose={() => setMergeWith(undefined)} />
     </div>
+  );
+}
+
+// Итог решения (decision): кто и когда проверил, причина и комментарий отказа, закрытие с причиной; у объединённого —
+// переход к основному полю (merged_into_id). Нечего показать (поле на проверке) — блока нет.
+function DecisionInfo({ pitch: p }: { pitch: Pitch }) {
+  const t = useTranslations('pitches.card');
+  const labels = useDecisionLabels();
+  const navigate = useNavigate();
+  const id = useId();
+  const d = p.decision;
+  const merged = p.status === 'merged' && p.merged_into_id !== null ? p.merged_into_id : null;
+  if (d.reviewed_at === null && d.closed_at === null && merged === null) return null;
+  return (
+    <section className={styles.card} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className={styles.blockTitle}>
+        {t('decision')}
+      </h2>
+      <dl className={styles.facts}>
+        {d.reviewed_at !== null && (
+          <>
+            <dt>{t('reviewed')}</dt>
+            <dd>
+              {d.reviewed_by_label ?? t('not_set')} · <RelativeTime value={d.reviewed_at} />
+            </dd>
+          </>
+        )}
+        {d.reject_code !== null && (
+          <>
+            <dt>{t('reject_reason')}</dt>
+            <dd>{labels.reject(d.reject_code)}</dd>
+          </>
+        )}
+        {d.reject_comment !== null && (
+          <>
+            <dt>{t('comment')}</dt>
+            <dd className={styles.pre}>{d.reject_comment}</dd>
+          </>
+        )}
+        {d.closed_at !== null && (
+          <>
+            <dt>{t('closed')}</dt>
+            <dd>
+              {d.close_code !== null && `${labels.close(d.close_code)} · `}
+              <RelativeTime value={d.closed_at} />
+            </dd>
+          </>
+        )}
+      </dl>
+      {merged !== null && (
+        <span>
+          <Button
+            variant="link"
+            onClick={() => void navigate({ to: paths.pitch, params: { pitchId: merged } })}
+          >
+            {t('open_merged')}
+          </Button>
+        </span>
+      )}
+    </section>
+  );
+}
+
+// Открытые предложения правки (open_proposals): автор и когда — переход на страницу предложения.
+function OpenProposals({ pitch: p }: { pitch: Pitch }) {
+  const t = useTranslations('pitches.card');
+  const labels = usePitchLabels();
+  const navigate = useNavigate();
+  const id = useId();
+  if (p.open_proposals.length === 0) return null;
+  return (
+    <section className={styles.card} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className={styles.blockTitle}>
+        {t('proposals')}
+      </h2>
+      <ul className={styles.rows}>
+        {p.open_proposals.map((o) => (
+          <li key={o.id} className={styles.row}>
+            <Button
+              variant="link"
+              onClick={() => void navigate({ to: paths.pitchEdit, params: { proposalId: o.id } })}
+            >
+              {t('proposal_by', { author: labels.author(o.author) })}
+            </Button>
+            <span className={styles.muted}>
+              <RelativeTime value={o.created_at} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

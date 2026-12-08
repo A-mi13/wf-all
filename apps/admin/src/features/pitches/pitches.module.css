@@ -296,3 +296,90 @@
   flex-wrap: wrap;
   gap: var(--wf-space-2);
 }
+
+/* Решения (план pitches Task 12): подвал карточки — кнопки во всю ширину столбцом (макет 07), под ними — подсказка
+   слияния и подпись о решении для автора */
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-2);
+  min-width: 0;
+  padding: var(--wf-space-4) var(--wf-space-5);
+  border: 1px solid var(--wf-color-border);
+  border-radius: var(--wf-radius-lg);
+  background: var(--wf-color-bg-elevated);
+}
+
+.barHint,
+.barNote {
+  margin: 0;
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+}
+
+.barHint {
+  color: var(--wf-color-warning);
+  font-weight: 600;
+}
+
+.barNote {
+  padding-top: var(--wf-space-2);
+  border-top: 1px solid var(--wf-color-border);
+  color: var(--wf-color-text-subtle);
+}
+
+.blockHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wf-space-2);
+}
+
+.dialogStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-4);
+}
+
+.sent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-2);
+}
+
+.sentTitle {
+  margin: 0;
+  color: var(--wf-color-text);
+  font-size: var(--wf-text-base);
+  line-height: var(--wf-text-base-line);
+  font-weight: 700;
+}
+
+/* Предложение правки: поле и статус над таблицей, решения под ней */
+.proposalHead,
+.actionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wf-space-2) var(--wf-space-3);
+}
+
+.proposed {
+  color: var(--wf-color-text);
+  font-weight: 600;
+}
+
+/* Миниатюры элементов фото в строке очереди (Task 12) */
+.queueThumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wf-space-1);
+}
+
+.queueThumb {
+  width: 64px;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--wf-radius-sm);
+  object-fit: cover;
+}

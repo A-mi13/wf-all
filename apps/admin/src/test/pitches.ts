@@ -3,6 +3,7 @@ import type { Me } from '../app/permissions';
 import { CITY_OTHER, CITY_OWN, meModerator, meOwner } from './me';
 import { problem } from './problem';
 import { http, server } from './server';
+import { approval } from './staff';
 
 // Сервер модуля pitches для моков — по схемам контракта admin.d.ts (спека pitches §7.2; план pitches Task 11):
 // очередь (kind, flag, city_id, q — подстрока без регистра; курсор — позиция строки, как keyset сервера; scope —
@@ -11,8 +12,31 @@ import { http, server } from './server';
 // города (выбор основного при слиянии — Task 12). Без хранилища (photosAvailable: false) очередь не отдаёт элементов
 // фото и флага no_photo, ответы несут photos_available: false. seen — что спрашивал экран (query — как пришёл,
 // background — заголовок X-WF-Background). holdQueue — ворота очереди: запрос записан сразу, ответ — по промису.
+// Решения (Task 12): публикация, отказ, правка, закрытие, слияние (202 Approval), фото (снять, оставить, жалобы —
+// оставить по reported_until), предложение правки (карточка, принять, отклонить) — меняют state, как сервер, и
+// пишутся в seen.decisions (операция, id пути, тело, Idempotency-Key); answer — свой ответ операции (Response —
+// ошибка или иной ответ; undefined — как сервер).
 
 type Item = components['schemas']['PitchQueueItem'];
+type Proposal = components['schemas']['AdminPitchEditProposal'];
+export type PitchOp =
+  | 'publish'
+  | 'reject'
+  | 'update'
+  | 'close'
+  | 'merge'
+  | 'review'
+  | 'take_down'
+  | 'dismiss'
+  | 'accept'
+  | 'reject_proposal';
+export type PitchDecision = {
+  op: PitchOp;
+  id: string;
+  photoId?: string;
+  body: unknown;
+  key: string | null;
+};
 type Pitch = components['schemas']['AdminPitch'];
 type Photo = components['schemas']['AdminPitchPhoto'];
 type Report = components['schemas']['PitchPhotoReport'];
@@ -241,6 +265,44 @@ export function photoReport(over: Partial<Report> = {}): Report {
   };
 }
 
+// Предложение правки к опубликованному SIMILAR_ID: заметка и освещение отличаются от текущего.
+export function editProposal(over: Partial<Proposal> = {}): Proposal {
+  return {
+    id: PROPOSAL_ID,
+    pitch_id: SIMILAR_ID,
+    pitch_name: 'Коробка у школы 25',
+    city_id: CITY_OWN,
+    pitch_version: 5,
+    status: 'pending',
+    author: { ...AUTHOR, nickname: 'vova.sever' },
+    rows: [
+      {
+        field: 'note',
+        current: 'Вход со стороны стадиона',
+        proposed: 'Вход со стороны парка, калитка открыта до 23:00',
+      },
+      { field: 'has_lighting', current: false, proposed: true },
+    ],
+    created_at: '2026-12-04T09:15:00Z',
+    decided_at: null,
+    reject_code: null,
+    comment: null,
+    ...over,
+  };
+}
+
+// Сравнение времени жалоб без потери микросекунд (как timestamptz сервера): секунды — Date.parse, доля — цифрами.
+function instant(s: string): [number, string] {
+  const m = /^(.*T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/.exec(s);
+  return m ? [Date.parse(`${m[1]}${m[3]}`), (m[2] ?? '').padEnd(9, '0')] : [NaN, ''];
+}
+const notAfter = (a: string, b: string) => {
+  const [x, y] = [instant(a), instant(b)];
+  return x[0] < y[0] || (x[0] === y[0] && x[1] <= y[1]);
+};
+
+const EDIT_CODES = ['incorrect', 'no_change', 'inappropriate', 'other'] as const;
+
 const isPhotoKind = (k: string) => k === 'photos' || k === 'photo_report';
 
 export function pitchesServer(
@@ -254,6 +316,8 @@ export function pitchesServer(
     scope?: readonly string[];
     pageSize?: number;
     holdQueue?: () => Promise<void> | undefined;
+    proposals?: Proposal[];
+    answer?: Partial<Record<PitchOp, (d: PitchDecision) => Response | undefined>>;
   } = {},
 ) {
   const photosAvailable = opts.photosAvailable ?? true;
@@ -261,6 +325,7 @@ export function pitchesServer(
     items: opts.items ?? [newItem()],
     pitches: opts.pitches ?? [adminPitch()],
     reports: opts.reports ?? {},
+    proposals: opts.proposals ?? [editProposal()],
   };
   const seen = {
     queue: [] as URLSearchParams[],
@@ -268,6 +333,8 @@ export function pitchesServer(
     cards: [] as string[],
     reports: [] as { pitchId: string; photoId: string }[],
     searches: [] as URLSearchParams[],
+    proposals: [] as string[],
+    decisions: [] as PitchDecision[],
   };
   const inScope = (cityId: string) => opts.scope === undefined || opts.scope.includes(cityId);
   const findPitch = (id: string) => state.pitches.find((p) => p.id === id && inScope(p.city_id));
@@ -349,5 +416,182 @@ export function pitchesServer(
       return response(200).json({ items, next_cursor: null });
     }),
   );
+  server.use(...decisionHandlers(state, seen, findPitch, inScope, opts.answer));
   return { state, seen };
+}
+
+type State = {
+  pitches: Pitch[];
+  reports: Record<string, Report[]>;
+  proposals: Proposal[];
+};
+
+// Решения модератора и слияние: записать, дать answer ответить, иначе — как сервер (версия, статус, фото).
+function decisionHandlers(
+  state: State,
+  seen: { decisions: PitchDecision[]; proposals: string[] },
+  findPitch: (id: string) => Pitch | undefined,
+  inScope: (cityId: string) => boolean,
+  answer: Partial<Record<PitchOp, (d: PitchDecision) => Response | undefined>> = {},
+) {
+  const record = async (op: PitchOp, id: string, request: Request, photoId?: string) => {
+    const body: unknown = await request.json().catch(() => null);
+    const d: PitchDecision = { op, id, body, key: request.headers.get('Idempotency-Key') };
+    if (photoId !== undefined) d.photoId = photoId;
+    seen.decisions.push(d);
+    return answer[op]?.(d);
+  };
+  const obj = (v: unknown): Record<string, unknown> =>
+    v && typeof v === 'object' ? Object.fromEntries(Object.entries(v)) : {};
+  const ids = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  // заменить поле в state: версия + 1, как сервер после записи
+  const save = (p: Pitch, over: Partial<Pitch>): Pitch => {
+    const next = { ...p, ...over, version: p.version + 1 };
+    state.pitches = state.pitches.map((x) => (x.id === p.id ? next : x));
+    return next;
+  };
+  const markReviewed = (p: Pitch, list: string[]) =>
+    p.photos.map((ph) =>
+      list.includes(ph.id) && ph.reviewed_at === null
+        ? { ...ph, reviewed_at: '2026-12-05T10:00:00Z' }
+        : ph,
+    );
+  const notFound = () => problem(404, 'pitches.not_found');
+  const findProposal = (id: string) =>
+    state.proposals.find((p) => p.id === id && inScope(p.city_id));
+
+  return [
+    http.post('/v1/pitches/{pitchId}/publish', async ({ params, request, response }) => {
+      const r = await record('publish', params.pitchId, request);
+      if (r) return response.untyped(r);
+      const p = findPitch(params.pitchId);
+      if (!p) return response.untyped(notFound());
+      const photos = markReviewed(p, ids(obj(seen.decisions.at(-1)?.body).photo_ids));
+      return response(200).json(save(p, { status: 'published', photos }));
+    }),
+    http.post('/v1/pitches/{pitchId}/reject', async ({ params, request, response }) => {
+      const r = await record('reject', params.pitchId, request);
+      if (r) return response.untyped(r);
+      const p = findPitch(params.pitchId);
+      if (!p) return response.untyped(notFound());
+      return response(200).json(save(p, { status: 'rejected', photos: [] }));
+    }),
+    http.patch('/v1/pitches/{pitchId}', async ({ params, request, response }) => {
+      const r = await record('update', params.pitchId, request);
+      if (r) return response.untyped(r);
+      const p = findPitch(params.pitchId);
+      if (!p) return response.untyped(notFound());
+      const patch = obj(seen.decisions.at(-1)?.body);
+      delete patch.version;
+      return response(200).json(save(p, patch));
+    }),
+    http.post('/v1/pitches/{pitchId}/close', async ({ params, request, response }) => {
+      const r = await record('close', params.pitchId, request);
+      if (r) return response.untyped(r);
+      const p = findPitch(params.pitchId);
+      if (!p) return response.untyped(notFound());
+      return response(200).json(save(p, { status: 'closed' }));
+    }),
+    http.post('/v1/pitches/{pitchId}/merge', async ({ params, request, response }) => {
+      const r = await record('merge', params.pitchId, request);
+      if (r) return response.untyped(r);
+      const p = findPitch(params.pitchId);
+      if (!p) return response.untyped(notFound());
+      const b = obj(seen.decisions.at(-1)?.body);
+      return response(202).json({
+        approval: approval({
+          id: '0193b2d6-1a2b-7c3d-8e4f-5a6b7c8d9e01',
+          action: 'pitches.merge',
+          permission: 'pitches.pitches.merge',
+          scope_city_id: p.city_id,
+          payload: {
+            v: 1,
+            source_id: p.id,
+            target_id: b.into_pitch_id,
+            city_id: p.city_id,
+            source_version: b.source_version,
+            target_version: b.target_version,
+            reason_code: b.reason_code,
+            comment: b.comment,
+          },
+        }),
+      });
+    }),
+    http.post('/v1/pitches/{pitchId}/photos/review', async ({ params, request, response }) => {
+      const r = await record('review', params.pitchId, request);
+      if (r) return response.untyped(r);
+      const p = findPitch(params.pitchId);
+      if (!p) return response.untyped(notFound());
+      const photos = markReviewed(p, ids(obj(seen.decisions.at(-1)?.body).photo_ids));
+      state.pitches = state.pitches.map((x) => (x.id === p.id ? { ...p, photos } : x));
+      return response(200).json({ ...p, photos });
+    }),
+    http.post(
+      '/v1/pitches/{pitchId}/photos/{photoId}/take-down',
+      async ({ params, request, response }) => {
+        const r = await record('take_down', params.pitchId, request, params.photoId);
+        if (r) return response.untyped(r);
+        const p = findPitch(params.pitchId);
+        if (!p) return response.untyped(notFound());
+        if (!p.photos.some((ph) => ph.id === params.photoId))
+          return response.untyped(problem(404, 'pitches.photo_not_found'));
+        const next = { ...p, photos: p.photos.filter((ph) => ph.id !== params.photoId) };
+        state.pitches = state.pitches.map((x) => (x.id === p.id ? next : x));
+        delete state.reports[params.photoId];
+        return response(200).json(next);
+      },
+    ),
+    http.post(
+      '/v1/pitches/{pitchId}/photos/{photoId}/reports/dismiss',
+      async ({ params, request, response }) => {
+        const r = await record('dismiss', params.pitchId, request, params.photoId);
+        if (r) return response.untyped(r);
+        const p = findPitch(params.pitchId);
+        if (!p) return response.untyped(notFound());
+        const until = obj(seen.decisions.at(-1)?.body).reported_until;
+        const open = state.reports[params.photoId] ?? [];
+        state.reports[params.photoId] =
+          typeof until === 'string' ? open.filter((x) => !notAfter(x.created_at, until)) : open;
+        return response(200).json(p);
+      },
+    ),
+    http.get('/v1/pitch-edit-proposals/{proposalId}', ({ params, response }) => {
+      seen.proposals.push(params.proposalId);
+      const p = findProposal(params.proposalId);
+      if (!p) return response.untyped(problem(404, 'pitches.proposal_not_found'));
+      return response(200).json(p);
+    }),
+    http.post(
+      '/v1/pitch-edit-proposals/{proposalId}/accept',
+      async ({ params, request, response }) => {
+        const r = await record('accept', params.proposalId, request);
+        if (r) return response.untyped(r);
+        const p = findProposal(params.proposalId);
+        if (!p) return response.untyped(problem(404, 'pitches.proposal_not_found'));
+        const next: Proposal = { ...p, status: 'accepted', decided_at: '2026-12-05T10:00:00Z' };
+        state.proposals = state.proposals.map((x) => (x.id === p.id ? next : x));
+        return response(200).json(next);
+      },
+    ),
+    http.post(
+      '/v1/pitch-edit-proposals/{proposalId}/reject',
+      async ({ params, request, response }) => {
+        const r = await record('reject_proposal', params.proposalId, request);
+        if (r) return response.untyped(r);
+        const p = findProposal(params.proposalId);
+        if (!p) return response.untyped(problem(404, 'pitches.proposal_not_found'));
+        const b = obj(seen.decisions.at(-1)?.body);
+        const next: Proposal = {
+          ...p,
+          status: 'rejected',
+          decided_at: '2026-12-05T10:00:00Z',
+          reject_code: EDIT_CODES.find((c) => c === b.reason_code) ?? null,
+          comment: typeof b.comment === 'string' ? b.comment : null,
+        };
+        state.proposals = state.proposals.map((x) => (x.id === p.id ? next : x));
+        return response(200).json(next);
+      },
+    ),
+  ];
 }

@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { type ApiError, isUnknownOutcome, unwrap } from '../../api/client';
@@ -6,6 +7,7 @@ import { useApi } from '../../api/context';
 import type { components } from '../../api/gen/admin';
 import { useAdminMutation } from '../../api/mutation';
 import { isDesktopOnlyDecision } from '../../app/desktopOnly';
+import { paths } from '../../app/paths';
 import { can, type Me } from '../../app/permissions';
 import {
   Button,
@@ -24,6 +26,7 @@ import {
 } from '../../ui';
 import { cityLabel, useCityNames } from '../staff/cities';
 import { GEO_KEY } from '../geo/queries';
+import { PITCHES_KEY, READ_PERMISSION as PITCH_READ, usePitch } from '../pitches/queries';
 import { ACCOUNTS_KEY, accountKey, useRoleLabel } from '../staff/queries';
 import {
   useApprovalAction,
@@ -222,6 +225,9 @@ function useDecisions(onDone: (result?: Approval) => Promise<void>) {
       // правила или новая страна исполнены (geo.country_rules, geo.country_create): страны и «Справочники»
       // (страна выключена — карточки городов) перечитаются (G9, I-1)
       if (r.action.startsWith('geo.')) void queryClient.invalidateQueries({ queryKey: GEO_KEY });
+      // слияние площадок исполнено (pitches.merge): очередь и карточки «Площадок» перечитаются
+      if (r.action.startsWith('pitches.'))
+        void queryClient.invalidateQueries({ queryKey: PITCHES_KEY });
     } else if (r.status === 'failed') {
       toast.error(t('failed_toast', { reason: failureText(r.error ?? '') }));
     } else toast.info(t('done.other', { status: statusOf(r.status).text }));
@@ -371,6 +377,8 @@ function Subject({ approval: a, me }: { approval: Approval; me: Me }) {
   // Правила и создание страны (geo.*): цели-сотрудника нет — «Страна» вместо «Кому».
   // Сброс 2FA игрока (identity.mfa_reset, R28): цель — игрок, не сотрудник: «Игрок <id>», обращение, причина.
   if (s.mfaReset) return <MfaResetSubject summary={s.mfaReset} />;
+  // Слияние площадок (pitches.merge, план pitches Task 12): дубль и основное — ссылками на карточки, причина, комментарий.
+  if (a.action === 'pitches.merge') return <PitchMergeSubject approval={a} me={me} />;
   const country = countryText(s);
   if (country)
     return (
@@ -426,6 +434,52 @@ function Subject({ approval: a, me }: { approval: Approval; me: Me }) {
         </>
       )}
     </dl>
+  );
+}
+
+function PitchMergeSubject({ approval: a, me }: { approval: Approval; me: Me }) {
+  const t = useTranslations('approvals.summary');
+  const tm = useTranslations('pitches.merge_reasons');
+  const s = summarizePayload(a.payload, a.action);
+  const reason = s.reason && (tm.has(s.reason) ? tm(s.reason) : s.reason);
+  return (
+    <dl className={styles.facts} aria-label={t('label')}>
+      <dt>{t('pitches.source')}</dt>
+      <dd>{s.pitchSourceId ? <PitchRef id={s.pitchSourceId} me={me} /> : t('none')}</dd>
+      <dt>{t('pitches.target')}</dt>
+      <dd>{s.pitchTargetId ? <PitchRef id={s.pitchTargetId} me={me} /> : t('none')}</dd>
+      {reason && (
+        <>
+          <dt>{t('reason')}</dt>
+          <dd>{reason}</dd>
+        </>
+      )}
+      {s.comment && (
+        <>
+          <dt>{t('comment')}</dt>
+          <dd>{s.comment}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+// Площадка запроса: при праве чтения «Площадок» — название из карточки ссылкой на неё (кнопка-ссылка, как во всей
+// админке); без права, пока карточка грузится или её нет (404) — «Площадка <id>» текстом. Право — без города:
+// модератора (scoped) с правом слияния нет, у владельца и админа — allow.
+function PitchRef({ id, me }: { id: string; me: Me }) {
+  const t = useTranslations('approvals.summary');
+  const navigate = useNavigate();
+  const readable = can(me, PITCH_READ);
+  const card = usePitch(id, readable);
+  if (!readable || !card.data) return <>{t('pitches.pitch', { id })}</>;
+  return (
+    <Button
+      variant="link"
+      onClick={() => void navigate({ to: paths.pitch, params: { pitchId: id } })}
+    >
+      {card.data.name}
+    </Button>
   );
 }
 

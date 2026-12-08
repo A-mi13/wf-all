@@ -17,11 +17,15 @@ export const COUNT_KEY = [...PITCHES_KEY, 'count'] as const;
 export type QueueFilter = { kind?: Kind; city?: string; flag?: Flag; q?: string };
 export const queueKey = (f: QueueFilter) => [...PITCHES_KEY, 'queue', f] as const;
 export const pitchKey = (id: string) => [...PITCHES_KEY, 'card', id] as const;
+export const proposalKey = (id: string) => [...PITCHES_KEY, 'proposal', id] as const;
+export const searchKey = (cityId: string, q: string) =>
+  [...PITCHES_KEY, 'search', cityId, q] as const;
 export const reportsKey = (pitchId: string, photoId: string) =>
   [...PITCHES_KEY, 'reports', pitchId, photoId] as const;
 
 export const READ_PERMISSION = 'pitches.pitches.read';
 export const PHOTO_REPORTS_PERMISSION = 'pitches.photo_reports.read';
+export const MODERATE_PERMISSION = 'pitches.pitches.moderate';
 
 // Опрос счётчика — раз в минуту (как «Капитаны» и «Подтверждения»).
 export const COUNT_POLL_MS = 60_000;
@@ -91,12 +95,14 @@ export function usePitchQueue(filter: QueueFilter) {
   });
 }
 
-// Карточка поля (getPitchAdmin): 404 — нет или чужой город модератора.
-export function usePitch(id: string) {
+// Карточка поля (getPitchAdmin): 404 — нет или чужой город модератора. enabled — основное поле слияния (Task 12):
+// без выбора запроса нет.
+export function usePitch(id: string, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: pitchKey(id),
     queryFn: () => unwrap(api.GET('/v1/pitches/{pitchId}', { params: { path: { pitchId: id } } })),
+    enabled,
   });
 }
 
@@ -123,4 +129,34 @@ export function usePhotoReports(pitchId: string, photoId: string, cityId?: strin
 export function useInvalidatePitches(): () => Promise<void> {
   const queryClient = useQueryClient();
   return useCallback(() => queryClient.invalidateQueries({ queryKey: PITCHES_KEY }), [queryClient]);
+}
+
+// Предложение правки (getPitchEditProposalAdmin, Task 12): 404 — нет или к полю чужого города модератора.
+export function useProposal(id: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: proposalKey(id),
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/pitch-edit-proposals/{proposalId}', {
+          params: { path: { proposalId: id } },
+        }),
+      ),
+  });
+}
+
+// Поиск основного поля слияния (searchPitchesAdmin, Task 12): опубликованные поля города по названию; запрос без букв
+// и цифр не уходит (R7: сервер ответил бы 400).
+export function usePitchSearch(cityId: string, q: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: searchKey(cityId, q),
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/pitches', {
+          params: { query: { city_id: cityId, q, status: ['published'] } },
+        }),
+      ),
+    enabled: isMeaningfulQuery(q),
+  });
 }
