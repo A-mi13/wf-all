@@ -140,3 +140,38 @@ paths:
 - **Живой путь на S3** — `cmd/internal/mediapurposes/pitch_photo_e2e_s3_test.go` (`TestPitchPhotoE2ES3`): боевой
   реестр, ключи процессов R2, обработка — `media/jobs.ProcessWorker` (модулю pitches недоступен, поэтому тест не в
   `internal/pitches`); запуск — `bash scripts/s3.sh up` + `eval "$(bash scripts/s3.sh env)"`.
+
+## Админка (Task 8 — чтения и сборка)
+
+- **Сервис.** `pitches.NewAdmin(AdminDeps{DB, Clock, Geo, Media, MediaTx, StaffLinks})` (nil — паника; сценарии —
+  `app.Admin` поверх `app.App`), ручки — `pitchesadmin.New(svc)` (nil — 501). Сотрудник — параметр `st` (ручка берёт
+  `auth.StaffFrom`): сессия не `active`, `Reauth` или права нет — `403 auth.forbidden` и в сценарии (не доверяет
+  конвейеру, `TestAdminStageDenied`); объект чужого города модератора (`Decide(право, город поля) != Allow`) — тот же
+  404, что несуществующий (`not_found`, `proposal_not_found`); списки модератора — его города (не-nil копия
+  `CityIDs`, скоуп по `GrantAllow`, а не по длине), `city_id` вне скоупа и поиск в чужом городе — пустая страница.
+  Чтения — одна транзакция `REPEATABLE READ` только для чтения (`snapshotTx`): страница и подробности из одного снимка;
+  изображения — `media.Images` после неё, одним вызовом на страницу; город — `geo.City(locale)`, выключенная страна —
+  каноническое `geo_read_city_settings.city_name`. Язык — `i18n.Negotiate` в ручке; `locale` — параметр `Pitch` и поле
+  `QueueFilter.Locale` (бриф интерфейса его не называл; Task 9 отдаёт ту же карточку).
+- **Очередь** (`QueuePage` в `queries/admin_read.sql`) — четыре вида одним `UNION ALL` в CTE с общим порядком
+  `(since, item_id)` и курсором `pitches.queue(since,id)` (`KindTime, KindUUID`); ключ элемента: `new`/`photos` — id
+  поля, `edit` — id предложения, `photo_report` — id фото. Флаги §7.4 считаются в ветке `new` (фильтр `flag` — по ним же,
+  до `LIMIT`): `duplicate_nearby` — `nearby_pitches` кроме самого поля, `no_photo` — только при `photos_available`,
+  `far_from_center` — `ST_Distance(p.location, s.centroid, false) > FarFlagM` (сфера, как гаверсинус домена). Без
+  хранилища ветки `photos`/`photo_report` пусты. `photos` — `published`/`closed` с живыми непросмотренными фото;
+  причины жалоб — `QueueReportReasons` **без комментариев** (Р36; страж `TestPhotoReportItemNoComments` в
+  `pitches/admin` — поиск текста в JSON у всех ролей). Ник удалённого — `nil` (`identity_read_users.nickname` отдаёт
+  заглушку `deleted-…`, её не показываем).
+- **Поиск `q`** (очередь и `searchPitchesAdmin`) — `normQuery`: NUL выбрасывается до SQL (не буква; Postgres
+  отвергает NUL в тексте — было бы 500), затем `NormalizeQuery` (NFKC). Публичный `ListCity` NUL не убирает (Task 4) —
+  в отчёте Task 8.
+- **Карточка** — флаги в Go из того же снимка: похожие непусты, живых фото нет при хранилище, `center_distance_m >
+  FarFlagM`; без хранилища фото пусты. `can_merge = Grant(merge) != GrantDeny`. **Предложение** — строки
+  `domain.EditRows(текущие поля, ParsePatch(changes))` (через `Diff`: совпавшее с текущим скрыто). **Жалобы** —
+  право `pitches.photo_reports.read` (поддержке — 403), фото — `LivePhotoOfPitch` (иначе `photo_not_found`).
+- **Сборка admin-api (R17).** `assemble` реестр не проверяет; сервер: `assemble` → `newMedia` → `wirePitches(&a, mk,
+  log)` (хендлер в `assembly.pitches`, зависимости — `assembly.pitchesDeps`; Task 10 — регистрация действий здесь) →
+  `a.validate()`; команды оператора — `assemble` → `a.validate()`; тестовый помощник `testEnv.assemble` зовёт
+  `validate()`. Тесты `internal/httpapi/admin` идут на подставном `AdminService` (`livePitches`): archtest не даёт
+  сборке `httpapi` импортировать `media/intx` и `pitchestest`; сценарии — `internal/pitches/admin_test.go` (роль
+  `admin`, `newEnvAs`), JSON ручек — `internal/pitches/admin`, собранный сервер — `cmd/admin-api/pitches_wiring_test.go`.

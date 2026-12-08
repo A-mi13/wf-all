@@ -38,6 +38,10 @@ func (e *testEnv) assemble() assembly {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	// проверка реестра — отдельный шаг после assemble (R17 плана pitches), как у команд оператора
+	if err := a.validate(); err != nil {
+		e.t.Fatal(err)
+	}
 	return a
 }
 

@@ -36,7 +36,7 @@ var testNow = time.Date(2026, 12, 4, 18, 40, 0, 0, time.UTC)
 // center — центр города env (pitchestest.City по умолчанию).
 var center = domain.Point{Lat: 45.0, Lon: 41.9}
 
-// env — сервис под ролью api на своём клоне базы: owner — посев и проверки.
+// env — сервис под ролью прода (api или admin) на своём клоне базы: owner — посев и проверки.
 type env struct {
 	owner   *pgxpool.Pool
 	as      *pgxpool.Pool
@@ -49,7 +49,13 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	p := dbtest.NewPoolsAs(t, "api")
+	return newEnvAs(t, "api")
+}
+
+// newEnvAs — env под ролью прода role (api — сервис игрока, admin — админские сценарии).
+func newEnvAs(t *testing.T, role string) *env {
+	t.Helper()
+	p := dbtest.NewPoolsAs(t, role)
 	clk := clocktest.New(testNow)
 	// хранилище в памяти (билеты, HEAD входящего, чтения) и intx на том же пуле с клиентом River только для вставки;
 	// цель — боевая pitches.Purpose(); mediatest модулю недоступен (archtest)

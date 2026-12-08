@@ -21,9 +21,10 @@ import (
 // исключение из строгого «ни одной 501» TestNoStubOperations admin. Реализовала задача операцию — убрать её отсюда;
 // Task 8 и 9 плана pitches убирают свои имена, Task 10 удаляет список вместе с pendingPitchesAtStart, хэшем и
 // TestPendingPitchesExpire — admin снова строгий.
-var pendingPitches = []string{"listPitchQueue", "searchPitchesAdmin", "getPitchAdmin", "getPitchEditProposalAdmin",
-	"publishPitch", "rejectPitch", "updatePitchAdmin", "closePitch", "mergePitch", "acceptPitchEditProposal",
-	"rejectPitchEditProposal", "takeDownPitchPhoto", "reviewPitchPhotos", "listPitchPhotoReports",
+// Task 8 убрал чтения: listPitchQueue, searchPitchesAdmin, getPitchAdmin, getPitchEditProposalAdmin,
+// listPitchPhotoReports.
+var pendingPitches = []string{"publishPitch", "rejectPitch", "updatePitchAdmin", "closePitch", "mergePitch",
+	"acceptPitchEditProposal", "rejectPitchEditProposal", "takeDownPitchPhoto", "reviewPitchPhotos",
 	"dismissPitchPhotoReports"}
 
 // pendingPitchesAtStartSHA256 — SHA-256 pendingPitchesAtStart (TestPendingPitchesExpire).

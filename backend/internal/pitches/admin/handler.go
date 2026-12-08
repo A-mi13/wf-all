@@ -4,7 +4,8 @@
 //
 // План pitches, Task 1 (контракт до кода): нулевое значение Handler — каждая операция отвечает 501
 // http.not_implemented; такие операции — в pendingPitches стража TestNoStubOperations (internal/httpapi/admin, R11).
-// Настоящие ручки на админском сервисе pitches — Task 8–10.
+// Настоящие ручки на pitches.AdminService (New) — Task 8–10: чтения (очередь, поиск, карточка, предложение, жалобы на
+// фото) — queue.go и read.go; решения — пока заглушки ниже.
 package admin
 
 import (
@@ -12,7 +13,9 @@ import (
 	"net/http"
 
 	"wf/backend/internal/httpapi/admin/oapi"
+	"wf/backend/internal/pitches"
 	"wf/backend/internal/pitches/internal/rawbody"
+	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
 )
 
@@ -20,15 +23,36 @@ import (
 // модератором — в ctx до разбора strict-сервером (R3: null ≠ нет поля).
 var RawBody = rawbody.Middleware("updatePitchAdmin")
 
-// Handler — админские ручки pitches. Нулевое значение — заглушка: каждая операция отвечает 501.
-type Handler struct{}
+// Handler — админские ручки pitches. Нулевое значение — заглушка: каждая операция отвечает 501 (тесты конвейера);
+// собранный New — на pitches.AdminService.
+type Handler struct{ svc pitches.AdminService }
 
-// errNotImplemented — ответ операции, которую этап плана ещё не реализовал.
-var errNotImplemented = httpx.NewError(http.StatusNotImplemented, httpx.CodeNotImplemented)
+// New — ручки на админском сервисе pitches (cmd/admin-api: pitches.NewAdmin на пуле admin); nil — заглушка (501).
+func New(svc pitches.AdminService) *Handler { return &Handler{svc: svc} }
 
-// GetPitchEditProposalAdmin — GET /v1/pitch-edit-proposals/{proposalId}.
-func (*Handler) GetPitchEditProposalAdmin(context.Context, oapi.GetPitchEditProposalAdminRequestObject) (oapi.GetPitchEditProposalAdminResponseObject, error) {
-	return nil, errNotImplemented
+// cachePrivate — ответы зависят от сотрудника и его прав (контракт: CachePrivate).
+const cachePrivate = "private, no-store"
+
+var (
+	// errNotImplemented — ответ операции, которую этап плана ещё не реализовал.
+	errNotImplemented  = httpx.NewError(http.StatusNotImplemented, httpx.CodeNotImplemented)
+	errUnauthenticated = httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthenticated)
+)
+
+// ready — собран ли хендлер (нулевой — 501).
+func (h *Handler) ready() bool { return h != nil && h.svc != nil }
+
+// staff — сотрудник запроса собранного хендлера: нулевой хендлер — 501, сотрудника нет (конвейер ставит его до
+// хендлера) — 401.
+func (h *Handler) staff(ctx context.Context) (*auth.Staff, error) {
+	if !h.ready() {
+		return nil, errNotImplemented
+	}
+	st, ok := auth.StaffFrom(ctx)
+	if !ok || st == nil {
+		return nil, errUnauthenticated
+	}
+	return st, nil
 }
 
 // AcceptPitchEditProposal — POST /v1/pitch-edit-proposals/{proposalId}/accept.
@@ -38,21 +62,6 @@ func (*Handler) AcceptPitchEditProposal(context.Context, oapi.AcceptPitchEditPro
 
 // RejectPitchEditProposal — POST /v1/pitch-edit-proposals/{proposalId}/reject.
 func (*Handler) RejectPitchEditProposal(context.Context, oapi.RejectPitchEditProposalRequestObject) (oapi.RejectPitchEditProposalResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-// SearchPitchesAdmin — GET /v1/pitches.
-func (*Handler) SearchPitchesAdmin(context.Context, oapi.SearchPitchesAdminRequestObject) (oapi.SearchPitchesAdminResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-// ListPitchQueue — GET /v1/pitches/queue.
-func (*Handler) ListPitchQueue(context.Context, oapi.ListPitchQueueRequestObject) (oapi.ListPitchQueueResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-// GetPitchAdmin — GET /v1/pitches/{pitchId}.
-func (*Handler) GetPitchAdmin(context.Context, oapi.GetPitchAdminRequestObject) (oapi.GetPitchAdminResponseObject, error) {
 	return nil, errNotImplemented
 }
 
@@ -73,11 +82,6 @@ func (*Handler) MergePitch(context.Context, oapi.MergePitchRequestObject) (oapi.
 
 // ReviewPitchPhotos — POST /v1/pitches/{pitchId}/photos/review.
 func (*Handler) ReviewPitchPhotos(context.Context, oapi.ReviewPitchPhotosRequestObject) (oapi.ReviewPitchPhotosResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-// ListPitchPhotoReports — GET /v1/pitches/{pitchId}/photos/{photoId}/reports.
-func (*Handler) ListPitchPhotoReports(context.Context, oapi.ListPitchPhotoReportsRequestObject) (oapi.ListPitchPhotoReportsResponseObject, error) {
 	return nil, errNotImplemented
 }
 

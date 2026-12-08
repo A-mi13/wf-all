@@ -33,6 +33,8 @@ import (
 	identityadmin "wf/backend/internal/identity/admin"
 	identityjobs "wf/backend/internal/identity/jobs"
 	mediajobs "wf/backend/internal/media/jobs"
+	pitchesmod "wf/backend/internal/pitches"
+	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/config"
@@ -172,6 +174,11 @@ func run(ctx context.Context, args, environ []string, out, logOut io.Writer) err
 			if err != nil {
 				return server.Service{}, err
 			}
+			// pitches — на том же media-ките (R17): его действия (Task 10) регистрируются до проверки реестра
+			wirePitches(&a, mk, log)
+			if err := a.validate(); err != nil {
+				return server.Service{}, err
+			}
 			h, err := newAdminHandler(log, pool, cfg, pc, rules, a, mk)
 			if err != nil {
 				return server.Service{}, err
@@ -201,22 +208,27 @@ func waitSchema(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, 
 // подтверждений, в которых модули зарегистрировали свои действия (одна переменная на всё: Options.Approvals, RegisterApprovals,
 // чистка). geoDeps — зависимости хендлера geo (клиент River — тот же, что у staff).
 type assembly struct {
-	deps      staff.Deps
-	staff     *staffadmin.Handler
-	geo       *geoadmin.Handler
-	geoDeps   geoadmin.Deps
-	identity  *identityadmin.Handler
-	players   *playersadmin.Handler
-	reg       *approvals.Registry
-	approvals *approvals.Service
+	deps     staff.Deps
+	staff    *staffadmin.Handler
+	geo      *geoadmin.Handler
+	geoDeps  geoadmin.Deps
+	identity *identityadmin.Handler
+	players  *playersadmin.Handler
+	// pitches — хендлер pitches на media-ките сервера (wirePitches, R17); pitchesDeps — его зависимости (сборка
+	// видна тестам). Командам оператора не собирается.
+	pitches     *pitchesadmin.Handler
+	pitchesDeps pitchesmod.AdminDeps
+	reg         *approvals.Registry
+	approvals   *approvals.Service
 }
 
 // assemble — сборка staff, geo и identity для сервера и команд оператора. Deps.River — клиент только для вставки: сценарии и
 // команды ставят staff.mail в транзакции действия, geo — задачу geo.import (тот же клиент); исполняет письма
 // отдельный клиент фона (у него в исполнителях Deps — иначе цикл). Действия подтверждения staff и geo
 // (geo.country_rules, geo.country_create — LockActors, хук замка акторов ставит staff) регистрируются в одном реестре
-// до Validate: невалидный — отказ старта (ревью G6: без geo собранный сервер отвечал на approve стран 500). Команды
-// оператора хендлер geo не используют.
+// до проверки реестра: её делает вызывающий отдельным шагом a.validate() — у сервера после wirePitches, у команд
+// оператора сразу после assemble (R17 плана pitches); невалидный — отказ старта (ревью G6: без geo собранный сервер
+// отвечал на approve стран 500). Команды оператора хендлер geo не используют.
 func assemble(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, ring *keys.Ring, cat *i18n.Catalog) (assembly, error) {
 	ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
 	if err != nil {
@@ -250,13 +262,28 @@ func assemble(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, ring *keys
 		return assembly{}, err
 	}
 	ih.RegisterApprovals(reg, svc)
-	if err := reg.Validate(); err != nil {
-		return assembly{}, fmt.Errorf("admin-api: реестр подтверждений: %w", err)
-	}
 	// players (план players, Task 6): поиск по нику, профиль, очистка текста на пуле admin; связь «сотрудник → игрок»
 	// под замком очистки — тот же staffLinks (U5)
 	ph := playersadmin.New(playersmod.NewAdmin(playersmod.AdminDeps{DB: pool, Clock: d.Clock, StaffLinks: staffLinks{}}))
 	return assembly{deps: d, staff: h, geo: gh, geoDeps: gd, identity: ih, players: ph, reg: reg, approvals: svc}, nil
+}
+
+// wirePitches — сборка pitches на пуле admin-api и media-ките сервера (R17: newMedia требует часы, лимитер и River
+// из assemble, поэтому шаг идёт после неё): чтения и решения модератора, U5 — тот же staffLinks. Действия
+// подтверждения pitches (Task 10) регистрируются здесь, до a.validate().
+func wirePitches(a *assembly, mk mediaKit, _ *slog.Logger) {
+	a.pitchesDeps = pitchesmod.AdminDeps{DB: a.deps.Pool, Clock: a.deps.Clock, Geo: geo.New(a.deps.Pool), Media: mk.svc,
+		MediaTx: mk.tx, StaffLinks: staffLinks{}}
+	a.pitches = pitchesadmin.New(pitchesmod.NewAdmin(a.pitchesDeps))
+}
+
+// validate — проверка реестра подтверждений после регистрации всех действий (R17: assemble, затем у сервера —
+// wirePitches): невалидный реестр — отказ старта и команды оператора (fail-closed).
+func (a *assembly) validate() error {
+	if err := a.reg.Validate(); err != nil {
+		return fmt.Errorf("admin-api: реестр подтверждений: %w", err)
+	}
+	return nil
 }
 
 // background — фон сервера: исполняющий River-клиент (очередь staff — письма; периодика платформы
@@ -395,6 +422,9 @@ func runCommand(ctx context.Context, c command, cfg config.Admin, ring *keys.Rin
 	}
 	a, err := assemble(log, pool, cfg, ring, cat)
 	if err != nil {
+		return err
+	}
+	if err := a.validate(); err != nil {
 		return err
 	}
 	return execCommand(ctx, c, a.staff, out, logOut)
@@ -596,6 +626,8 @@ func newAdminHandler(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, pc 
 		Identity: a.identity,
 		// players (план players, Task 6)
 		Players: a.players,
+		// pitches (план pitches, Task 8–10): собран wirePitches на media-ките сервера
+		Pitches: a.pitches,
 		Clock:   a.deps.Clock,
 		// побудка wf-api (dev-стенд): команды оператора её не получают
 		Wake: admin.NewWaker(cfg.WakeAPIURL, nil, log),
