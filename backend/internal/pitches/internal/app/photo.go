@@ -117,8 +117,14 @@ func (a *App) AttachPhoto(ctx context.Context, p *auth.Principal, pitchID, uploa
 				AddedByUser: p.UserID, Now: a.d.Clock.Now()}); err != nil {
 				return fmt.Errorf("pitches: запись фото: %w", err)
 			}
-			if _, err := a.d.MediaTx.AttachInTx(ctx, tx, uploadID, owner, by); err != nil {
+			img, err := a.d.MediaTx.AttachInTx(ctx, tx, uploadID, owner, by)
+			if err != nil {
 				return err
+			}
+			// повтор к уже отклонённому объекту (строку снял подписчик, билета нет — ConfirmUpload и AttachInTx
+			// отвечают «повтор») — отказ с откатом строки, как у откреплённого и снятого (ревью I1)
+			if img.State == media.StateRejected {
+				return media.ErrObjectUnavailable
 			}
 		}
 		s, err = withPhotos(ctx, tx, row)

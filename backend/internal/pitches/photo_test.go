@@ -262,6 +262,19 @@ func TestAttachPhoto(t *testing.T) {
 		}
 	})
 
+	// ревью I1: объект отклонён воркером, подписчик удалил строку; повтор «завершить» с новым ключом (ConfirmUpload без
+	// билета — nil, AttachInTx на rejected к тому же владельцу — «повтор» без ошибки) не воскрешает строку
+	t.Run("отклонённый_после_подписчика", func(t *testing.T) {
+		pub := e.pitch(t, pitchestest.Pitch{By: author.UserID, Status: "published"})
+		oid := e.photo(t, pub, other.UserID, media.StateRejected, testNow)
+		e.exec(t, `DELETE FROM pitch_photos WHERE object_id = $1`, oid)
+		_, err := svc.AttachPhoto(ctx, other, pub, oid, "")
+		wantCode(t, err, http.StatusConflict, media.CodeObjectUnavailable)
+		if n := e.count(t, `SELECT count(*) FROM pitch_photos WHERE object_id = $1`, oid); n != 0 {
+			t.Fatalf("строка отклонённого фото воскрешена: %d", n)
+		}
+	})
+
 	t.Run("без_файла", func(t *testing.T) {
 		pub := e.pitch(t, pitchestest.Pitch{By: author.UserID, Status: "published"})
 		tk, err := svc.StartPhotoUpload(ctx, other, pub, declared)
