@@ -7,8 +7,6 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
-
-	"wf/backend/internal/platform/freetext"
 )
 
 // Opt — поле частичного изменения в трёх состояниях (план R3): Set=false — поле не прислано (не трогать),
@@ -167,7 +165,7 @@ func Merge(cur Fields, p Patch) (Fields, []string, *FieldError) {
 	if o := p.Note; o.Set {
 		next.Note = nil
 		if !o.Null {
-			c := freetext.Clean(o.V)
+			c := storeText(o.V)
 			if cur.Note == nil || c != *cur.Note {
 				if c, fe = checkText(NameNote, c, NoteMax); fe != nil {
 					return Fields{}, nil, fe
@@ -189,7 +187,7 @@ func Diff(cur Fields, p Patch) Patch {
 	out := p
 	text := func(o *Opt[string], cur string) {
 		if o.Set && !o.Null {
-			if o.V = freetext.Clean(o.V); o.V == cur {
+			if o.V = storeText(o.V); o.V == cur {
 				*o = Opt[string]{}
 			}
 		}
@@ -198,7 +196,7 @@ func Diff(cur Fields, p Patch) Patch {
 	text(&out.Address, cur.Address)
 	if o := &out.Note; o.Set {
 		if !o.Null {
-			o.V = freetext.Clean(o.V)
+			o.V = storeText(o.V)
 		}
 		if same(*o, cur.Note) {
 			*o = Opt[string]{}
@@ -262,7 +260,7 @@ func mergeText(name, cur string, o Opt[string], limit int) (string, *FieldError)
 	case o.Null:
 		return "", &FieldError{name, RuleRequired}
 	}
-	c := freetext.Clean(o.V)
+	c := storeText(o.V)
 	if c == cur {
 		return cur, nil
 	}

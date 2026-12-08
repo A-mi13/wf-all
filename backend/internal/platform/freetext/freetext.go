@@ -78,10 +78,16 @@ const (
 // Clean — форма хранения свободного текста: NFKC, крайние пробелы обрезаны.
 func Clean(s string) string { return strings.TrimFunc(norm.NFKC.String(s), unicode.IsSpace) }
 
-// Check — проверка свободного текста в форме хранения (s — результат Clean): длина 1…limit символов — иначе
-// RuleLength; класс символов displayname.OK (управляющие — в том числе перевод строки, bidi, невидимые вне эмодзи) —
-// иначе RuleFormat; по нормализованной форме (normalize) мат, ссылки, почта, телефоны (≥ 7 цифр подряд) и
-// @упоминания — RuleContent. "" — текст годен. Что именно не понравилось, ответ не говорит (не учим обходить список).
+// CleanNFC — форма хранения «как ввели» (pitches: название, адрес, заметка; решение пользователя П10): NFC, крайние
+// пробелы (любые unicode.IsSpace — и U+00A0, U+3000) обрезаны. Совместимые символы не раскрываются: «№» остаётся «№»,
+// а не «No». Содержимое Check всё равно проверяет по NFKC-копии (normalize), длину — по этой форме.
+func CleanNFC(s string) string { return strings.TrimFunc(norm.NFC.String(s), unicode.IsSpace) }
+
+// Check — проверка свободного текста в форме хранения (s — результат Clean или CleanNFC): длина 1…limit символов —
+// иначе RuleLength; класс символов displayname.OK (управляющие — в том числе перевод строки, bidi, невидимые вне
+// эмодзи) — иначе RuleFormat; по нормализованной форме (normalize: NFKC-копия) мат, ссылки, почта, телефоны (≥ 7 цифр
+// подряд) и @упоминания — RuleContent. "" — текст годен. Что именно не понравилось, ответ не говорит (не учим
+// обходить список).
 func Check(s string, limit int) string {
 	if n := utf8.RuneCountInString(s); n < 1 || n > limit {
 		return RuleLength

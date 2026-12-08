@@ -118,7 +118,9 @@ const (
 // аренды в matches.
 const MaxPriceMinor int64 = 10_000_000_000
 
-// Длины текстов (символов после NFKC и обрезки, минимум — 1) и предел числа форматов.
+// Длины текстов (символов хранимой формы — NFC и обрезка крайних пробелов, П10; минимум — 1) и предел числа
+// форматов. Обрезка любых unicode.IsSpace шире btrim CHECK 0030 (режет только U+0020), поэтому прошедшее домен
+// CHECK char_length(btrim(…)) не уронит: те же кодовые точки, те же пределы.
 const (
 	NameMax    = 80
 	AddressMax = 200
@@ -158,10 +160,10 @@ type FieldError struct{ Field, Rule string }
 
 func (e *FieldError) Error() string { return "pitches: field " + e.Field + ": " + e.Rule }
 
-// ValidateNew — проверка полей нового поля (спека §3.3): тексты — freetext.Clean и Check (name 1–80, address 1–200,
-// note 1–300), location в диапазонах (range), surface и kind — enum, formats — normFormats, цена 1…MaxPriceMinor
-// (range), free вместе с ценой — conflict по price_per_hour_minor. Возвращает поля в форме хранения (тексты после
-// Clean, formats в порядке сетки); ошибка — первое нарушенное поле в порядке таблицы §3.3.
+// ValidateNew — проверка полей нового поля (спека §3.3): тексты — storeText и freetext.Check (name 1–80, address
+// 1–200, note 1–300), location в диапазонах (range), surface и kind — enum, formats — normFormats, цена
+// 1…MaxPriceMinor (range), free вместе с ценой — conflict по price_per_hour_minor. Возвращает поля в форме хранения
+// (тексты после storeText, formats в порядке сетки); ошибка — первое нарушенное поле в порядке таблицы §3.3.
 func ValidateNew(f Fields) (Fields, *FieldError) {
 	out := f
 	var fe *FieldError
@@ -220,9 +222,14 @@ func CheckReportComment(s string) (string, *FieldError) {
 	return c, nil
 }
 
-// checkText — свободный текст поля: форма хранения и правило freetext с пределом limit.
+// storeText — форма хранения названия, адреса и заметки (решение пользователя П10): NFC «как ввели» («№» остаётся
+// «№»), крайние пробелы обрезаны; содержимое freetext.Check проверяет по NFKC-копии. Комментарии (жалоба, решения
+// модератора) — в форме freetext.Clean.
+func storeText(s string) string { return freetext.CleanNFC(s) }
+
+// checkText — свободный текст поля: форма хранения (storeText) и правило freetext с пределом limit.
 func checkText(name, s string, limit int) (string, *FieldError) {
-	c := freetext.Clean(s)
+	c := storeText(s)
 	if rule := freetext.Check(c, limit); rule != "" {
 		return "", &FieldError{name, rule}
 	}
