@@ -77,7 +77,7 @@ func TestAdminRules(t *testing.T) {
 	}
 	wantBG := ratelimit.ClassPolicy{
 		IP:   ratelimit.Policy{Limit: 600, Period: time.Minute, Burst: 120},
-		User: ratelimit.Policy{Limit: 60, Period: time.Minute, Burst: 30},
+		User: ratelimit.Policy{Limit: 60, Period: time.Minute, Burst: 60},
 	}
 	if bg != wantBG {
 		t.Fatalf("%s = %+v, want %+v", ratelimit.ClassStaffBackground, bg, wantBG)

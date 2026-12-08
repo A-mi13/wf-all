@@ -70,7 +70,7 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
   `default.user` 120: полная загрузка раздела одним сотрудником; public — 60), `ADMIN_RATE_LIMITS` — поверх них
   (`rateRules` в `cmd/admin-api`, страж `TestRunUsesAdminRules`). Фоновый GET (`X-WF-Background: 1`, ровно «1») операции
   без своего `x-rate-limit` считается классом `staff_background` (`ratelimit.ClassStaffBackground`: сотрудник 60/мин,
-  всплеск 30; IP как у default) — опрос счётчиков не тратит обычный лимит. Класс решает заголовок, а не операция
+  всплеск 60 — полная загрузка раздела даёт 3 счётчика меню, главная до 7 фоновых; IP как у default) — опрос счётчиков не тратит обычный лимит. Класс решает заголовок, а не операция
   (`rateClass` в `session.go`); мутация с заголовком и операция со своим классом (`staff_auth`) — как есть. Без
   правила `staff_background` — отказ старта. Стражи — `TestBackgroundRequestsOwnRateClass`,
   `TestBackgroundClassOnlyForGET`, `TestBackgroundKeepsOwnClass`, `TestAdminRules` (`ratelimit`).
