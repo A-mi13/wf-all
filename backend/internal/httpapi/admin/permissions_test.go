@@ -345,7 +345,10 @@ var liveOps = map[string]struct{}{"listAppVersions": {}, "putAppVersions": {}, "
 	// чтения pitches (план pitches, Task 8, livePitches на подставном сервисе): очередь и поиск — 200, карточка,
 	// предложение и жалобы anyID — 404 сценария; поддержка на жалобах — 403 конвейера
 	"listPitchQueue": {}, "searchPitchesAdmin": {}, "getPitchAdmin": {}, "getPitchEditProposalAdmin": {},
-	"listPitchPhotoReports": {}}
+	"listPitchPhotoReports": {},
+	// решения pitches (Task 9, livePitches): anyID — 404 сценария; поддержка — 403 конвейера
+	"publishPitch": {}, "rejectPitch": {}, "updatePitchAdmin": {}, "closePitch": {}, "acceptPitchEditProposal": {},
+	"rejectPitchEditProposal": {}, "takeDownPitchPhoto": {}, "reviewPitchPhotos": {}, "dismissPitchPhotoReports": {}}
 
 func TestPermissionsAllOperations(t *testing.T) {
 	t.Parallel()

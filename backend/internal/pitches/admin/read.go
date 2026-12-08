@@ -68,6 +68,12 @@ func (h *Handler) GetPitchEditProposalAdmin(ctx context.Context, req oapi.GetPit
 	if err != nil {
 		return nil, err
 	}
+	return oapi.GetPitchEditProposalAdmin200JSONResponse{Body: adminProposal(p),
+		Headers: oapi.GetPitchEditProposalAdmin200ResponseHeaders{CacheControl: cachePrivate}}, nil
+}
+
+// adminProposal — AdminPitchEditProposal контракта (и ответ решений по предложению).
+func adminProposal(p pitches.AdminProposal) oapi.AdminPitchEditProposal {
 	body := oapi.AdminPitchEditProposal{Id: p.ID, PitchId: p.PitchID, PitchName: p.PitchName, CityId: p.CityID,
 		PitchVersion: p.PitchVersion, Status: oapi.PitchEditStatus(p.Status), Author: author(p.Author),
 		Rows: make([]oapi.PitchEditRow, 0, len(p.Rows)), CreatedAt: p.CreatedAt, DecidedAt: p.DecidedAt,
@@ -76,8 +82,7 @@ func (h *Handler) GetPitchEditProposalAdmin(ctx context.Context, req oapi.GetPit
 		body.Rows = append(body.Rows, oapi.PitchEditRow{Field: oapi.PitchField(r.Field), Current: r.Current,
 			Proposed: r.Proposed})
 	}
-	return oapi.GetPitchEditProposalAdmin200JSONResponse{Body: body,
-		Headers: oapi.GetPitchEditProposalAdmin200ResponseHeaders{CacheControl: cachePrivate}}, nil
+	return body
 }
 
 // ListPitchPhotoReports — GET /v1/pitches/{pitchId}/photos/{photoId}/reports.

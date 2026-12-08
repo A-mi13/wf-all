@@ -40,6 +40,10 @@ type (
 	ProposalStatus = app.ProposalStatus
 	// ReportInput — тело reportPitchPhoto: код причины и необязательный комментарий ("" — нет).
 	ReportInput = app.ReportInput
+	// Point — точка WGS-84 (градусы); Patch — частичное изменение поля в трёх состояниях (R3: domain.ParsePatch).
+	// Псевдонимы — чтобы подписи Service называли типы снаружи модуля (подделки сервиса в тестах сборок).
+	Point = domain.Point
+	Patch = domain.Patch
 )
 
 // Статусы предложения (enum pitch_edit_status).
@@ -58,20 +62,20 @@ type Service interface {
 	// Create — новое поле на проверке (§3.2): одна db.InTx (замок предела автора → счёт → запись → событие).
 	Create(ctx context.Context, p *auth.Principal, in CreateInput, locale string) (Pitch, error)
 	// UpdatePending — правка своего поля на проверке (§3.2 п. 4): не автор — ErrNotFound; без изменений — без записи.
-	UpdatePending(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, patch domain.Patch, locale string) (Pitch, error)
+	UpdatePending(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, patch Patch, locale string) (Pitch, error)
 	// Get — карточка (видимость §3.6, R6): не видно — ErrNotFound, ошибка порта «по делу» — 500.
 	Get(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, locale string) (Pitch, error)
 	// ListCity — опубликованные поля города (§3.6): город не виден — ErrCityNotFound.
 	ListCity(ctx context.Context, p *auth.Principal, cityID uuid.UUID, f ListFilter, locale string) (SummaryPage, error)
 	// Nearby — опубликованные и свои на проверке в 150 м от пина (§3.2 п. 1): город не виден — ErrCityNotFound.
-	Nearby(ctx context.Context, p *auth.Principal, cityID uuid.UUID, at domain.Point, locale string) ([]NearbyPitch, error)
+	Nearby(ctx context.Context, p *auth.Principal, cityID uuid.UUID, at Point, locale string) ([]NearbyPitch, error)
 	// ListMine — свои поля всех статусов, новые сверху (§3.6): курсор page v1, limit — page.Limit.
 	ListMine(ctx context.Context, userID uuid.UUID, cursor string, limit int, locale string) (SummaryPage, error)
 	// ProposeEdit — предложение правки опубликованного поля (§3.4 п. 2): одна db.InTx (FOR SHARE поля → правила →
 	// INSERT → pitches.edit_proposed). Не видно — ErrNotFound, не published — ErrNotPublished, всё совпало —
 	// ErrNothingToChange, своё открытое есть (и двойной клик — 23505) — ErrEditPendingExists; правило поля — 422 по
 	// body.changes.<поле>.
-	ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes domain.Patch) (Proposal, error)
+	ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes Patch) (Proposal, error)
 	// WithdrawProposal — отзыв своего (§3.4 п. 4): чужое или нет — ErrProposalNotFound, не pending — ErrProposalClosed.
 	WithdrawProposal(ctx context.Context, userID, proposalID uuid.UUID) (Proposal, error)
 	// ListMyProposals — свои предложения, новые сверху (§3.6): курсор page v1, limit — page.Limit.
@@ -177,6 +181,10 @@ var codeErrors = []struct{ from, to error }{
 	{app.ErrProposalClosed, ErrProposalClosed},
 	{app.ErrPhotoLimit, ErrPhotoLimit},
 	{app.ErrPhotoNotFound, ErrPhotoNotFound},
+	// решения модератора (admin, R10)
+	{app.ErrVersionConflict, ErrVersionConflict},
+	{app.ErrInvalidTransition, ErrInvalidTransition},
+	{app.ErrSelfAction, ErrSelfAction},
 }
 
 func (s *service) ProposeEdit(ctx context.Context, p *auth.Principal, pitchID uuid.UUID, changes domain.Patch) (Proposal, error) {

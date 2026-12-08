@@ -52,15 +52,9 @@ func (a *App) ListCity(ctx context.Context, _ *auth.Principal, cityID uuid.UUID,
 		params.After, params.AfterName, params.AfterID = true, k.Values[0].(string), k.Values[1].(uuid.UUID)
 	}
 	q := pitchesdb.New(a.d.DB)
-	if f.Q != "" {
-		norm, err := q.NormalizeQuery(ctx, f.Q)
-		if err != nil {
-			return SummaryPage{}, fmt.Errorf("pitches: поиск: %w", err)
-		}
-		if norm == "" {
-			return SummaryPage{}, ErrBadQuery
-		}
-		params.Q = &norm
+	// NUL — до SQL (normQuery): текстовый параметр с NUL Postgres отвергает (22021 — было бы 500)
+	if params.Q, err = normQuery(ctx, q, f.Q); err != nil {
+		return SummaryPage{}, err
 	}
 	rows, err := q.ListCityPitches(ctx, params)
 	if err != nil {

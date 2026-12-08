@@ -220,12 +220,9 @@ func TestProposeEditDoubleClick(t *testing.T) {
 		})
 	}
 	close(start)
-	ok := lockWaiters(t, e, 2)
+	pitchestest.WaitLockWaiters(t, e.owner, 2) // по сроку — Fatal; hold откатывает defer
 	_ = hold.Rollback(ctx)
 	wg.Wait()
-	if !ok {
-		t.Fatalf("предложения не встали на уникальный индекс; итоги %v", errs)
-	}
 	created, conflict := 0, 0
 	for _, err := range errs {
 		switch {
@@ -309,12 +306,9 @@ func TestWithdrawProposal(t *testing.T) {
 			})
 		}
 		close(start)
-		ok := lockWaiters(t, e, 2)
+		pitchestest.WaitLockWaiters(t, e.owner, 2) // по сроку — Fatal; hold откатывает defer
 		_ = hold.Rollback(ctx)
 		wg.Wait()
-		if !ok {
-			t.Fatalf("отзывы не встали на замок поля; итоги %v", errs)
-		}
 		done, closed := 0, 0
 		for _, err := range errs {
 			switch {

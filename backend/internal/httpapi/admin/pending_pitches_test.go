@@ -22,10 +22,9 @@ import (
 // Task 8 и 9 плана pitches убирают свои имена, Task 10 удаляет список вместе с pendingPitchesAtStart, хэшем и
 // TestPendingPitchesExpire — admin снова строгий.
 // Task 8 убрал чтения: listPitchQueue, searchPitchesAdmin, getPitchAdmin, getPitchEditProposalAdmin,
-// listPitchPhotoReports.
-var pendingPitches = []string{"publishPitch", "rejectPitch", "updatePitchAdmin", "closePitch", "mergePitch",
-	"acceptPitchEditProposal", "rejectPitchEditProposal", "takeDownPitchPhoto", "reviewPitchPhotos",
-	"dismissPitchPhotoReports"}
+// listPitchPhotoReports. Task 9 убрал решения: publishPitch, rejectPitch, updatePitchAdmin, closePitch,
+// acceptPitchEditProposal, rejectPitchEditProposal, takeDownPitchPhoto, reviewPitchPhotos, dismissPitchPhotoReports.
+var pendingPitches = []string{"mergePitch"}
 
 // pendingPitchesAtStartSHA256 — SHA-256 pendingPitchesAtStart (TestPendingPitchesExpire).
 const pendingPitchesAtStartSHA256 = "68e55a5b43400e31b82dea6da5db14cb2145ad88a7bfa1564dcbbdfa17c9e684"

@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -182,12 +181,9 @@ func TestCreatePitchPendingLimit(t *testing.T) {
 			})
 		}
 		close(start)
-		ok := lockWaiters(t, e, 2)
+		pitchestest.WaitLockWaiters(t, e.owner, 2) // по сроку — Fatal; hold откатывает defer
 		_ = hold.Rollback(ctx)
 		wg.Wait()
-		if !ok {
-			t.Fatalf("создания не встали на замок предела автора; итоги %v", errs)
-		}
 		created, conflict := 0, 0
 		for _, err := range errs {
 			switch {
@@ -206,23 +202,6 @@ func TestCreatePitchPendingLimit(t *testing.T) {
 			t.Fatalf("на проверке %d", n)
 		}
 	})
-}
-
-// lockWaiters — ждёт, пока n запросов клона встанут на замок (pg_stat_activity), не дольше 30 с; не дождался — false
-// (вызывающий сначала отпускает участников, затем падает). Прецедент — identity/internal/app/captaincy_test.go.
-func lockWaiters(t *testing.T, e *env, n int) bool {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		if e.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-			AND wait_event_type = 'Lock'`) >= n {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 // Правка своего поля на проверке (§3.2 п. 4): не автор — 404, не pending — 409, санкция — 403; null очищает

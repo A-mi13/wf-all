@@ -135,12 +135,9 @@ func TestReportPhotoConcurrent(t *testing.T) {
 			errs[i] = svc.ReportPhoto(ctx, me.UserID, pub, ph, pitches.ReportInput{ReasonCode: "offensive"})
 		})
 	}
-	ok := lockWaiters(t, e, 2)
+	pitchestest.WaitLockWaiters(t, e.owner, 2) // по сроку — Fatal; hold откатывает defer
 	_ = hold.Rollback(ctx)
 	wg.Wait()
-	if !ok {
-		t.Fatalf("жалобы не встали на индекс пары; итоги %v", errs)
-	}
 	for i, err := range errs {
 		if err != nil {
 			t.Fatalf("жалоба %d: %v", i, err)

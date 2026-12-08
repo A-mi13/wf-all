@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,7 +29,7 @@ type (
 	AdminPhoto        = app.AdminPhoto
 	Similar           = app.Similar
 	OpenProposalRef   = app.OpenProposalRef
-	Decision          = app.Decision
+	PitchDecision     = app.PitchDecision
 	AdminPitchSummary = app.AdminPitchSummary
 	AdminSummaryPage  = app.AdminSummaryPage // NextCursor nil — конец
 	// AdminSearch — параметры searchPitchesAdmin (R7): Statuses пусто — все; курсор — как у списка города (R2).
@@ -44,6 +45,12 @@ type (
 	QueueReportedPhoto = app.QueueReportedPhoto
 	QueueReason        = app.QueueReason
 	QueuePage          = app.QueuePage
+	// Actor — сотрудник решения (подпись — Staff.Label, версия учётки — Staff.Version) и язык названия города ответа.
+	Actor = app.Actor
+	// Decision — решение по полю: версия из карточки, код причины, комментарий ("" — нет).
+	Decision = app.Decision
+	// Reason — решение по предложению: код причины и комментарий ("" — нет).
+	Reason = app.Reason
 )
 
 // Права админки pitches (platform/perm), виды элементов очереди и флаги (§7.4).
@@ -76,7 +83,32 @@ type AdminService interface {
 	Proposal(ctx context.Context, st *auth.Staff, proposalID uuid.UUID) (AdminProposal, error)
 	// PhotoReports — открытые жалобы на фото с комментариями (право pitches.photo_reports.read, Р36).
 	PhotoReports(ctx context.Context, st *auth.Staff, pitchID, photoID uuid.UUID) ([]PhotoReport, error)
-	// Task 9, 10 дописывают
+
+	// Решения модератора (§3.4 п. 5, §3.5–§3.5.2, §3.8, §7.2): одна db.InTx на решение (FOR UPDATE поля первым,
+	// §3.13), аудит с scope_city_id = город поля без свободного текста (§3.8). Право pitches.pitches.moderate: нет
+	// вовсе — 403 auth.forbidden, чужой город модератора — тот же 404, что несуществующее; версия поля не та — 409
+	// version_conflict, решение не к статусу — 409 invalid_transition; U5 (publish, reject, решения по предложениям) —
+	// 409 self_action; версия учётки ≠ снимку сессии — 403.
+
+	// Publish — pending → published; отмечает просмотренными только photoIDs этого поля (§3.5.1).
+	Publish(ctx context.Context, a Actor, pitchID uuid.UUID, version int64, photoIDs []uuid.UUID) (AdminPitch, error)
+	// Reject — pending → rejected; other без комментария — 422 body.comment required; фото открепляются (Р20).
+	Reject(ctx context.Context, a Actor, pitchID uuid.UUID, in Decision) (AdminPitch, error)
+	// Update — правка pending или published (§3.8); без изменений — 200 без записи (R10).
+	Update(ctx context.Context, a Actor, pitchID uuid.UUID, version int64, p Patch) (AdminPitch, error)
+	// Close — published → closed; открытые предложения закрываются (§3.4 п. 5).
+	Close(ctx context.Context, a Actor, pitchID uuid.UUID, in Decision) (AdminPitch, error)
+	// AcceptProposal — правила §3.3 заново на слитом состоянии; поле version + 1.
+	AcceptProposal(ctx context.Context, a Actor, proposalID uuid.UUID, pitchVersion int64) (AdminProposal, error)
+	// RejectProposal — отклонение предложения с кодом (other — комментарий обязателен).
+	RejectProposal(ctx context.Context, a Actor, proposalID uuid.UUID, in Reason) (AdminProposal, error)
+	// TakeDownPhoto — снятие фото с кодом причины: открытые жалобы уходят каскадом, их число — в аудите.
+	TakeDownPhoto(ctx context.Context, a Actor, pitchID, photoID uuid.UUID, reasonCode string) (AdminPitch, error)
+	// ReviewPhotos — «оставить» новые фото: отмечаются только перечисленные (§3.5.1).
+	ReviewPhotos(ctx context.Context, a Actor, pitchID uuid.UUID, photoIDs []uuid.UUID) (AdminPitch, error)
+	// DismissReports — «оставить» по жалобам: закрываются открытые с created_at <= until (§3.5.2).
+	DismissReports(ctx context.Context, a Actor, pitchID, photoID uuid.UUID, until time.Time) (AdminPitch, error)
+	// Task 10 дописывает
 }
 
 // AdminDeps — зависимости админских сценариев (cmd/admin-api: пул роли admin, тот же media-кит, что у сервера,
@@ -126,10 +158,66 @@ func (s *adminService) PhotoReports(ctx context.Context, st *auth.Staff, pitchID
 	return out, adminError(err)
 }
 
+func (s *adminService) Publish(ctx context.Context, a Actor, pitchID uuid.UUID, version int64,
+	photoIDs []uuid.UUID,
+) (AdminPitch, error) {
+	out, err := s.a.Publish(ctx, a, pitchID, version, photoIDs)
+	return out, adminError(err)
+}
+
+func (s *adminService) Reject(ctx context.Context, a Actor, pitchID uuid.UUID, in Decision) (AdminPitch, error) {
+	out, err := s.a.Reject(ctx, a, pitchID, in)
+	return out, adminError(err)
+}
+
+func (s *adminService) Update(ctx context.Context, a Actor, pitchID uuid.UUID, version int64, p Patch) (AdminPitch, error) {
+	out, err := s.a.Update(ctx, a, pitchID, version, p)
+	return out, adminError(err)
+}
+
+func (s *adminService) Close(ctx context.Context, a Actor, pitchID uuid.UUID, in Decision) (AdminPitch, error) {
+	out, err := s.a.Close(ctx, a, pitchID, in)
+	return out, adminError(err)
+}
+
+func (s *adminService) AcceptProposal(ctx context.Context, a Actor, proposalID uuid.UUID,
+	pitchVersion int64,
+) (AdminProposal, error) {
+	out, err := s.a.AcceptProposal(ctx, a, proposalID, pitchVersion)
+	return out, adminErrorAt(err, "body.changes.") // контракт: validation.failed по body.changes.<поле>
+}
+
+func (s *adminService) RejectProposal(ctx context.Context, a Actor, proposalID uuid.UUID, in Reason) (AdminProposal, error) {
+	out, err := s.a.RejectProposal(ctx, a, proposalID, in)
+	return out, adminError(err)
+}
+
+func (s *adminService) TakeDownPhoto(ctx context.Context, a Actor, pitchID, photoID uuid.UUID,
+	reasonCode string,
+) (AdminPitch, error) {
+	out, err := s.a.TakeDownPhoto(ctx, a, pitchID, photoID, reasonCode)
+	return out, adminError(err)
+}
+
+func (s *adminService) ReviewPhotos(ctx context.Context, a Actor, pitchID uuid.UUID, photoIDs []uuid.UUID) (AdminPitch, error) {
+	out, err := s.a.ReviewPhotos(ctx, a, pitchID, photoIDs)
+	return out, adminError(err)
+}
+
+func (s *adminService) DismissReports(ctx context.Context, a Actor, pitchID, photoID uuid.UUID,
+	until time.Time,
+) (AdminPitch, error) {
+	out, err := s.a.DismissReports(ctx, a, pitchID, photoID, until)
+	return out, adminError(err)
+}
+
 // adminError — сигналы админских сценариев в коды контракта; прочее — как clientError.
-func adminError(err error) error {
+func adminError(err error) error { return adminErrorAt(err, "body.") }
+
+// adminErrorAt — adminError с префиксом поля правила (принятие предложения — body.changes.<поле>).
+func adminErrorAt(err error, prefix string) error {
 	if errors.Is(err, app.ErrForbidden) {
 		return errForbidden
 	}
-	return clientError(err)
+	return clientErrorAt(err, prefix)
 }

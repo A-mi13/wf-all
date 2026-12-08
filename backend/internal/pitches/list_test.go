@@ -84,6 +84,8 @@ func TestListCity(t *testing.T) {
 		{"q ё/е", pitches.ListFilter{Q: "березка"}, []uuid.UUID{birch}},
 		{"q е/ё", pitches.ListFilter{Q: "БЕРЁЗ"}, []uuid.UUID{birch}},
 		{"q мимо", pitches.ListFilter{Q: "стадион"}, nil},
+		// NUL выбрасывается до SQL (ревью T7/T8: Postgres отвергает NUL в тексте — 22021, было 500)
+		{"q с NUL", pitches.ListFilter{Q: "шко\x00ла"}, []uuid.UUID{s1, s2}},
 		{"limit 500", pitches.ListFilter{Limit: 500}, all},
 	}
 	for _, c := range cases {
@@ -126,12 +128,15 @@ func TestListCity(t *testing.T) {
 	}
 
 	// q из одних знаков — 400 по query.q; негодный курсор — 400; город не виден — 404
-	_, err := svc.ListCity(ctx, viewer, e.city, pitches.ListFilter{Q: "!!!"}, "")
-	p := problem(t, err)
-	if p.Status != http.StatusBadRequest || p.Code != httpx.CodeValidationFailed || len(p.Errors) != 1 ||
-		p.Errors[0].Field != "query.q" {
-		t.Fatalf("q=!!!: %+v", p)
+	for _, q := range []string{"!!!", "\x00"} {
+		_, err := svc.ListCity(ctx, viewer, e.city, pitches.ListFilter{Q: q}, "")
+		p := problem(t, err)
+		if p.Status != http.StatusBadRequest || p.Code != httpx.CodeValidationFailed || len(p.Errors) != 1 ||
+			p.Errors[0].Field != "query.q" {
+			t.Fatalf("q=%q: %+v", q, p)
+		}
 	}
+	var err error
 	_, err = svc.ListCity(ctx, viewer, e.city, pitches.ListFilter{Cursor: "мусор"}, "")
 	wantCode(t, err, http.StatusBadRequest, httpx.CodeValidationFailed)
 	off := e.seedCity(t, pitchestest.City{Code: "XC", Enabled: false})

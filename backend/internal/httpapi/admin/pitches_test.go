@@ -3,15 +3,23 @@ package admin_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"wf/backend/internal/httpapi/admin/oapi"
 	"wf/backend/internal/pitches"
 	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/auth"
+	"wf/backend/internal/platform/db"
+	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/platform/perm"
 )
 
@@ -28,6 +36,13 @@ type fakePitches struct {
 	staff *auth.Staff
 	queue pitches.QueueFilter
 	loc   string
+	// решения (Task 9): последний Actor и аргументы; decErr — ответ каждого решения (nil — успех)
+	actor  pitches.Actor
+	args   []any
+	decErr error
+	// db — пул решений: успех проходит пустой закоммиченной db.InTx (идемпотентность отвергает успех мутации без
+	// транзакции — 500)
+	db *pgxpool.Pool
 }
 
 func (f *fakePitches) record(op string, st *auth.Staff) {
@@ -67,8 +82,59 @@ func (f *fakePitches) PhotoReports(_ context.Context, st *auth.Staff, _, _ uuid.
 	return nil, pitches.ErrNotFound
 }
 
+// decided — вызов решения: операция, сотрудник, аргументы; ответ — decErr, успех — пустая db.InTx на f.db.
+func (f *fakePitches) decided(ctx context.Context, op string, a pitches.Actor, args ...any) error {
+	f.record(op, a.Staff)
+	f.mu.Lock()
+	f.actor, f.args = a, args
+	err, pool := f.decErr, f.db
+	f.mu.Unlock()
+	if err != nil || pool == nil {
+		return err
+	}
+	return db.InTx(ctx, pool, func(context.Context, pgx.Tx) error { return nil })
+}
+
+func (f *fakePitches) Publish(ctx context.Context, a pitches.Actor, id uuid.UUID, v int64, photos []uuid.UUID) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "publish", a, id, v, photos)
+}
+
+func (f *fakePitches) Reject(ctx context.Context, a pitches.Actor, id uuid.UUID, in pitches.Decision) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "reject", a, id, in)
+}
+
+func (f *fakePitches) Update(ctx context.Context, a pitches.Actor, id uuid.UUID, v int64, p pitches.Patch) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "update", a, id, v, p)
+}
+
+func (f *fakePitches) Close(ctx context.Context, a pitches.Actor, id uuid.UUID, in pitches.Decision) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "close", a, id, in)
+}
+
+func (f *fakePitches) AcceptProposal(ctx context.Context, a pitches.Actor, id uuid.UUID, v int64) (pitches.AdminProposal, error) {
+	return pitches.AdminProposal{}, f.decided(ctx, "accept", a, id, v)
+}
+
+func (f *fakePitches) RejectProposal(ctx context.Context, a pitches.Actor, id uuid.UUID, in pitches.Reason) (pitches.AdminProposal, error) {
+	return pitches.AdminProposal{}, f.decided(ctx, "reject_proposal", a, id, in)
+}
+
+func (f *fakePitches) TakeDownPhoto(ctx context.Context, a pitches.Actor, id, ph uuid.UUID, code string) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "take_down", a, id, ph, code)
+}
+
+func (f *fakePitches) ReviewPhotos(ctx context.Context, a pitches.Actor, id uuid.UUID, photos []uuid.UUID) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "review", a, id, photos)
+}
+
+func (f *fakePitches) DismissReports(ctx context.Context, a pitches.Actor, id, ph uuid.UUID, until time.Time) (pitches.AdminPitch, error) {
+	return pitches.AdminPitch{}, f.decided(ctx, "dismiss", a, id, ph, until)
+}
+
 // livePitches — собранный хендлер pitches на подставном сервисе (TestNoStubOperations, тест прав).
-func livePitches() *pitchesadmin.Handler { return pitchesadmin.New(&fakePitches{}) }
+func livePitches() *pitchesadmin.Handler {
+	return pitchesadmin.New(&fakePitches{decErr: pitches.ErrNotFound}) // решения — 404, как у несуществующего id
+}
 
 // Маршруты chi рядом (ловушка Task 1): /v1/pitches/queue — очередь, а не карточка с pitchId = "queue";
 // /v1/pitches/{uuid} — карточка; язык Accept-Language доходит до сервиса.
@@ -134,4 +200,163 @@ func TestPitchPhotoReportsPipelineRights(t *testing.T) {
 	if rec := serve(h, call(http.MethodGet, path, "mod", "")); rec.Code != http.StatusNotFound || len(fake.ops) != 1 {
 		t.Fatalf("модератор: %d %s, вызовы %v", rec.Code, rec.Body.String(), fake.ops)
 	}
+}
+
+// decisionCase — запрос решения pitches (план Task 9) и что сервис обязан получить.
+type decisionCase struct {
+	opID, op, method, path, body string
+	check                        func(t *testing.T, a pitches.Actor, args []any)
+}
+
+func decisionCases(pid, ph uuid.UUID) []decisionCase {
+	p, photo := "/v1/pitches/"+pid.String(), "/v1/pitches/"+pid.String()+"/photos/"+ph.String()
+	until := time.Date(2026, 12, 4, 9, 15, 42, 123456000, time.UTC)
+	return []decisionCase{
+		{"publishPitch", "publish", http.MethodPost, p + "/publish", `{"version":3,"photo_ids":["` + ph.String() + `"]}`,
+			func(t *testing.T, a pitches.Actor, args []any) {
+				if args[0] != pid || args[1] != int64(3) || !slices.Equal(args[2].([]uuid.UUID), []uuid.UUID{ph}) || a.Locale != "en" {
+					t.Errorf("publish: %v %q", args, a.Locale)
+				}
+			}},
+		{"rejectPitch", "reject", http.MethodPost, p + "/reject", `{"version":4,"reason_code":"other","comment":"Дубль"}`,
+			func(t *testing.T, _ pitches.Actor, args []any) {
+				if args[1] != (pitches.Decision{Version: 4, ReasonCode: "other", Comment: "Дубль"}) {
+					t.Errorf("reject: %v", args)
+				}
+			}},
+		{"updatePitchAdmin", "update", http.MethodPatch, p, `{"version":5,"note":null,"surface":"natural"}`,
+			func(t *testing.T, _ pitches.Actor, args []any) {
+				// звено RawBody: null очищает, отсутствующее не трогается (R3)
+				patch := args[2].(pitches.Patch)
+				if args[1] != int64(5) || !patch.Note.Set || !patch.Note.Null || !patch.Surface.Set ||
+					patch.Surface.V != "natural" || patch.HasParking.Set || patch.Name.Set {
+					t.Errorf("update: %v %+v", args[1], patch)
+				}
+			}},
+		{"closePitch", "close", http.MethodPost, p + "/close", `{"version":6,"reason_code":"no_longer_exists"}`,
+			func(t *testing.T, _ pitches.Actor, args []any) {
+				if args[1] != (pitches.Decision{Version: 6, ReasonCode: "no_longer_exists"}) {
+					t.Errorf("close: %v", args)
+				}
+			}},
+		{"acceptPitchEditProposal", "accept", http.MethodPost, "/v1/pitch-edit-proposals/" + pid.String() + "/accept",
+			`{"pitch_version":7}`, func(t *testing.T, _ pitches.Actor, args []any) {
+				if args[0] != pid || args[1] != int64(7) {
+					t.Errorf("accept: %v", args)
+				}
+			}},
+		{"rejectPitchEditProposal", "reject_proposal", http.MethodPost, "/v1/pitch-edit-proposals/" + pid.String() + "/reject",
+			`{"reason_code":"incorrect","comment":"Не так"}`, func(t *testing.T, _ pitches.Actor, args []any) {
+				if args[1] != (pitches.Reason{ReasonCode: "incorrect", Comment: "Не так"}) {
+					t.Errorf("reject proposal: %v", args)
+				}
+			}},
+		{"takeDownPitchPhoto", "take_down", http.MethodPost, photo + "/take-down", `{"reason_code":"people"}`,
+			func(t *testing.T, _ pitches.Actor, args []any) {
+				if args[0] != pid || args[1] != ph || args[2] != "people" {
+					t.Errorf("take down: %v", args)
+				}
+			}},
+		{"reviewPitchPhotos", "review", http.MethodPost, p + "/photos/review", `{"photo_ids":["` + ph.String() + `"]}`,
+			func(t *testing.T, _ pitches.Actor, args []any) {
+				if !slices.Equal(args[1].([]uuid.UUID), []uuid.UUID{ph}) {
+					t.Errorf("review: %v", args)
+				}
+			}},
+		{"dismissPitchPhotoReports", "dismiss", http.MethodPost, photo + "/reports/dismiss",
+			`{"reported_until":"2026-12-04T09:15:42.123456Z"}`, func(t *testing.T, _ pitches.Actor, args []any) {
+				if args[1] != ph || !args[2].(time.Time).Equal(until) {
+					t.Errorf("dismiss: %v", args)
+				}
+			}},
+	}
+}
+
+// Решения через конвейер admin-api (Task 9): 9 ручек доходят до сервиса с телом и сотрудником (у updatePitchAdmin —
+// через звено RawBody: тело с тремя состояниями), ответ 200 с Cache-Control private; поддержка — 403 конвейера без
+// вызова; модератор — до сервиса (чужой город решает сценарий — 404); каждый код pitches.* из x-error-codes операции
+// доходит до клиента со своим статусом.
+func TestPitchesDecisionRoutes(t *testing.T) {
+	t.Parallel()
+	o := testOptions(t)
+	fake := &fakePitches{db: o.DB}
+	owner := staffOf(perm.Owner, auth.StageActive, false)
+	o.Sessions = &fakeSessions{staff: map[string]*auth.Staff{
+		"tok":     owner,
+		"support": staffOf(perm.Support, auth.StageActive, false),
+		"mod":     staffOf(perm.Moderator, auth.StageActive, false, uuid.New()),
+	}}
+	o.Pitches = pitchesadmin.New(fake)
+	h := newHandler(t, o)
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]*httpx.Error{}
+	for _, e := range []*httpx.Error{pitches.ErrNotFound, pitches.ErrProposalNotFound, pitches.ErrPhotoNotFound,
+		pitches.ErrVersionConflict, pitches.ErrInvalidTransition, pitches.ErrProposalClosed, pitches.ErrSelfAction,
+		pitches.ErrNothingToChange, pitches.ErrDistrictNotFound, pitches.ErrTooFarFromCity} {
+		codes[e.Problem().Code] = e
+	}
+	reset := func(err error) {
+		fake.mu.Lock()
+		fake.ops, fake.args, fake.decErr = nil, nil, err
+		fake.mu.Unlock()
+	}
+	pid, ph := uuid.New(), uuid.New()
+	for _, c := range decisionCases(pid, ph) {
+		reset(nil)
+		rec := serve(h, withHeaders(call(c.method, c.path, "tok", c.body), []string{"Accept-Language", "en"}))
+		fake.mu.Lock()
+		ops, args, actor := fake.ops, fake.args, fake.actor
+		fake.mu.Unlock()
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "private, no-store" || len(ops) != 1 ||
+			ops[0] != c.op || actor.Staff == nil || actor.Staff.StaffID != owner.StaffID {
+			t.Errorf("%s: %d %s, вызовы %v", c.opID, rec.Code, rec.Body.String(), ops)
+			continue
+		}
+		c.check(t, actor, args)
+
+		reset(nil)
+		if rec := serve(h, call(c.method, c.path, "support", c.body)); rec.Code != http.StatusForbidden ||
+			!strings.Contains(rec.Body.String(), `"code":"auth.forbidden"`) || len(fake.ops) != 0 {
+			t.Errorf("%s поддержка: %d %s, вызовы %v", c.opID, rec.Code, rec.Body.String(), fake.ops)
+		}
+		reset(pitches.ErrNotFound)
+		if rec := serve(h, call(c.method, c.path, "mod", c.body)); rec.Code != http.StatusNotFound || len(fake.ops) != 1 {
+			t.Errorf("%s модератор чужого города: %d %s", c.opID, rec.Code, rec.Body.String())
+		}
+		op := opByID(t, spec, c.opID)
+		listed, _ := op.Extensions["x-error-codes"].([]any)
+		n := 0
+		for _, raw := range listed {
+			e, ok := codes[raw.(string)]
+			if !ok {
+				continue // validation.failed — правило поля сценария, его код из ошибки сервиса
+			}
+			n++
+			reset(e)
+			rec := serve(h, call(c.method, c.path, "tok", c.body))
+			if rec.Code != e.Problem().Status || !strings.Contains(rec.Body.String(), `"code":"`+e.Problem().Code+`"`) {
+				t.Errorf("%s %s: %d %s", c.opID, e.Problem().Code, rec.Code, rec.Body.String())
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: в x-error-codes нет кодов pitches", c.opID)
+		}
+	}
+}
+
+// opByID — операция контракта admin по operationId.
+func opByID(t *testing.T, spec *openapi3.T, id string) *openapi3.Operation {
+	t.Helper()
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if strings.EqualFold(op.OperationID, id) {
+				return op
+			}
+		}
+	}
+	t.Fatalf("операции %s нет в контракте", id)
+	return nil
 }

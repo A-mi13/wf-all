@@ -63,8 +63,8 @@ paths:
 - **Чтения.** Карточка — транзакция только чтения (порты «по делу» получают её); районы — `geo.City` после неё (не
   виден город — `district: null`), фото и обложки — `media.Images` после неё. Обложка (`cover_id`) — первое живое фото
   в `ready`; нулевой uuid — обложки нет (sqlc не выводит NULL у `LEFT JOIN LATERAL`). Список города — курсор v2
-  `pitches.city(name_normalized,id)`, `limit` 1–500 (≤ 0 — 100); `q` — `NormalizeQuery`, пусто — `400` по `query.q`
-  (`minLength`, как у geo). «Мои площадки» — курсор v1, `page.Limit`.
+  `pitches.city(name_normalized,id)`, `limit` 1–500 (≤ 0 — 100); `q` — `normQuery` (NUL до SQL, затем `NormalizeQuery`;
+  общий с админкой), пусто — `400` по `query.q` (`minLength`, как у geo). «Мои площадки» — курсор v1, `page.Limit`.
 - **sqlc.** Табличную функцию во `FROM` sqlc не разбирает (`table alias "n" does not exist`): `NearbyPitches` берёт
   кандидатов подзапросом `p.id IN (SELECT n.id FROM nearby_pitches(…) n)` и считает расстояние сам тем же
   `ST_Distance` по `geography`. Параметр с двумя приведениями пишется `sqlc.arg(x)::text::pitch_surface`: форма
@@ -183,9 +183,8 @@ paths:
   причины жалоб — `QueueReportReasons` **без комментариев** (Р36; страж `TestPhotoReportItemNoComments` в
   `pitches/admin` — поиск текста в JSON у всех ролей). Ник удалённого — `nil` (`identity_read_users.nickname` отдаёт
   заглушку `deleted-…`, её не показываем).
-- **Поиск `q`** (очередь и `searchPitchesAdmin`) — `normQuery`: NUL выбрасывается до SQL (не буква; Postgres
-  отвергает NUL в тексте — было бы 500), затем `NormalizeQuery` (NFKC). Публичный `ListCity` NUL не убирает (Task 4) —
-  в отчёте Task 8.
+- **Поиск `q`** (очередь, `searchPitchesAdmin` и публичный `ListCity` — с Task 9) — один `normQuery`: NUL
+  выбрасывается до SQL (не буква; Postgres отвергает NUL в тексте — было бы 500), затем `NormalizeQuery` (NFKC).
 - **Карточка** — флаги в Go из того же снимка: похожие непусты, живых фото нет при хранилище, `center_distance_m >
   FarFlagM`; без хранилища фото пусты. `can_merge = Grant(merge) != GrantDeny`. **Предложение** — строки
   `domain.EditRows(текущие поля, ParsePatch(changes))` (через `Diff`: совпавшее с текущим скрыто). **Жалобы** —
@@ -196,3 +195,38 @@ paths:
   `validate()`. Тесты `internal/httpapi/admin` идут на подставном `AdminService` (`livePitches`): archtest не даёт
   сборке `httpapi` импортировать `media/intx` и `pitchestest`; сценарии — `internal/pitches/admin_test.go` (роль
   `admin`, `newEnvAs`), JSON ручек — `internal/pitches/admin`, собранный сервер — `cmd/admin-api/pitches_wiring_test.go`.
+
+## Решения модератора (Task 9)
+
+- **Каркас.** Решение по полю — `app.decidePitch`: `staffFor(moderate)` (нет права вовсе — 403) → одна `db.InTx`:
+  `LockPitch` → строка под замком → `Decide(moderate, город) != Allow` — тот же 404 → версия (≠ — `409
+  version_conflict`; у решений по фото версии нет — граница «что видел модератор») → переход (`409
+  invalid_transition`) → U5 → запись, события и аудит в той же tx. Ответ — `Admin.Pitch` (снимок) после коммита на языке
+  `Actor.Locale` (поле `Actor` сверх брифа: ручки решений объявляют `Accept-Language`). Решение по предложению —
+  `decideProposal`: поле предложения отдельным чтением без замка (`ProposalPitch`) → `LockPitch` → `LockProposal` (не
+  pending — `409 proposal_closed`); порядок «предложение раньше поля» даёт `40P01` (страж `TestAcceptVsClose`).
+- **U5 (Р29)** — `checkSelf` у publish, reject и решений по предложениям: `StaffLinks.LinkedUser` в транзакции решения
+  (связь, внесённая, пока решение ждёт замок учётки, видна — `TestSelfAction`); совпала с автором — `409 self_action`;
+  версия учётки ≠ `Staff.Version` — 403 (R38). `uuid.Nil` (связи нет) ни с кем не совпадает — удалённый автор не даёт
+  ложного U5. Правка, закрытие, фото — без U5.
+- **Поля решения.** `rejected` пишет `reviewed_*` (контракт `AdminPitchDecision.reviewed_at` — «опубликовано или
+  отклонено»); `closed` сохраняет `reviewed_*` публикации. Комментарии решений — `domain.CheckDecisionComment`
+  (`freetext.Clean`, пусто — нет, `other` без комментария — `422 body.comment required`, > 1000 — `length`):
+  отклонения поля — в `reject_comment`, предложения — в `comment` (только у `rejected`; принятие и закрытие его не
+  пишут), закрытия — только `reason` аудита (колонки нет).
+- **Правка и принятие** — общий `mergeChecked` (тот же, что у правки автора): правила §3.3 на слитом, 75 км, район и
+  валюта — только для присланного; без изменений — 200 без записи (R10). Принятие: `ParsePatch(changes)` → `Diff`
+  пуст — `422 nothing_to_change` → `mergeChecked` по `Diff`; правило поля — по `body.changes.<поле>`
+  (`adminErrorAt`). Закрытие — `CloseOpenProposals` под замком поля и `edit_decided {closed}` на каждое.
+- **Фото и жалобы.** `MarkPhotosReviewed` — только перечисленные фото поля с `reviewed_at IS NULL` (publish и review);
+  снятие — `LockPitchPhoto` → `CountOpenReports` → `DeletePitchPhoto` (жалобы каскадом) → `TakeDownInTx`; «оставить» —
+  `DismissReports` по `created_at <= until`, закрыто ≥ 1 — фото просмотрено; 0 — без аудита.
+- **Аудит** (`scope_city_id` = город поля): `pitches.{published,rejected,updated,closed,proposal_accepted,
+  proposal_rejected,photo_taken_down,photos_reviewed,photo_reports_dismissed}`; правка и принятие — `auditFields`
+  (`fields` по алфавиту и значения нетекстовых, цена — с валютой); код причины — ключом `reason_code` (`close_code`
+  маскировал бы `audit.Mask`: слово `code` без справочного соседа).
+- **Тесты.** Сценарии — `decide_test.go`, `photo_admin_test.go` (настоящий `staff.LinkedPlayerTx`, учётки `staff_accounts`
+  — `e.member`), стражи замков — `locks_test.go` на `pitchestest.HoldPitch`/`WaitLockWaiters` (ветки игрока — пул под
+  ролью `api` на той же базе, `e.playerSvc`). `WaitLockWaiters` по сроку откатывает транзакции `HoldPitch` своего пула
+  до `t.Fatal`. Конвейер — `httpapi/admin` `TestPitchesDecisionRoutes` на подделке: успех подделки проводит пустую
+  `db.InTx` (идемпотентность отвергает успех мутации без транзакции — 500).

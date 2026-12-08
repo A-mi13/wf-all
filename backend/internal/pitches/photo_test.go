@@ -312,12 +312,9 @@ func TestAttachPhotoConcurrent(t *testing.T) {
 		for i := range 2 {
 			wg.Go(func() { _, errs[i] = svc.AttachPhoto(ctx, other, pitchID, ups[i], "") })
 		}
-		ok := lockWaiters(t, e, 2)
+		pitchestest.WaitLockWaiters(t, e.owner, 2) // по сроку — Fatal; hold откатывает defer
 		_ = hold.Rollback(ctx)
 		wg.Wait()
-		if !ok {
-			t.Fatalf("«завершить» не встали на замок поля; итоги %v", errs)
-		}
 		return errs
 	}
 	third := func(t *testing.T) uuid.UUID {

@@ -222,6 +222,27 @@ func CheckReportComment(s string) (string, *FieldError) {
 	return c, nil
 }
 
+// ReasonOther — код причины «другое» у решений модератора (отклонение поля и предложения, закрытие, слияние):
+// комментарий обязателен (спека §3.8, §7.2).
+const ReasonOther = "other"
+
+// CheckDecisionComment — комментарий решения модератора (спека §3.11, §11.1): форма хранения freetext.Clean (NFKC,
+// обрезка крайних пробелов), пусто после неё — комментария нет (nil); код ReasonOther без комментария — required;
+// длиннее DecisionCommentMax — length. Содержимое не проверяется: пишет сотрудник, текст читают автор и журнал.
+func CheckDecisionComment(reasonCode, s string) (*string, *FieldError) {
+	c := freetext.Clean(s)
+	if c == "" {
+		if reasonCode == ReasonOther {
+			return nil, &FieldError{NameComment, RuleRequired}
+		}
+		return nil, nil
+	}
+	if utf8.RuneCountInString(c) > DecisionCommentMax {
+		return nil, &FieldError{NameComment, RuleLength}
+	}
+	return &c, nil
+}
+
 // storeText — форма хранения названия, адреса и заметки (решение пользователя П10): NFC «как ввели» («№» остаётся
 // «№»), крайние пробелы обрезаны; содержимое freetext.Check проверяет по NFKC-копии. Комментарии (жалоба, решения
 // модератора) — в форме freetext.Clean.

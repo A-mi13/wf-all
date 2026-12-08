@@ -109,12 +109,18 @@ func takenDown(oid, pitchID uuid.UUID) media.ObjectPayload {
 }
 
 // Спека §3.5, §5.3 (ревью R1-I1): под ролью worker доставка media.object_rejected и media.object_taken_down берёт
-// FOR UPDATE поля (колоночное UPDATE (updated_at)) — без 42501 — и удаляет строку pitch_photos; повтор — без ошибки.
+// FOR UPDATE поля (колоночное UPDATE (updated_at)) — без 42501 — и удаляет строку pitch_photos; открытая жалоба на
+// снятое фото уходит каскадом и под worker (DELETE жалоб нет ни у кого — ссылочный триггер от владельца; Task 6,
+// ревью); повтор — без ошибки.
 func TestPhotoSubscriber(t *testing.T) {
 	t.Parallel()
 	k := newKit(t)
 	pub := k.pitch(t, pitchestest.Pitch{Status: "published"})
 	bad, gone, kept := k.photo(t, pub), k.photo(t, pub), k.photo(t, pub)
+	if _, err := k.p.Owner.Exec(context.Background(), `INSERT INTO pitch_photo_reports (id, object_id, reporter_id,
+		reason_code, comment, created_at) VALUES (gen_random_uuid(), $1, $2, 'people', 'Там дети', $3)`, gone, k.user, at); err != nil {
+		t.Fatal(err)
+	}
 
 	for range 2 { // второй раз — повтор события: строки уже нет
 		if err := k.deliver(t, media.EventObjectRejected, rejected(bad, pub, pitches.PhotoOwnerType)); err != nil {
@@ -126,6 +132,10 @@ func TestPhotoSubscriber(t *testing.T) {
 	}
 	if k.rows(t, bad) != 0 || k.rows(t, gone) != 0 {
 		t.Fatal("строки отклонённого или снятого фото остались")
+	}
+	var reports int
+	if err := k.p.Owner.QueryRow(context.Background(), `SELECT count(*) FROM pitch_photo_reports`).Scan(&reports); err != nil || reports != 0 {
+		t.Fatalf("жалоб на снятое фото: %d %v", reports, err)
 	}
 	if k.rows(t, kept) != 1 {
 		t.Fatal("чужая строка фото удалена")

@@ -101,8 +101,8 @@ type OpenProposalRef struct {
 	CreatedAt time.Time
 }
 
-// Decision — решение модератора по полю (схема AdminPitchDecision).
-type Decision struct {
+// PitchDecision — решение модератора по полю (схема AdminPitchDecision).
+type PitchDecision struct {
 	ReviewedAt      *time.Time
 	ReviewedByLabel *string
 	RejectCode      *string
@@ -134,7 +134,7 @@ type AdminPitch struct {
 	Flags                                     []string
 	Similar                                   []Similar
 	OpenProposals                             []OpenProposalRef
-	Decision                                  Decision
+	Decision                                  PitchDecision
 	CanMerge                                  bool
 	Version                                   int64
 	CreatedAt, UpdatedAt                      time.Time
@@ -283,7 +283,7 @@ func (a *Admin) Pitch(ctx context.Context, st *auth.Staff, pitchID uuid.UUID, lo
 		Author: authorOf(row.SubmittedBy, row.Nickname, row.Deleted), Photos: []AdminPhoto{},
 		PhotosAvailable: available, Flags: []string{}, Similar: make([]Similar, 0, len(similar)),
 		OpenProposals: make([]OpenProposalRef, 0, len(proposals)),
-		Decision: Decision{ReviewedAt: utcPtr(row.ReviewedAt), ReviewedByLabel: row.ReviewedByLabel,
+		Decision: PitchDecision{ReviewedAt: utcPtr(row.ReviewedAt), ReviewedByLabel: row.ReviewedByLabel,
 			RejectCode: row.RejectCode, RejectComment: row.RejectComment, ClosedAt: utcPtr(row.ClosedAt),
 			CloseCode: row.CloseCode},
 		CanMerge: st.Grant(PermMerge) != auth.GrantDeny, Version: row.Version,

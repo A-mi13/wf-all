@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"wf/backend/internal/geo"
 	"wf/backend/internal/pitches/internal/domain"
 	"wf/backend/internal/pitches/internal/store/pitchesdb"
 	"wf/backend/internal/platform/auth"
@@ -59,29 +60,11 @@ func (a *App) UpdatePending(ctx context.Context, p *auth.Principal, pitchID uuid
 		if p.Restricted(RestrictionCaptain) {
 			return ErrRestricted
 		}
-		next, changed, fe := domain.Merge(fieldsOf(row), patch)
-		if fe != nil {
-			return fe
-		}
-		locChanged := slices.Contains(changed, domain.NameLocation)
-		districtSent := patch.DistrictID.Set && !patch.DistrictID.Null
-		priceChanged := slices.Contains(changed, domain.NamePricePerHour)
-		if city == nil && (locChanged || districtSent || priceChanged && next.PricePerHourMinor != nil) {
-			return ErrNotFound
-		}
-		if city != nil {
-			if err := checkPlace(city, next, locChanged, districtSent); err != nil {
-				return err
-			}
+		next, changed, currency, err := mergeChecked(row, patch, city)
+		if err != nil {
+			return err
 		}
 		if len(changed) > 0 {
-			currency := row.Currency
-			if priceChanged {
-				currency = nil
-				if next.PricePerHourMinor != nil {
-					currency = currencyFor(city, next)
-				}
-			}
 			version, err := q.UpdatePitchFields(ctx, updateParams(pitchID, next, currency, a))
 			if err != nil {
 				return fmt.Errorf("pitches: запись поля: %w", err)
@@ -101,6 +84,38 @@ func (a *App) UpdatePending(ctx context.Context, p *auth.Principal, pitchID uuid
 		return Pitch{}, err
 	}
 	return a.assemble(ctx, p, s, city)
+}
+
+// mergeChecked — patch поверх сохранённых полей строки (domain.Merge, правила §3.3 на слитом) и проверки, которым
+// нужен город, только для присланного: 75 км — если точка изменилась, район — если прислан значением, валюта — при
+// изменении цены (новая цена — валюта страны города сейчас, без цены — nil; иначе прежняя, R4). Город не виден (nil),
+// а проверке он нужен, — ErrNotFound. Общая для правки автора, правки модератора и принятия предложения.
+func mergeChecked(row pitchesdb.ReadPitchRow, patch domain.Patch, city *geo.CityDetails) (domain.Fields, []string,
+	*string, error,
+) {
+	next, changed, fe := domain.Merge(fieldsOf(row), patch)
+	if fe != nil {
+		return domain.Fields{}, nil, nil, fe
+	}
+	locChanged := slices.Contains(changed, domain.NameLocation)
+	districtSent := patch.DistrictID.Set && !patch.DistrictID.Null
+	priceChanged := slices.Contains(changed, domain.NamePricePerHour)
+	if city == nil && (locChanged || districtSent || priceChanged && next.PricePerHourMinor != nil) {
+		return domain.Fields{}, nil, nil, ErrNotFound
+	}
+	if city != nil {
+		if err := checkPlace(city, next, locChanged, districtSent); err != nil {
+			return domain.Fields{}, nil, nil, err
+		}
+	}
+	currency := row.Currency
+	if priceChanged {
+		currency = nil
+		if next.PricePerHourMinor != nil {
+			currency = currencyFor(city, next)
+		}
+	}
+	return next, changed, currency, nil
 }
 
 // fieldsOf — сохранённые поля строки в форме домена.

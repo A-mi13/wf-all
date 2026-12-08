@@ -2,6 +2,7 @@ package public_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,11 +24,35 @@ import (
 // pitches.New не собрать. Здесь — маршруты контракта и подделка сервиса для стража «без заглушек».
 
 // nostubPitches — сервис pitches для TestNoStubOperations: каждая операция отвечает «нет» своего ресурса (404) — то,
-// что ответил бы настоящий сервис на id из opsBase. Nearby, UpdatePending и ProposeEdit не переопределены: их подпись
-// несёт domain.Point или domain.Patch (internal-пакет модуля, снаружи не назвать); вызов доходит до хендлера (точка
-// проверена, тело разобрано звеном RawBody) и падает во встроенном nil-интерфейсе — recover роутера отвечает 500, для
-// стража это «дошёл до хендлера, не 501». Все 13 операций на настоящем сервисе — TestPitchesNoStore (cmd/api).
+// что ответил бы настоящий сервис на id из opsBase; точка и тело правки — псевдонимы корня pitches.Point и
+// pitches.Patch. Все 13 операций на настоящем сервисе — TestPitchesNoStore (cmd/api).
 type nostubPitches struct{ pitches.Service }
+
+func (nostubPitches) Nearby(context.Context, *auth.Principal, uuid.UUID, pitches.Point, string) ([]pitches.NearbyPitch, error) {
+	return nil, pitches.ErrCityNotFound
+}
+
+func (nostubPitches) UpdatePending(context.Context, *auth.Principal, uuid.UUID, pitches.Patch, string) (pitches.Pitch, error) {
+	return pitches.Pitch{}, pitches.ErrNotFound
+}
+
+func (nostubPitches) ProposeEdit(context.Context, *auth.Principal, uuid.UUID, pitches.Patch) (pitches.Proposal, error) {
+	return pitches.Proposal{}, pitches.ErrNotFound
+}
+
+// Подделка переопределяет все 13 операций: ни одна не доходит до встроенного nil-интерфейса (паника — 500 recover,
+// неотличимая от сбоя конвейера; ревью T7 m3).
+func TestNostubPitchesNoPanic(t *testing.T) {
+	t.Parallel()
+	ctx, p, id := context.Background(), &auth.Principal{UserID: uuid.New()}, uuid.New()
+	var s pitches.Service = nostubPitches{}
+	_, e1 := s.Nearby(ctx, p, id, pitches.Point{Lat: 45, Lon: 41.9}, "")
+	_, e2 := s.UpdatePending(ctx, p, id, pitches.Patch{}, "")
+	_, e3 := s.ProposeEdit(ctx, p, id, pitches.Patch{})
+	if !errors.Is(e1, pitches.ErrCityNotFound) || !errors.Is(e2, pitches.ErrNotFound) || !errors.Is(e3, pitches.ErrNotFound) {
+		t.Fatalf("ответы подделки: %v %v %v", e1, e2, e3)
+	}
+}
 
 func (nostubPitches) Create(context.Context, *auth.Principal, pitches.CreateInput, string) (pitches.Pitch, error) {
 	return pitches.Pitch{}, pitches.ErrCityNotFoundBody
