@@ -21,7 +21,6 @@ type Server struct {
 	// тег players: свой профиль, видимость, карточки; нулевое значение — 501 на каждую операцию (план players, Task 1)
 	playersHandler
 	// тег pitches: поля города, карточка, добавление, предложения, фото; нулевое значение — 501 на каждую операцию
-	// (план pitches, Task 1; pendingPitches)
 	pitchesHandler
 	versions appversion.Reader
 }

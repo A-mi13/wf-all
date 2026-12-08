@@ -74,6 +74,8 @@ func testOptions(t *testing.T) public.Options {
 		AppVersions: &fakeVersions{},
 		// players — настоящие ручки на подделке geo (тот же geo, что Options.Geo, как в cmd/api)
 		Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g})),
+		// pitches — подделка сервиса (настоящий собирается только в cmd/api: archtest, pitches_http_test.go)
+		Pitches: nostubPitchesHandler,
 	}
 }
 

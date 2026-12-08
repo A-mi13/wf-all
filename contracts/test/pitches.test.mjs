@@ -118,11 +118,13 @@ const PUBLIC = {
     'pitch_write',
     [
       'identity.restricted',
+      'pitches.district_not_found',
       'pitches.edit_pending_exists',
       'pitches.not_captain',
       'pitches.not_found',
       'pitches.not_published',
       'pitches.nothing_to_change',
+      'pitches.too_far_from_city',
       'validation.failed',
     ],
   ],

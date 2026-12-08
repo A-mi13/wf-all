@@ -429,7 +429,7 @@ NearbyPitchList:
 PitchCreate:
   type: object
   description: >-
-    Новое поле (капитан с допуском в городе). Длины текста считаются после нормализации (NFKC) и обрезки пробелов;
+    Новое поле (капитан с допуском в городе). Длины текста считаются в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов;
     нарушение правила поля — 422 validation.failed по полю body.<поле> (length, format, content — ссылки, почта,
     телефон и нецензурное, range). Неизвестное поле, currency — 400 validation.failed
   required: [name, address, location, city_id, surface, kind, formats]
@@ -439,7 +439,7 @@ PitchCreate:
       type: string
       minLength: 1
       maxLength: 320
-      description: Название, 1–80 символов после нормализации
+      description: Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
       example: Школа №25, коробка
     address:
       type: string
@@ -524,7 +524,7 @@ PitchUpdate:
       type: string
       minLength: 1
       maxLength: 320
-      description: Название, 1–80 символов после нормализации
+      description: Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
       example: Школа №25, большая коробка
     address:
       type: string

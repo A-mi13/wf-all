@@ -5350,7 +5350,7 @@ export interface components {
              */
             version: number;
             /**
-             * @description Название, 1–80 символов после нормализации
+             * @description Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
              * @example Школа №25, большая коробка
              */
             name?: string;

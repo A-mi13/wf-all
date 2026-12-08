@@ -1853,6 +1853,8 @@ export interface paths {
          *       капитана.
          *     - 409 `pitches.edit_pending_exists` — ваше открытое предложение к этому полю уже есть.
          *     - 422 `pitches.nothing_to_change` — всё присланное совпадает с текущим.
+         *     - 422 `pitches.too_far_from_city` — новая точка дальше 75 км от центра города; 422
+         *       `pitches.district_not_found` — присланного района нет в городе поля или он в архиве.
          *     - 400/422 `validation.failed` — как у `updateMyPendingPitch`, поле — `body.changes.<поле>`.
          */
         post: operations["proposePitchEdit"];
@@ -2016,6 +2018,8 @@ export interface paths {
          *     - 404 `pitches.photo_not_found` — фото нет у этого поля.
          *     - 422 `validation.failed` по `body.comment` (правило `format`) — перевод строки, невидимые или управляющие
          *       символы в комментарии.
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `PitchPhotoReportReason` (новую
+         *       причину сервер начнёт принимать вместе с выпуском контракта, где она появится).
          */
         post: operations["reportPitchPhoto"];
         delete?: never;
@@ -4438,10 +4442,10 @@ export interface components {
             /** @description Поля по расстоянию до пина */
             items: components["schemas"]["NearbyPitch"][];
         };
-        /** @description Новое поле (капитан с допуском в городе). Длины текста считаются после нормализации (NFKC) и обрезки пробелов; нарушение правила поля — 422 validation.failed по полю body.<поле> (length, format, content — ссылки, почта, телефон и нецензурное, range). Неизвестное поле, currency — 400 validation.failed */
+        /** @description Новое поле (капитан с допуском в городе). Длины текста считаются в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов; нарушение правила поля — 422 validation.failed по полю body.<поле> (length, format, content — ссылки, почта, телефон и нецензурное, range). Неизвестное поле, currency — 400 validation.failed */
         PitchCreate: {
             /**
-             * @description Название, 1–80 символов после нормализации
+             * @description Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
              * @example Школа №25, коробка
              */
             name: string;
@@ -4507,7 +4511,7 @@ export interface components {
         /** @description Частичная правка поля: отсутствующее поле не меняется; null — очистить, только у district_id, price_per_hour_minor и note. У флагов (has_lighting, has_changing_rooms, has_parking, bookable, free) и обязательных полей null нет — 400 validation.failed: флаг присылают true или false. Город менять нельзя (city_id и currency — 400). Хотя бы одно поле; неизвестное поле — 400 validation.failed. Правила — как у PitchCreate, проверяются на слитом состоянии (сохранённое + присланное): free = true при сохранённой цене без price_per_hour_minor: null — 422 conflict */
         PitchUpdate: {
             /**
-             * @description Название, 1–80 символов после нормализации
+             * @description Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
              * @example Школа №25, большая коробка
              */
             name?: string;
