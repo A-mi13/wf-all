@@ -47,14 +47,23 @@
   font-weight: 600;
 }
 
-/* «Кому и что»: подпись — значение */
+/* «Кому и что»: подпись — значение. В таблице (область страницы ≥ container.narrow; на телефоне строки — карточки) у
+   трека значения есть нижняя граница (ревью pitches Task 12, I1): без неё вклад dd в min-content ячейки нулевой
+   (min-width: 0), и на 768 авто-раскладка таблицы сжимала столбец до ширины подписи — сводка шла по букве в строке.
+   В карточке граница не нужна: трек — вся оставшаяся ширина, длинное слово ломает break-word. */
 .facts {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: var(--wf-space-1) var(--wf-space-3);
   margin: 0;
   font-size: var(--wf-text-sm);
   line-height: var(--wf-text-sm-line);
+}
+
+@container (min-width: 480px) {
+  .facts {
+    grid-template-columns: auto minmax(5rem, 1fr);
+  }
 }
 
 .facts dt {
@@ -64,11 +73,12 @@
   font-weight: 700;
 }
 
+/* перенос по словам (I1, выше); слово длиннее строки (id, почта) ломает break-word */
 .facts dd {
   margin: 0;
   min-width: 0;
   color: var(--wf-color-text);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .actions {
