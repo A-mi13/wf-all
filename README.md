@@ -103,7 +103,8 @@ PostgreSQL + PostGIS из официальных zip-архивов прямо �
 ```
 scripts/pg.sh install   # скачать и распаковать (один раз, сверяет SHA256)
 scripts/pg.sh init      # создать кластер в .tools/pg/data (один раз)
-scripts/pg.sh start     # поднять на порту WF_PG_PORT (окружение → deploy/dev/.env → 15432)
+scripts/pg.sh start     # поднять на порту WF_PG_PORT (окружение → deploy/dev/.env → 15432) и убрать тестовые базы
+scripts/pg.sh prune     # убрать тестовые базы testdb_tpl_* без подключений (start делает сам)
 scripts/pg.sh port      # какой порт возьмёт скрипт
 scripts/pg.sh stop      # остановить, данные остаются
 ```
