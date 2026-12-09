@@ -17,7 +17,9 @@ paths:
   (§5.3): строк поля и предложений не удаляет никто, жалоб — тоже (уходят каскадом от фото); `worker` — `SELECT` и
   колоночный `UPDATE (updated_at)` на `pitches` только ради замка подписчика `media`. Новое право — веткой там же и
   случаем в `grants_test.go` (`TestPitchesGrants`). Схема — `migrations/0030_pitches.sql`: CHECK пар «статус —
-  поля» (правило статуса задаёт все поля решения), `id` и время — из Go, триггера `updated_at` нет.
+  поля» (правило статуса задаёт все поля решения), `id` и время — из Go, триггера `updated_at` нет; у `formats`
+  умолчания нет (`'{}'` из `0005` всегда нарушал `pitches_formats_len`; страж `TestPitchesFormatsNoDefault`) — INSERT
+  передаёт `formats` всегда.
 - **Порядок замков (спека §3.13) — один на модуль.** Сценарий, меняющий поле, его предложения или фото: (1) строка
   `pitches` **отдельным оператором** `SELECT id FROM pitches WHERE id = $1 FOR UPDATE` (`FOR SHARE` — у
   `proposePitchEdit`, жалобы и `UseInTx`: им нужен только неизменный статус), всё прочее — следующими операторами уже
@@ -105,7 +107,9 @@ paths:
   `pending` — `409 proposal_closed` → `withdrawn`, `decided_at`, `version + 1`; события нет (спека §9).
 - **Мои предложения** (`ListMyProposals`): курсор v1 `(created_at, id)`, `page.Limit`, `pitch_name` — текущее название
   поля; хранимые `changes` — тем же `domain.ParsePatch` (R3), не разобрались — 500 (не `422`: `FieldError` не
-  оборачивается `%w`). Индекса `(proposed_by, created_at)` в `0030` нет — при росте таблицы добавить миграцией.
+  оборачивается `%w`). Индекс — `pitch_edit_proposals_proposed_by_idx (proposed_by, created_at DESC, id DESC)` в
+  `0030`, в порядке выдачи (страж `TestPitchEditProposalsByAuthorIndex`): новый порядок или фильтр запроса — сверить
+  с индексом.
 
 ## Фото и жалобы (Task 6)
 
@@ -214,7 +218,10 @@ paths:
   ложного U5. Правка, закрытие, фото — без U5.
 - **Поля решения.** `rejected` пишет `reviewed_*` (контракт `AdminPitchDecision.reviewed_at` — «опубликовано или
   отклонено»); `closed` сохраняет `reviewed_*` публикации. Комментарии решений — `domain.CheckDecisionComment`
-  (`freetext.Clean`, пусто — нет, `other` без комментария — `422 body.comment required`, > 1000 — `length`):
+  (`freetext.Clean`, пусто — нет, `other` без комментария — `422 body.comment required`, > 1000 — `length`; класс
+  символов — `displayname.OK` по копии, где `\n` заменён пробелом: переводы строк можно, управляющие (и `\r`), bidi и
+  невидимые вне эмодзи — `format`; мат, ссылки, телефоны не проверяются — пишет сотрудник; решение пользователя 09.12,
+  страж `TestCheckDecisionComment`; четыре вызова — `decide.go` ×3, `merge.go`):
   отклонения поля — в `reject_comment`, предложения — в `comment` (только у `rejected`; принятие и закрытие его не
   пишут), закрытия — только `reason` аудита (колонки нет).
 - **Правка и принятие** — общий `mergeChecked` (тот же, что у правки автора): правила §3.3 на слитом, 75 км, район и
@@ -248,11 +255,14 @@ paths:
 - **Исполнитель** (`execMerge` под savepoint, `LockActors`): `LockPitch` обоих **по возрастанию id** (встречное B→A
   ждёт тот же первый замок, ничего не держа; порядок «исходное, потом основное» — `40P01` на каждом прогоне, страж
   `TestMergeCrossed`) → `MergeSide` обоих под замком → версии и `mergeable` как при запросе, иначе голый
-  `approvals.ErrStale` (`failed`, `platform.approval_stale`; цепочек нет — слитое основное тоже stale) → `MarkMerged`
+  `approvals.ErrStale` (`failed`, `platform.approval_stale`; основное уже слито — stale) → `MarkMerged`
   (`reviewed_*` не трогает: слитый `pending` остаётся «не опубликованным», R6) → `DeletePitchPhotos` + `DetachInTx` →
   `CloseOpenProposals` + `edit_decided {closed}` → `pitches.merged {pitch_id, into_pitch_id, city_id}` → аудит
   `pitches.merged` от подтверждающего (`approver`: подпись решения), `after` — статус, `merged_into_id`, версия, число
   фото и предложений, `initiator_id`, `approval_id` (`ApprovalIDFrom`), `reason_code`; комментарий — в `reason`.
+- **Цепочки слияний** (спека §3.10 п. 6): A→B, затем B→C — возможны (`mergeable` смотрит только статус основного на
+  момент исполнения), поэтому `merged_into_id` у A может указывать на `merged`. Клиент и `matches` идут по
+  `merged_into_id` до первого не-`merged` поля, а не на один шаг. Цикла нет: основное обязано быть `published`.
 - **Сборка.** `pitchesadmin.Handler.RegisterApprovals(reg, svc)` — в `wirePitches` до `a.validate()` (R17); тестовые
   сборки `httpapi/admin` (`newIdentityStaffEnv`) регистрируют подделку `livePitches` так же. Сквозной путь на настоящих
   хуках staff, повтор по ключу и `?q=%FF` — `cmd/admin-api` `TestServerMergePitch`.

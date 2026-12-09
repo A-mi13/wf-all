@@ -626,6 +626,16 @@ test('admin тела решений: version обязательна, комме�
   ]) {
     assert.equal(s(n).additionalProperties, false, n);
     comment(n);
+    // класс символов (решение пользователя 09.12): описание поля называет правило format
+    assert.match(s(n).properties.comment.description, /правило format/, `${n}: format`);
+  }
+  const ops = opsOf(adm);
+  for (const id of ['rejectPitch', 'closePitch', 'mergePitch', 'rejectPitchEditProposal']) {
+    assert.match(
+      ops.get(id).op.description,
+      /\(правило `format`\)/,
+      `${id}: format в кодах ошибок`,
+    );
   }
   assert.deepEqual(s('PitchPublishRequest').required, ['version', 'photo_ids']);
   assert.deepEqual(s('PitchRejectRequest').required, ['version', 'reason_code']);

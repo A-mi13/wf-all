@@ -299,7 +299,9 @@ pitch-reject:
       Коды ошибок:
       - 404 `pitches.not_found`; 409 `pitches.version_conflict`, `pitches.invalid_transition` (поле уже не на
         проверке), `pitches.self_action` — как у `publishPitch`.
-      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+        (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+        перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
     parameters:
       - $ref: '../root.yaml#/components/parameters/PitchId'
       - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
@@ -345,7 +347,9 @@ pitch-close:
       - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
       - 409 `pitches.version_conflict` — поле изменилось: перечитайте; 409 `pitches.invalid_transition` — поле не
         опубликовано.
-      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+        (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+        перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
     parameters:
       - $ref: '../root.yaml#/components/parameters/PitchId'
       - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
@@ -396,7 +400,9 @@ pitch-merge:
       - 422 `pitches.merge_invalid` — пару слить нельзя: то же поле, основное не опубликовано или другого города,
         исходное не на проверке и не опубликовано.
       - 409 `pitches.version_conflict` — одно из полей изменилось после открытия карточки: перечитайте.
-      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+        (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+        перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
     parameters:
       - $ref: '../root.yaml#/components/parameters/PitchId'
       - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
@@ -496,7 +502,9 @@ pitch-edit-proposal-reject:
       Коды ошибок:
       - 404 `pitches.proposal_not_found`; 409 `pitches.proposal_closed`, `pitches.self_action` — как у
         `acceptPitchEditProposal`.
-      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+      - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+        (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+        перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
     parameters:
       - $ref: '../root.yaml#/components/parameters/PitchProposalId'
       - $ref: '../root.yaml#/components/parameters/IdempotencyKey'

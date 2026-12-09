@@ -5,6 +5,7 @@ package domain
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -228,7 +229,9 @@ const ReasonOther = "other"
 
 // CheckDecisionComment — комментарий решения модератора (спека §3.11, §11.1): форма хранения freetext.Clean (NFKC,
 // обрезка крайних пробелов), пусто после неё — комментария нет (nil); код ReasonOther без комментария — required;
-// длиннее DecisionCommentMax — length. Содержимое не проверяется: пишет сотрудник, текст читают автор и журнал.
+// длиннее DecisionCommentMax — length; класс символов — как у свободного текста игрока (displayname.OK: управляющие,
+// bidi, невидимые вне эмодзи — format), но перевод строки \n допустим (решение пользователя 09.12); \r — управляющий,
+// отказ (админка шлёт \n). Мат, ссылки, телефоны не проверяются: пишет сотрудник, текст читают автор и журнал.
 func CheckDecisionComment(reasonCode, s string) (*string, *FieldError) {
 	c := freetext.Clean(s)
 	if c == "" {
@@ -239,6 +242,10 @@ func CheckDecisionComment(reasonCode, s string) (*string, *FieldError) {
 	}
 	if utf8.RuneCountInString(c) > DecisionCommentMax {
 		return nil, &FieldError{NameComment, RuleLength}
+	}
+	// перевод строки — как пробел: тот же класс символов, ZWJ и селектор у перевода строки — отказ
+	if !displayname.OK(strings.ReplaceAll(c, "\n", " ")) {
+		return nil, &FieldError{NameComment, RuleFormat}
 	}
 	return &c, nil
 }

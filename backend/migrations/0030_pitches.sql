@@ -53,6 +53,8 @@ ALTER TABLE pitches
     ALTER COLUMN id DROP DEFAULT,
     ALTER COLUMN created_at DROP DEFAULT,
     ALTER COLUMN updated_at DROP DEFAULT,
+    -- '{}' из 0005 всегда нарушает pitches_formats_len: без умолчания пропуск formats — 23502, а не 23514
+    ALTER COLUMN formats DROP DEFAULT,
     -- строка users не удаляется никогда (анонимизация); поле — «надгробие», его не удаляют
     ALTER COLUMN submitted_by SET NOT NULL,
     DROP CONSTRAINT pitches_submitted_by_fkey,
@@ -197,6 +199,8 @@ CREATE INDEX pitch_photos_pitch_idx ON pitch_photos (pitch_id, created_at);
 CREATE INDEX pitch_photos_unreviewed_idx ON pitch_photos (pitch_id) WHERE reviewed_at IS NULL;
 CREATE UNIQUE INDEX pitch_edit_proposals_open_key ON pitch_edit_proposals (pitch_id, proposed_by) WHERE status = 'pending';
 CREATE INDEX pitch_edit_proposals_queue_idx ON pitch_edit_proposals (created_at) WHERE status = 'pending';
+-- «Мои предложения» (ListMyProposals): все статусы автора в порядке выдачи; таблица только растёт
+CREATE INDEX pitch_edit_proposals_proposed_by_idx ON pitch_edit_proposals (proposed_by, created_at DESC, id DESC);
 -- одна открытая жалоба пары; ведущая object_id — и элемент очереди «жалоба на фото»
 CREATE UNIQUE INDEX pitch_photo_reports_open_key ON pitch_photo_reports (object_id, reporter_id) WHERE resolved_at IS NULL;
 
@@ -321,6 +325,7 @@ ALTER TABLE pitches
     ALTER COLUMN id SET DEFAULT gen_random_uuid(),
     ALTER COLUMN created_at SET DEFAULT now(),
     ALTER COLUMN updated_at SET DEFAULT now(),
+    ALTER COLUMN formats SET DEFAULT '{}',
     ALTER COLUMN submitted_by DROP NOT NULL,
     DROP CONSTRAINT pitches_submitted_by_fkey,
     ADD CONSTRAINT pitches_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES users (id) ON DELETE SET NULL,

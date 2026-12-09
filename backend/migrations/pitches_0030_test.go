@@ -321,6 +321,7 @@ func TestPitchesMigrationDown(t *testing.T) {
 		"col deleted_at timestamptz YES - -", "col reviewed_by uuid YES - -", "col photo_urls _text NO '{}'::text[] -",
 		"col admin_phone text YES - -", "col is_bookable bool NO true -", "col typical_price_minor int8 YES - -",
 		"col status moderation_status NO 'pending'::moderation_status -", "col id uuid NO gen_random_uuid() -",
+		"col formats _match_format NO '{}'::match_format[] -",
 		"type moderation_status pending,approved,rejected,merged",
 		"type pitch_surface artificial,natural,ground,parquet,asphalt,sand", "trg pitches_updated_at",
 	} {
@@ -453,6 +454,32 @@ func TestNearbyPitchesFunction(t *testing.T) {
 		double precision)'::regprocedure)`); got != "TABLE(id uuid, name text, status pitch_status, submitted_by uuid, "+
 		"distance_m double precision)" {
 		t.Errorf("результат функции: %s", got)
+	}
+}
+
+// «Мои предложения» (ListMyProposals: WHERE proposed_by ORDER BY created_at DESC, id DESC, финальное ревью A m1) —
+// индекс в порядке выдачи; таблица только растёт, без него каждый список — проход по всей истории предложений.
+func TestPitchEditProposalsByAuthorIndex(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	const want = "CREATE INDEX pitch_edit_proposals_proposed_by_idx ON public.pitch_edit_proposals USING btree " +
+		"(proposed_by, created_at DESC, id DESC)"
+	got := queryStrings(t, db, `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'
+		AND tablename = 'pitch_edit_proposals' ORDER BY indexname`)
+	if !slices.Contains(got, want) {
+		t.Fatalf("индекса «мои предложения» нет:\n%q\nждали %q", got, want)
+	}
+}
+
+// formats без умолчания (финальное ревью A m2): '{}' из 0005 всегда нарушает pitches_formats_len — вставка без
+// formats должна давать 23502 «NOT NULL», а не вводящее в заблуждение 23514. Откат возвращает умолчание 0005 —
+// проверяет TestPitchesMigrationDown.
+func TestPitchesFormatsNoDefault(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	if got := queryString(t, db, `SELECT coalesce(column_default, '-') FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'pitches' AND column_name = 'formats'`); got != "-" {
+		t.Fatalf("умолчание pitches.formats = %s, ждали без умолчания", got)
 	}
 }
 

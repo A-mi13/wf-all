@@ -15,7 +15,7 @@
 
 PostGIS обязателен трём миграциям: `0005_pitches.sql` и `0030_pitches.sql` (поиск полей рядом, `nearby_pitches()`) и
 `0019_geo.sql` (точки городов и мест GeoNames, ближайший город и «накрывающее» место — GiST и
-расстояние по сфере, в том числе у антимеридиана). Без PostGIS обе пришлось бы переписать на пару
+расстояние по сфере, в том числе у антимеридиана). Без PostGIS все три пришлось бы переписать на пару
 `double precision` и bounding box. Остальные миграции от PostGIS не зависят.
 
 ## Порядок
@@ -352,7 +352,8 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
   Каждое правило задаёт все поля решения, поэтому нарушение называет ровно одно ограничение — своего статуса.
   Предложения правки — `pitch_edit_status`: `pending` → `accepted` | `rejected` | `withdrawn` | `closed`.
 - `id` и время — из Go (умолчаний `gen_random_uuid()` и `now()` нет), поэтому триггер `set_updated_at` снят: он
-  перезаписал бы время из `clock.Clock`. `submitted_by` — `NOT NULL`, FK `ON DELETE RESTRICT` (строки `users` не
+  перезаписал бы время из `clock.Clock`. У `formats` умолчание `'{}'` из `0005` снято: оно всегда нарушало
+  `pitches_formats_len` (пропуск колонки — `23502`, а не `23514`; откат умолчание возвращает). `submitted_by` — `NOT NULL`, FK `ON DELETE RESTRICT` (строки `users` не
   удаляются); `merged_into_id` — `RESTRICT` («надгробие» остаётся навсегда). `name_normalized` — генерируемая колонка
   для списка, поиска и сверки названия при слиянии. Удалены `reviewed_by` (FK на `users` — модераторы не игроки),
   `reject_reason`, `photo_urls` (фото — `pitch_photos` + объекты `media`), `deleted_at` (закрытие — статус),
@@ -361,6 +362,8 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 - `nearby_pitches(city, lat, lon, radius DEFAULT 150)` → `(id, name, status, submitted_by, distance_m)`: `pending` и
   `published` по расстоянию; «опубликованные и свои на проверке» — фильтр запроса модуля поверх функции.
   `pitches_read_pitches` — экспортированное представление (колонки — контракт модуля, без `note` и решений).
+- Индексы (спека §5.1 п. 7) — под запросы модуля; «Мои предложения» — `pitch_edit_proposals_proposed_by_idx
+  (proposed_by, created_at DESC, id DESC)`: таблица только растёт, без него список — проход по всей истории.
 - Права (спека §5.3): `DELETE` на поля и предложения — никому; жалобы — тоже (каскад от фото — от имени владельца);
   `worker` — `SELECT` и колоночный `UPDATE (updated_at)` на `pitches` только ради `SELECT … FOR UPDATE` подписчика
   `media`.

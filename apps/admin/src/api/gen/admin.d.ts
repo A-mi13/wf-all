@@ -2007,7 +2007,9 @@ export interface paths {
          *     Коды ошибок:
          *     - 404 `pitches.not_found`; 409 `pitches.version_conflict`, `pitches.invalid_transition` (поле уже не на
          *       проверке), `pitches.self_action` — как у `publishPitch`.
-         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+         *       (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+         *       перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
          */
         post: operations["rejectPitch"];
         delete?: never;
@@ -2035,7 +2037,9 @@ export interface paths {
          *     - 404 `pitches.not_found` — поля нет; модератору — и поле чужого города.
          *     - 409 `pitches.version_conflict` — поле изменилось: перечитайте; 409 `pitches.invalid_transition` — поле не
          *       опубликовано.
-         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+         *       (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+         *       перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
          */
         post: operations["closePitch"];
         delete?: never;
@@ -2067,7 +2071,9 @@ export interface paths {
          *     - 422 `pitches.merge_invalid` — пару слить нельзя: то же поле, основное не опубликовано или другого города,
          *       исходное не на проверке и не опубликовано.
          *     - 409 `pitches.version_conflict` — одно из полей изменилось после открытия карточки: перечитайте.
-         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+         *       (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+         *       перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
          */
         post: operations["mergePitch"];
         delete?: never;
@@ -2127,7 +2133,9 @@ export interface paths {
          *     Коды ошибок:
          *     - 404 `pitches.proposal_not_found`; 409 `pitches.proposal_closed`, `pitches.self_action` — как у
          *       `acceptPitchEditProposal`.
-         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария.
+         *     - 422 `validation.failed` по `body.comment` (правило `required`) — `reason_code = other` без комментария;
+         *       (правило `length`) — длиннее 1000 символов после обрезки; (правило `format`) — управляющие символы (кроме
+         *       перевода строки `\n`; `\r` тоже отказ), bidi или невидимые символы вне эмодзи, например U+202E или U+200B.
          */
         post: operations["rejectPitchEditProposal"];
         delete?: never;
@@ -5023,7 +5031,7 @@ export interface components {
              */
             currency: string | null;
             /**
-             * @description Валюта страны города (ISO 4217): в ней сервер сохранит новую цену при правке. Может отличаться от currency, если страна сменила валюту после записи цены (цена остаётся со своей валютой). Есть и у поля без цены, и при выключенной стране города (тогда правка цены отвечает 404 pitches.not_found)
+             * @description Валюта страны города (ISO 4217): в ней сервер сохранит новую цену при правке. Может отличаться от currency, если страна сменила валюту после записи цены (цена остаётся со своей валютой). Есть и у поля без цены, и при выключенной стране города — но тогда цену и точку сменить нельзя: правка, которая задаёт новую цену, меняет точку или задаёт район (и принятие такого предложения), отвечает 404 pitches.not_found, пока страну не включат; прочие поля правятся, цену можно снять (null)
              * @example RUB
              */
             city_currency: string;
@@ -5349,7 +5357,7 @@ export interface components {
             version: number;
             reason_code: components["schemas"]["PitchRejectionCode"];
             /**
-             * @description Комментарий автору (виден ему) и в журнал; обязателен при reason_code = other (иначе 422 validation.failed по body.comment, правило required)
+             * @description Комментарий автору (виден ему) и в журнал; обязателен при reason_code = other (иначе 422 validation.failed по body.comment, правило required). Переводы строк (\n) можно; управляющие символы (в том числе \r и табуляция), bidi и невидимые символы вне эмодзи (например U+202E, U+200B) — 422 validation.failed по body.comment, правило format
              * @example Это поле уже есть — «Школа №25, коробка»
              */
             comment?: string;
@@ -5430,7 +5438,7 @@ export interface components {
             version: number;
             reason_code: components["schemas"]["PitchCloseCode"];
             /**
-             * @description Комментарий в журнал; обязателен при reason_code = other (иначе 422 validation.failed по body.comment)
+             * @description Комментарий в журнал; обязателен при reason_code = other (иначе 422 validation.failed по body.comment, правило required). Переводы строк (\n) можно; управляющие символы (в том числе \r и табуляция), bidi и невидимые символы вне эмодзи (например U+202E, U+200B) — 422 validation.failed по body.comment, правило format
              * @example Коробку снесли летом, на месте парковка
              */
             comment?: string;
@@ -5462,7 +5470,7 @@ export interface components {
             confirm: string;
             reason_code?: components["schemas"]["PitchMergeReason"];
             /**
-             * @description Комментарий в журнал и запрос подтверждения; обязателен при reason_code = other (иначе 422 validation.failed по body.comment)
+             * @description Комментарий в журнал и запрос подтверждения; обязателен при reason_code = other (иначе 422 validation.failed по body.comment, правило required). Переводы строк (\n) можно; управляющие символы (в том числе \r и табуляция), bidi и невидимые символы вне эмодзи (например U+202E, U+200B) — 422 validation.failed по body.comment, правило format
              * @example Одна и та же коробка, добавлена дважды
              */
             comment?: string;
@@ -5480,7 +5488,7 @@ export interface components {
         PitchEditRejectRequest: {
             reason_code: components["schemas"]["PitchEditRejectionCode"];
             /**
-             * @description Комментарий автору; обязателен при reason_code = other (иначе 422 validation.failed по body.comment)
+             * @description Комментарий автору; обязателен при reason_code = other (иначе 422 validation.failed по body.comment, правило required). Переводы строк (\n) можно; управляющие символы (в том числе \r и табуляция), bidi и невидимые символы вне эмодзи (например U+202E, U+200B) — 422 validation.failed по body.comment, правило format
              * @example Калитка открыта круглосуточно — проверили на месте
              */
             comment?: string;

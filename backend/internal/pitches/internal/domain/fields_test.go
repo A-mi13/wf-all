@@ -134,6 +134,51 @@ func TestCheckReportComment(t *testing.T) {
 	}
 }
 
+// Комментарий решения модератора (решение пользователя 09.12, «как у игрока»): управляющие (и \r — перевод строки
+// только \n), bidi и невидимые символы — format; переводы строк и абзацы — можно; мат, ссылки, телефоны не
+// проверяются (пишет сотрудник).
+func TestCheckDecisionComment(t *testing.T) {
+	cases := []struct {
+		name, code, in, want, rule string
+	}{
+		{"1000", "duplicate", strings.Repeat("ж", 1000), strings.Repeat("ж", 1000), ""},
+		{"1001", "duplicate", strings.Repeat("ж", 1001), "", "length"},
+		{"пусто без other", "duplicate", "  \n ", "", ""},
+		{"пусто при other", ReasonOther, "  \n ", "", "required"},
+		{"пробелы и переводы по краям", "duplicate", "\n  дубль \n", "дубль", ""},
+		{"перевод строки", "duplicate", "дубль\nсм. рядом", "дубль\nсм. рядом", ""},
+		{"абзац", ReasonOther, "первое\n\nвторое", "первое\n\nвторое", ""},
+		{"эмодзи с ZWJ", "duplicate", "ок \U0001F468\u200D\U0001F4BB", "ок \U0001F468\u200D\U0001F4BB", ""},
+		{"возврат каретки", "duplicate", "дубль\r\nрядом", "", "format"},
+		{"табуляция", "duplicate", "дубль\tрядом", "", "format"},
+		{"NUL", "duplicate", "дубль\x00", "", "format"},
+		{"NEL", "duplicate", "дубль\u0085рядом", "", "format"},
+		{"разделитель строк", "duplicate", "дубль\u2028рядом", "", "format"},
+		{"bidi", "duplicate", "дубль" + rlo + "тут", "", "format"},
+		{"bidi изолят", "duplicate", "дубль \u2066x\u2069", "", "format"},
+		{"невидимый", "duplicate", "ду" + zwsp + "бль", "", "format"},
+		{"только невидимые", ReasonOther, "\u0301", "", "format"},
+		{"ZWJ у перевода строки", "duplicate", "\U0001F468\n\u200D\U0001F4BB", "", "format"},
+		// содержимое не проверяется: сотрудник цитирует ссылку или телефон из описания поля
+		{"ссылка и телефон", "duplicate", "см. vk.com/x, +7 999 123-45-67", "см. vk.com/x, +7 999 123-45-67", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, fe := CheckDecisionComment(c.code, c.in)
+			switch {
+			case c.rule == "" && fe != nil:
+				t.Fatalf("CheckDecisionComment(%q, %+q) = %v, ждали %+q", c.code, c.in, fe, c.want)
+			case c.rule == "" && c.want == "" && got != nil:
+				t.Fatalf("CheckDecisionComment(%q, %+q) = %+q, ждали nil", c.code, c.in, *got)
+			case c.rule == "" && c.want != "" && (got == nil || *got != c.want):
+				t.Fatalf("CheckDecisionComment(%q, %+q) = %v, ждали %+q", c.code, c.in, got, c.want)
+			case c.rule != "" && (fe == nil || *fe != FieldError{"comment", c.rule}):
+				t.Fatalf("CheckDecisionComment(%q, %+q) = %v, ждали %s", c.code, c.in, fe, c.rule)
+			}
+		})
+	}
+}
+
 // Константы домена — ровно спека §11.1 и global.md плана (правятся коммитом с тестом).
 func TestConstants(t *testing.T) {
 	for name, c := range map[string][2]int64{
