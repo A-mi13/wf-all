@@ -93,6 +93,20 @@ describe('цена', () => {
   });
 });
 
+describe('без изменений', () => {
+  test('правка из одних пробелов — окно закрыто без запроса и без тоста «Изменения сохранены»', async () => {
+    const { seen, user } = setup(published());
+    const dialog = await openEdit(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Название' }), '   ');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Изменить площадку' })).toBeNull(),
+    );
+    expect(seen.decisions).toEqual([]);
+    expect(screen.queryByText('Изменения сохранены')).toBeNull();
+  });
+});
+
 describe('неизвестный исход', () => {
   test('500 — текст в окне и перечитанная карточка; повтор тем же ключом — replay_unavailable: «Данные устарели, обновите»', async () => {
     let calls = 0;

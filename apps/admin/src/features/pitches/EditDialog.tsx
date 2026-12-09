@@ -159,9 +159,12 @@ function EditModal({ pitch: p, onClose }: { pitch: Pitch; onClose: () => void })
 
   const submit = async (v: Values) => {
     const body = patch(v);
-    // только версия — менять нечего (сервер ответил бы 400): окно закрывается без запроса
-    if (Object.keys(body).length > 1) await update.mutateAsync(body);
-    toast.success(t('toasts.updated'));
+    // только версия — менять нечего (например, дописали одни пробелы): окно закрывается без запроса и без тоста —
+    // «сохранено» говорит только успешный запрос (как «Страны»: без изменений — закрыть)
+    if (Object.keys(body).length > 1) {
+      await update.mutateAsync(body);
+      toast.success(t('toasts.updated'));
+    }
     onClose();
   };
 

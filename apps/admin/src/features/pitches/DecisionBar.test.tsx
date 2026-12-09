@@ -8,6 +8,7 @@ import { CITY_OWN } from '../../test/me';
 import { pick, selectedText } from '../../test/pick';
 import {
   adminPitch,
+  image,
   meModPitches,
   mePitches,
   meSupportPitches,
@@ -47,6 +48,12 @@ const heading = () => screen.findByRole('heading', { level: 1, name: 'Короб
 const bar = () => screen.getByRole('region', { name: 'Решение по площадке' });
 const published = (over: Parameters<typeof adminPitch>[0] = {}) =>
   adminPitch({ status: 'published', flags: [], ...over });
+// Фото, которое воркер ещё обрабатывает: вариантов нет, карточка рисует заглушку «Фото обрабатывается»
+const processingPhoto = () =>
+  pitchPhoto({
+    id: PHOTO_ID_2,
+    image: image(PHOTO_ID_2, { state: 'processing', variants: {} }),
+  });
 
 describe('публикация', () => {
   test('photo_ids — фото карточки; фото, добавленное в моке после отрисовки, в тело не попадает', async () => {
@@ -63,6 +70,18 @@ describe('публикация', () => {
     expect(d?.body).toEqual({ version: 3, photo_ids: [PHOTO_ID] });
     expect(d?.key).toBeTruthy();
     expect(await screen.findByText('Площадка опубликована')).toBeInTheDocument();
+  });
+
+  test('фото в обработке (картинка не показана) в photo_ids не уходит', async () => {
+    const { seen, user } = setup(mePitches, {
+      pitches: [adminPitch({ photos: [pitchPhoto(), processingPhoto()] })],
+    });
+    await heading();
+    await screen.findByRole('img', { name: 'Фото от misha_gk' });
+    expect(screen.getByText('Фото обрабатывается')).toBeInTheDocument();
+    await user.click(within(bar()).getByRole('button', { name: 'Принять и опубликовать' }));
+    await waitFor(() => expect(seen.decisions).toHaveLength(1));
+    expect(seen.decisions[0]?.body).toEqual({ version: 3, photo_ids: [PHOTO_ID] });
   });
 
   test('409 version_conflict — «Данные устарели», карточка перечитана', async () => {
@@ -220,6 +239,30 @@ describe('фото', () => {
     await waitFor(() => expect(seen.decisions).toHaveLength(1));
     expect(seen.decisions[0]).toMatchObject({ op: 'review', body: { photo_ids: [PHOTO_ID] } });
     expect(await screen.findByText('Фото оставлены')).toBeInTheDocument();
+  });
+
+  test('«Оставить все» — без фото в обработке: его картинку модератор не видел', async () => {
+    const { seen, user } = setup(mePitches, {
+      pitches: [published({ photos: [pitchPhoto(), processingPhoto()] })],
+    });
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Оставить все' }));
+    await waitFor(() => expect(seen.decisions).toHaveLength(1));
+    expect(seen.decisions[0]).toMatchObject({ op: 'review', body: { photo_ids: [PHOTO_ID] } });
+  });
+
+  test('непросмотренное только в обработке — «Оставить все» нет', async () => {
+    setup(mePitches, {
+      pitches: [
+        published({
+          photos: [pitchPhoto({ reviewed_at: '2026-12-04T10:00:00Z' }), processingPhoto()],
+        }),
+      ],
+    });
+    await heading();
+    await screen.findByRole('img', { name: 'Фото от misha_gk' });
+    expect(screen.getByText('Фото обрабатывается')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Оставить все' })).toBeNull();
   });
 
   test('у поля на проверке «Оставить все» нет — фото отметит публикация', async () => {

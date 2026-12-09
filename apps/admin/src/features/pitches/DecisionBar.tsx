@@ -5,7 +5,7 @@ import type { components } from '../../api/gen/admin';
 import { useCan } from '../../app/session';
 import { Button, useErrorText, useToast } from '../../ui';
 import { CloseDialog } from './CloseDialog';
-import { mergeCandidate } from './decisions';
+import { mergeCandidate, shownPhotoUrl } from './decisions';
 import { EditDialog } from './EditDialog';
 import { DECIDE_KEY, usePublishPitch, useStaleDecision } from './mutations';
 import { MODERATE_PERMISSION } from './queries';
@@ -17,8 +17,9 @@ type Pitch = components['schemas']['AdminPitch'];
 type Dialog = { kind: 'reject' | 'close' | 'edit'; pitch: Pitch } | null;
 
 // Подвал карточки — «Решение по площадке» (спека pitches §7.3, §3.8, §3.10; макет 07). При pitches.pitches.moderate в
-// городе поля: у поля на проверке — «Принять и опубликовать» (version и photo_ids — ровно фото, отрисованные этой
-// карточкой: фото, прикреплённое после отрисовки, останется непросмотренным и придёт элементом «Новые фото») и
+// городе поля: у поля на проверке — «Принять и опубликовать» (version и photo_ids — ровно фото, картинку которых
+// показала эта карточка, shownPhotoUrl: фото в обработке и прикреплённое после отрисовки останутся непросмотренными
+// и придут элементом «Новые фото») и
 // «Отклонить» (окно причины) с подписью о решении для автора; у опубликованного — «Изменить» и «Закрыть поле». Слияние
 // — по can_merge сервера: «Объединить с существующей» (поле на проверке или опубликованное); без can_merge у
 // опубликованного с флагом «дубль рядом» — подсказка «Объединяет админ» (П5: модератор сообщает вне продукта).
@@ -46,8 +47,10 @@ export function DecisionBar({ pitch, onMerge }: { pitch: Pitch; onMerge: () => v
     publish.mutate(
       {
         version: pitch.version,
-        // фото, которые карточка показала (без хранилища блока фото нет — показано ничего)
-        photo_ids: pitch.photos_available ? pitch.photos.map((p) => p.id) : [],
+        // фото, картинку которых карточка показала (в обработке — нет; без хранилища блока фото нет — ничего)
+        photo_ids: pitch.photos_available
+          ? pitch.photos.filter((p) => shownPhotoUrl(p) !== undefined).map((p) => p.id)
+          : [],
       },
       {
         onSuccess: () => toast.success(t('toasts.published')),

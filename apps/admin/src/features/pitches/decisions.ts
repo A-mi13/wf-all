@@ -2,6 +2,7 @@ import type { components } from '../../api/gen/admin';
 
 type Pitch = components['schemas']['AdminPitch'];
 type Row = components['schemas']['PitchEditRow'];
+type Photo = components['schemas']['AdminPitchPhoto'];
 
 // Чистые правила решений «Площадок» (план pitches Task 12) — отдельно от компонентов (react-refresh): кандидат слияния,
 // цена ↔ минорные единицы, название для подтверждения слияния, строки предложения, граница жалоб.
@@ -13,6 +14,14 @@ export function mergeCandidate(pitch: Pitch) {
     pitch.similar.find((s) => s.status === 'published') ??
     pitch.similar.find((s) => s.status === 'pending')
   );
+}
+
+// Картинка фото, которую карточка показывает модератору: только обработанное (ready) с адресом варианта; иначе —
+// заглушка «Фото обрабатывается». Один предикат для миниатюры и для photo_ids решений (публикация, «Оставить все»):
+// отмечается просмотренным только показанное (спека pitches §3.5.1, Р33), необработанное ждёт следующего захода.
+export function shownPhotoUrl(photo: Photo): string | undefined {
+  if (photo.image.state !== 'ready') return undefined;
+  return photo.image.variants.thumb?.url ?? photo.image.variants.full?.url;
 }
 
 // Цена: минорные единицы ↔ десятичная строка без float (экспонента валюты из geo/currencies.ts).

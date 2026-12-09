@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import type { components } from '../../api/gen/admin';
 import { useCan } from '../../app/session';
 import { Button, RelativeTime, StatusChip, useErrorText, useToast } from '../../ui';
+import { shownPhotoUrl } from './decisions';
 import { usePitchLabels } from './labels';
 import { DECIDE_KEY, useReviewPhotos, useStaleDecision } from './mutations';
 import { MODERATE_PERMISSION } from './queries';
@@ -16,7 +17,8 @@ type Photo = components['schemas']['AdminPitchPhoto'];
 
 // Фото поля в карточке (спека pitches §3.5, §3.5.1–§3.5.2, §7.3): миниатюра, кто добавил и когда, «Не просмотрено»
 // (reviewed_at — null). Решения — при pitches.pitches.moderate в городе поля: «Снять» у каждого фото (окно причины) и,
-// у опубликованного и закрытого, «Оставить все» — reviewPitchPhotos с id показанных непросмотренных фото (у поля на
+// у опубликованного и закрытого, «Оставить все» — reviewPitchPhotos с id показанных (картинка на экране,
+// shownPhotoUrl; в обработке — нет, и без таких кнопки нет) непросмотренных фото (у поля на
 // проверке их отметит публикация: она несёт id фото карточки). Открытые жалобы — ReportsPanel. Без хранилища блока
 // нет вовсе (решает экран по photos_available).
 export function PhotoStrip({ pitch }: { pitch: Pitch }) {
@@ -31,7 +33,10 @@ export function PhotoStrip({ pitch }: { pitch: Pitch }) {
   const live =
     pitch.status === 'pending' || pitch.status === 'published' || pitch.status === 'closed';
   const canModerate = useCan(MODERATE_PERMISSION, pitch.city_id) && live;
-  const unreviewed = pitch.photos.filter((p) => p.reviewed_at === null).map((p) => p.id);
+  // непросмотренные, чью картинку модератор видит; в обработке — не отмечаем (shownPhotoUrl)
+  const unreviewed = pitch.photos
+    .filter((p) => p.reviewed_at === null && shownPhotoUrl(p) !== undefined)
+    .map((p) => p.id);
   const keepAll = () =>
     review.mutate(
       { photo_ids: unreviewed },
@@ -96,8 +101,7 @@ function PhotoItem({
   const t = useTranslations('pitches');
   const labels = usePitchLabels();
   const by = labels.author(photo.added_by);
-  const variants = photo.image.variants;
-  const url = variants.thumb?.url ?? variants.full?.url;
+  const url = shownPhotoUrl(photo);
   return (
     <li className={styles.photo}>
       {url ? (
