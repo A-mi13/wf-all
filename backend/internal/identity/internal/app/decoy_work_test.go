@@ -123,11 +123,16 @@ func TestLoginFailureSameWork(t *testing.T) {
 	}
 }
 
-// work — запросы сценария fn на пуле сценариев без SET ROLE (настройка нового соединения пулом).
+// work — запросы сценария fn на пуле сценариев без SET ROLE (настройка нового соединения пулом) и без уведомления
+// River о вставке задачи (PGNotifyMany): River шлёт его не чаще раза в короткий интервал реального времени на очередь,
+// поэтому из двух задач подряд уведомление получает то одна, то другая — от существования почты это не зависит
+// (CI PR #23, 09.12: у приманки было, у настоящего кода нет). Сама вставка задачи (JobInsertFastMany) остаётся в сверке.
 func (r *sqlRecorder) work(fn func()) []string {
 	r.take()
 	fn()
-	return slices.DeleteFunc(r.take(), func(s string) bool { return strings.HasPrefix(s, "SET ROLE") })
+	return slices.DeleteFunc(r.take(), func(s string) bool {
+		return strings.HasPrefix(s, "SET ROLE") || strings.HasPrefix(s, "-- name: PGNotifyMany ")
+	})
 }
 
 // §9.1 для кодов: настоящий код и приманка делают одну и ту же работу с базой в одной транзакции — повтор отправки
