@@ -62,6 +62,26 @@ test('«Кто» в журнале: длинное имя переносится
   expect(rule('features/audit/audit.module.css', '.actor')).toMatch(/overflow-wrap:\s*anywhere/);
 });
 
+// Ревью pitches Task 12, I1: «Кому и что» во «Входящих» на планшете (768) шло по букве в строке. Вклад значения
+// в min-content ячейки был нулевым (dd с min-width: 0 в треке 1fr и overflow-wrap: anywhere), и авто-раскладка
+// таблицы сжимала столбец до ширины подписи. В таблице (область ≥ container.narrow) трек значения — с нижней
+// границей в rem (процент в intrinsic-раскладке не считается), перенос — по словам; слово длиннее строки ломает
+// break-word. В карточке телефона границы нет — трек не распирает карточку.
+test('«Кому и что» в подтверждениях: у значения есть ширина, перенос по словам, а не по буквам', () => {
+  const f = 'features/approvals/approvals.module.css';
+  const css = read(f).replace(/\/\*[\s\S]*?\*\//g, '');
+  expect(css).toMatch(
+    new RegExp(
+      `@container \\(min-width: ${tokens.container.narrow}px\\)\\s*\\{\\s*\\.facts\\s*\\{\\s*` +
+        'grid-template-columns:\\s*auto\\s+minmax\\(\\d+rem,\\s*1fr\\)',
+    ),
+  );
+  expect(rule(f, '.facts')).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/);
+  const dd = rule(f, '.facts dd');
+  expect(dd).toMatch(/overflow-wrap:\s*break-word/);
+  expect(dd).not.toMatch(/anywhere/);
+});
+
 // V1 п. 6: кнопка «Ещё фильтры» — у правого края строки инструментов любой таблицы (журнал,
 // сотрудники, города), «Показано N» — слева строкой ниже.
 test('кнопка фильтров таблицы прижата к правому краю строки инструментов', () => {

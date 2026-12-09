@@ -70,7 +70,7 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
   `default.user` 120: полная загрузка раздела одним сотрудником; public — 60), `ADMIN_RATE_LIMITS` — поверх них
   (`rateRules` в `cmd/admin-api`, страж `TestRunUsesAdminRules`). Фоновый GET (`X-WF-Background: 1`, ровно «1») операции
   без своего `x-rate-limit` считается классом `staff_background` (`ratelimit.ClassStaffBackground`: сотрудник 60/мин,
-  всплеск 30; IP как у default) — опрос счётчиков не тратит обычный лимит. Класс решает заголовок, а не операция
+  всплеск 60 — полная загрузка раздела даёт 3 счётчика меню, главная до 7 фоновых; IP как у default) — опрос счётчиков не тратит обычный лимит. Класс решает заголовок, а не операция
   (`rateClass` в `session.go`); мутация с заголовком и операция со своим классом (`staff_auth`) — как есть. Без
   правила `staff_background` — отказ старта. Стражи — `TestBackgroundRequestsOwnRateClass`,
   `TestBackgroundClassOnlyForGET`, `TestBackgroundKeepsOwnClass`, `TestAdminRules` (`ratelimit`).
@@ -123,7 +123,13 @@ peer → IP-аллоулист (`ADMIN_IP_ALLOWLIST`; пусто — выклю�
   обязательны. Заглушек в собранном сервере нет (страж `TestNoStubOperations`: каждая операция контракта на
   собранных staff, geo, identity, players и подтверждениях отвечает не 501; список `pendingOps` плана B удалён в его
   Task 16, список identity admin — в Task 12 плана I-4, R1, `pendingPlayers` admin — в Task 6 плана players: admin
-  строгий, без списка). `public.Server` встраивает
+  строгий, без списка; `pendingPitches` admin плана pitches (R11) удалён в его Task 10 — тесты идут на подделке
+  `livePitches` с действием `pitches.merge` в реестре (нулевой `*pitches/admin.Handler` — 501, тесты конвейера); public
+  `pitches/httpapi.Handler` (`public.Options.Pitches` = `pitcheshttp.New(pitches.New(…))`, сборка — `newPitches` в
+  `cmd/api`) реализован в Task 7, его `pendingPitches` удалён; в `testOptions` public — подделка `nostubPitches`
+  (`pitches.New` требует `media/intx`, которого сборке `internal/httpapi` archtest не даёт), сквозные тесты ручек на
+  настоящем сервисе и media — `cmd/api/pitches_test.go`; звенья `RawBody` обоих — в `ChiServerOptions.Middlewares`,
+  R3). `public.Server` встраивает
   `identity/httpapi.Handler`, `admin.Server` — `*identity/admin.Handler` (с Task 17 плана I-2) через псевдоним
   `identityHandler` — нулевой отвечает `501 http.not_implemented`. В public временный `pendingOps` = ровно `pendingI3`
   (14 операций I-3; `TestCoreOpsNotStub`) с `pendingOpsAtFreeze`, хэшем и стражем истечения `TestPendingOpsExpire`

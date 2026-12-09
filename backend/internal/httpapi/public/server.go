@@ -6,6 +6,7 @@ import (
 	geohttp "wf/backend/internal/geo/httpapi"
 	"wf/backend/internal/httpapi/public/oapi"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	pitcheshttp "wf/backend/internal/pitches/httpapi"
 	"wf/backend/internal/platform/appversion"
 	playershttp "wf/backend/internal/players/httpapi"
 )
@@ -19,14 +20,17 @@ type Server struct {
 	identityHandler
 	// тег players: свой профиль, видимость, карточки; нулевое значение — 501 на каждую операцию (план players, Task 1)
 	playersHandler
+	// тег pitches: поля города, карточка, добавление, предложения, фото; нулевое значение — 501 на каждую операцию
+	pitchesHandler
 	versions appversion.Reader
 }
 
-// identityHandler, playersHandler — имена встроенных полей: хендлеры модулей называются одинаково (Handler), а второй
+// identityHandler, playersHandler, pitchesHandler — имена встроенных полей: хендлеры модулей называются одинаково (Handler), а второй
 // встроенный Handler — ошибка компиляции «duplicate field». Модуль-реализатора apitest.Owners берёт из пакета типа.
 type (
 	identityHandler = identityhttp.Handler
 	playersHandler  = playershttp.Handler
+	pitchesHandler  = pitcheshttp.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

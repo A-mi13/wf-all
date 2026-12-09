@@ -8,6 +8,7 @@ import {
   adminApiEnv,
   apiEnv,
   apiOrigin,
+  blobMode,
   browserOf,
   cleanEnv,
   cookieName,
@@ -25,6 +26,8 @@ import {
   origin,
   PAIRS,
   pairOf,
+  photoScenario,
+  pitchesProject,
   PUBLIC_API,
   PUBLIC_API_URL,
   ROOT,
@@ -542,6 +545,8 @@ describe('окружение e2e', () => {
   // dev-значения *_BLOB_* из backend/.env не доходят.
   it('хранилище e2e: fs с общим каталогом, адресом публичного api и одним ключом подписи у трёх процессов', () => {
     stubApi();
+    // без dev-Garage (WF_TEST_S3_ENDPOINT пуст) — запасной режим fs
+    vi.stubEnv('WF_TEST_S3_ENDPOINT', '');
     vi.stubEnv('WF_E2E_WORKER_DATABASE_URL', WORKER_DB);
     vi.stubEnv('WF_E2E_ADMIN_DATABASE_URL', DB_URL);
     vi.stubEnv('WF_E2E_STAFF_SECRET_KEYS', KEY);
@@ -568,6 +573,130 @@ describe('окружение e2e', () => {
       keys.add(key);
     }
     expect(keys.size).toBe(1);
+  });
+
+  // Хранилище прогона — dev-Garage (S3), когда заданы WF_TEST_S3_* (`eval "$(bash scripts/s3.sh env)"`, в CI — шаг
+  // «Garage для тестов»): ключи *_BLOB_S3_* — как у deploy/server, у каждого процесса свой ключ доступа (права плана
+  // media R2), публичные варианты — сайт бакета wf-pub. Сырые WF_TEST_S3_* с ключами до дочерних процессов не доходят.
+  const S3 = {
+    WF_TEST_S3_ENDPOINT: 'http://127.0.0.1:13900',
+    WF_TEST_S3_PUBLIC_ENDPOINT: 'http://localhost:13900',
+    WF_TEST_S3_REGION: 'garage',
+    WF_TEST_S3_API_ACCESS_KEY: 'GKapi000000000000000000000',
+    WF_TEST_S3_API_SECRET_KEY: 'a'.repeat(64),
+    WF_TEST_S3_ADMIN_ACCESS_KEY: 'GKadmin0000000000000000000',
+    WF_TEST_S3_ADMIN_SECRET_KEY: 'b'.repeat(64),
+    WF_TEST_S3_WORKER_ACCESS_KEY: 'GKworker000000000000000000',
+    WF_TEST_S3_WORKER_SECRET_KEY: 'c'.repeat(64),
+  };
+  const stubAll = () => {
+    stubApi();
+    vi.stubEnv('WF_E2E_WORKER_DATABASE_URL', WORKER_DB);
+    vi.stubEnv('WF_E2E_ADMIN_DATABASE_URL', DB_URL);
+    vi.stubEnv('WF_E2E_STAFF_SECRET_KEYS', KEY);
+    vi.stubEnv('WF_S3_WEB_PORT', '');
+    for (const [k, v] of Object.entries(S3)) vi.stubEnv(k, v);
+  };
+
+  it('режим хранилища: s3 при WF_TEST_S3_ENDPOINT, иначе fs', () => {
+    expect(blobMode({})).toBe('fs');
+    expect(blobMode({ WF_TEST_S3_ENDPOINT: ' ' })).toBe('fs');
+    expect(blobMode(S3)).toBe('s3');
+  });
+
+  it('хранилище e2e: s3 dev-Garage у трёх процессов, у каждого свой ключ, варианты — сайт бакета wf-pub', () => {
+    stubAll();
+    vi.stubEnv('API_BLOB_FS_ROOT', '../.tools/blob');
+    const envs = {
+      API_: apiEnv(),
+      WORKER_: workerEnv(),
+      ...Object.fromEntries(
+        Object.values(PAIRS).map((p) => [`ADMIN_${p.api}`, adminApiEnv(p)] as const),
+      ),
+    };
+    for (const [name, env] of Object.entries(envs)) {
+      const prefix = name.startsWith('ADMIN_') ? 'ADMIN_' : name;
+      const role = prefix.slice(0, -1);
+      expect(env, name).toMatchObject({
+        [`${prefix}BLOB_BACKEND`]: 's3',
+        [`${prefix}BLOB_S3_ENDPOINT`]: S3.WF_TEST_S3_ENDPOINT,
+        [`${prefix}BLOB_S3_PUBLIC_ENDPOINT`]: S3.WF_TEST_S3_PUBLIC_ENDPOINT,
+        [`${prefix}BLOB_S3_REGION`]: 'garage',
+        [`${prefix}BLOB_S3_BUCKET_IN`]: 'wf-in',
+        [`${prefix}BLOB_S3_BUCKET_PUB`]: 'wf-pub',
+        [`${prefix}BLOB_S3_BUCKET_PRIV`]: 'wf-priv',
+        [`${prefix}BLOB_S3_ACCESS_KEY`]: S3[`WF_TEST_S3_${role}_ACCESS_KEY` as keyof typeof S3],
+        [`${prefix}BLOB_S3_SECRET_KEY`]: S3[`WF_TEST_S3_${role}_SECRET_KEY` as keyof typeof S3],
+        [`${prefix}MEDIA_PUBLIC_BASE_URL`]: 'http://wf-pub.web.localhost:13902/',
+      });
+      // ключи fs и dev-значения не доходят
+      for (const k of ['BLOB_FS_ROOT', 'BLOB_FS_BASE_URL', 'BLOB_DEV_SIGN_KEY']) {
+        expect(env, `${name} ${k}`).not.toHaveProperty(`${prefix}${k}`);
+      }
+      // секрет каждой роли — ровно один раз и только у своей роли
+      for (const r of ['API', 'ADMIN', 'WORKER']) {
+        const secret = S3[`WF_TEST_S3_${r}_SECRET_KEY` as keyof typeof S3];
+        expect(
+          Object.values(env).filter((v) => v === secret),
+          `${name}: ${r}`,
+        ).toHaveLength(r === role ? 1 : 0);
+      }
+    }
+    // порт сайта бакета — как у scripts/s3.sh (WF_S3_WEB_PORT)
+    vi.stubEnv('WF_S3_WEB_PORT', '14902');
+    expect(apiEnv().API_MEDIA_PUBLIC_BASE_URL).toBe('http://wf-pub.web.localhost:14902/');
+  });
+
+  it('ключи dev-Garage (WF_TEST_S3_*) затёрты у Vite, Mailpit и фикстуры', () => {
+    stubAll();
+    for (const env of [viteEnv(PAIRS.chromium), mailpitEnv(), fixtureEnv()]) {
+      for (const k of Object.keys(S3).filter((k) => k.endsWith('_KEY'))) expect(env[k]).toBe('');
+      for (const r of ['API', 'ADMIN', 'WORKER']) {
+        expect(Object.values(env)).not.toContain(
+          S3[`WF_TEST_S3_${r}_SECRET_KEY` as keyof typeof S3],
+        );
+      }
+    }
+  });
+
+  it('WF_TEST_S3_ENDPOINT задан, а другого ключа нет — ошибка с его именем, без значений', () => {
+    stubAll();
+    vi.stubEnv('WF_TEST_S3_WORKER_SECRET_KEY', '');
+    const message = errorOf(() => workerEnv());
+    expect(message).toMatch(/WF_TEST_S3_WORKER_SECRET_KEY.*s3\.sh env/);
+    expect(message).not.toContain(S3.WF_TEST_S3_API_SECRET_KEY);
+  });
+
+  // Сценарий фото (pitches.spec.ts) живёт только на S3: без Garage локально — пропуск, при CI=true — падение с
+  // причиной (как blobtest.S3Env у тестов S3 в backend:test).
+  it('сценарий фото: s3 — идёт, без Garage локально — пропуск, при CI=true — ошибка с причиной', () => {
+    expect(photoScenario(S3)).toBe('run');
+    expect(photoScenario({ ...S3, CI: 'true' })).toBe('run');
+    expect(photoScenario({})).toBe('skip');
+    expect(photoScenario({ CI: 'false' })).toBe('skip');
+    expect(() => photoScenario({ CI: 'true' })).toThrow(/CI=true.*Garage для тестов/);
+  });
+
+  it('сценарий фото — в проекте сценариев api (prod, без него chromium)', () => {
+    expect(pitchesProject(['chromium', 'webkit', 'prod'])).toBe('prod');
+    expect(pitchesProject(['chromium', 'webkit'])).toBe('chromium');
+    expect(pitchesProject(['webkit'])).toBeUndefined();
+  });
+
+  // CI: job живого e2e поднимает dev-Garage до ./task admin:e2e (тот же scripts/s3.sh, что backend.yml), секреты — в
+  // маске и GITHUB_ENV, shell: bash (pipefail).
+  it('admin.yml: в job e2e шаг «Garage для тестов» до ./task admin:e2e', () => {
+    const yml = readFileSync(path.join(ROOT, '.github', 'workflows', 'admin.yml'), 'utf8');
+    const job = yml.slice(yml.indexOf('\n  e2e:'));
+    const step = job.indexOf('- name: Garage для тестов');
+    expect(step).toBeGreaterThan(-1);
+    expect(job.indexOf('./task admin:e2e')).toBeGreaterThan(step);
+    const body = job.slice(step, job.indexOf('./task admin:e2e'));
+    expect(body).toMatch(/shell: bash/);
+    expect(body).toMatch(/bash scripts\/s3\.sh up/);
+    expect(body).toMatch(/bash scripts\/s3\.sh env/);
+    expect(body).toMatch(/::add-mask::/);
+    expect(body).toMatch(/GITHUB_ENV/);
   });
 
   it('имя cookie — как httpapi/admin.CookieName: __Host- только с Secure', () => {

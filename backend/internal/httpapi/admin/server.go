@@ -15,6 +15,7 @@ import (
 	geoadmin "wf/backend/internal/geo/admin"
 	"wf/backend/internal/httpapi/admin/oapi"
 	identityadmin "wf/backend/internal/identity/admin"
+	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/audit"
 	"wf/backend/internal/platform/auth"
@@ -41,6 +42,9 @@ type Server struct {
 	// тег players: поиск игрока по нику, профиль, очистка текста (Options.Players); нулевой хендлер отвечает 501 на
 	// каждую операцию (тесты конвейера); собранный — playersadmin.New (план players, Task 6)
 	*playersHandler
+	// тег pitches: очередь, карточка, решения по полям, предложениям и фото, слияние (Options.Pitches); нулевой хендлер
+	// отвечает 501 на каждую операцию (план pitches, Task 1; pendingPitches)
+	*pitchesHandler
 
 	// операции платформы; нулевые (Server{} в тестах конвейера) — 501 http.not_implemented
 	approvals ApprovalService                                    // подтверждения вдвоём
@@ -59,6 +63,7 @@ type (
 	geoHandler      = geoadmin.Handler
 	identityHandler = identityadmin.Handler
 	playersHandler  = playersadmin.Handler
+	pitchesHandler  = pitchesadmin.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

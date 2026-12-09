@@ -9,13 +9,13 @@
 | Расширение | Зачем |
 | --- | --- |
 | `btree_gist` | EXCLUDE-констрейнты на слоты полей и периоды подписок |
-| `postgis` | гео-поиск полей и определение дублей в радиусе (`0005`); точки городов и мест GeoNames, ближайший город (`0019`) |
+| `postgis` | гео-поиск полей и определение дублей в радиусе (`0005`, `0030`); точки городов и мест GeoNames, ближайший город (`0019`) |
 | `unaccent` | снятие диакритики при нормализации |
 | `citext` | регистронезависимый email |
 
-PostGIS обязателен двум миграциям: `0005_pitches.sql` (поиск полей рядом, `nearby_pitches()`) и
+PostGIS обязателен трём миграциям: `0005_pitches.sql` и `0030_pitches.sql` (поиск полей рядом, `nearby_pitches()`) и
 `0019_geo.sql` (точки городов и мест GeoNames, ближайший город и «накрывающее» место — GiST и
-расстояние по сфере, в том числе у антимеридиана). Без PostGIS обе пришлось бы переписать на пару
+расстояние по сфере, в том числе у антимеридиана). Без PostGIS все три пришлось бы переписать на пару
 `double precision` и bounding box. Остальные миграции от PostGIS не зависят.
 
 ## Порядок
@@ -45,6 +45,8 @@ PostGIS обязателен двум миграциям: `0005_pitches.sql` (п
 0027_identity_captaincy.sql  капитанство и админка (план I-4): представление identity_read_auth_method_usage (статистика способов входа без user_id), индексы очереди и истории заявок, banned в status_before_deletion, живой код смены почты по (purpose, user_id, email)
 0028_media.sql           media (спека media §5): media_objects (состояния и поля — CHECK по §4, не больше одного загрузившего), media_uploads (билет, каскад), media_variants, представление media_read_objects без «кто загрузил» и заявленного; права — ветка media в grants.sql
 0029_players.sql         players (спека players §5): тип play_time, player_profiles, player_public_consents; перенос игровых полей из users (создать → скопировать → удалить); identity_read_users + adult, age_years; players_read_profiles (is_public); флаг players_public_profiles; права — ветка players в grants.sql
+0030_pitches.sql         pitches (спека pitches §5): приведение заготовки 0005 одной транзакцией с предохранителем — покрытия + rubber, sport_floor; статус pitch_status; решение модератора — сотрудник и снимок имени; CHECK пар «статус — поля»; без триггера updated_at; pitch_photos, pitch_edit_proposals, pitch_photo_reports; nearby_pitches заново; pitches_read_pitches; права — ветка pitches в grants.sql
+0031_pitches_name_nfkc.sql  pitches: ключ name_normalized — normalize_text NFKC-копии названия (SET EXPRESSION; хранение в NFC не меняется)
 ```
 
 Правка миграции: пока она не слита в `main` и не накатана на стенд (стенд накатывает `migrate up` из `main`,
@@ -122,6 +124,11 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 | Публичный профиль без версии согласия или без основной позиции; запись журнала согласий без версии (кроме отзыва) | `CHECK` `player_profiles_consent_pair`, `player_profiles_public_complete`, `player_public_consents_version` |
 | Публичная карточка несовершеннолетнего, скрытого или забаненного, при выключенном флаге | правило `is_public` — только в представлении `players_read_profiles` |
 | Сотрудник меняет позицию, видимость или согласие игрока | колоночный `UPDATE (display_name, favourite_club, motto, version, updated_at)` роли `admin` (`grants.sql`) |
+| Поле с полями решения не своего статуса: опубликованное без сотрудника решения, отклонённое без кода, закрытое без решения публикации или времени закрытия, слитое само в себя, на проверке с решением (с `0030`) | `CHECK` `pitches_status_pending`, `…_published`, `…_rejected`, `…_closed`, `…_merged` (правило статуса задаёт все поля решения) |
+| Длина названия, адреса, заметки, комментария отклонения; форматы поля вне 1–6 или с повтором; цена 0 или больше 10¹⁰; код причины не `^[a-z][a-z_]*$` (с `0030`) | `CHECK` `pitches_name_len`, `…_address_len`, `…_note_len`, `…_reject_comment_len`, `…_formats_len`, `…_price_range`, `…_codes_format` |
+| Две открытые жалобы одного игрока на одно фото; комментарий у решённой жалобы (с `0030`) | частичный уникальный индекс `pitch_photo_reports_open_key` (`resolved_at IS NULL`); `CHECK` `pitch_photo_reports_comment` |
+| Два открытых предложения правки одного игрока к полю; в `changes` — город, валюта или неизвестный ключ; решение сотрудника у отозванного (с `0030`) | частичный уникальный индекс `pitch_edit_proposals_open_key`; `CHECK` `pitch_edit_proposals_changes_keys`, `…_status_fields` |
+| Удаление поля или предложения правки; удаление жалобы мимо фото (с `0030`) | `DELETE` на `pitches`, `pitch_edit_proposals`, `pitch_photo_reports` — ни у одной роли (`grants.sql`); жалобы уходят каскадом от фото (ссылочный триггер — от имени владельца) |
 
 ## Решения, которые стоит знать
 
@@ -322,6 +329,59 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 получает `SELECT` ролей в той же миграции; теряются `show_age`, `preferred_times`, `confirmed_skill_matches`, видимость
 и журнал согласий.
 
+**pitches (`0030`, спека `docs/superpowers/specs/2026-12-03-pitches-design.md` §5; план pitches, Task 3).** Заготовка
+`0005` приводится к модели модуля **одной транзакцией с предохранителем** (правило для пересоздания типа и статуса на
+живой схеме): первым оператором — отказ текстом «0030: в pitches есть строки …» (`P0001`), если в таблице есть хоть
+одна строка: строки `0005` не выразить в новой схеме без выдуманных значений (сотрудник решения, код причины,
+форматы), а `ADD COLUMN status pitch_status NOT NULL` без умолчания возможен только на пустой таблице; на стенде
+строк нет (проверено 03.12). Удалить строки вручную и повторить `migrate up` (тест `TestPitchesMigrationGuard`).
+
+- **Покрытия** (`pitch_surface`, спека §3.7): `artificial` (искусственный газон), `natural` (натуральный газон),
+  `ground` (грунт), `parquet` (паркет), `asphalt` (асфальт), `sand` (песок), `rubber` (резиновая крошка или наливное
+  покрытие), `sport_floor` (синтетика зала: ПВХ, полиуретан). Тип пересоздан через `text`: `ALTER TYPE … DROP VALUE`
+  нет, а добавленное значение нельзя использовать в той же транзакции. Тип поля — `pitch_kind` (`outdoor`, `indoor`,
+  `covered`), без изменений.
+- **Классы обуви** (спека §3.7; в базе не хранятся — `domain.Shoes(surface, kind)`, первый — рекомендованный):
+  `fg_sg` — бутсы с шипами, `ag` — для искусственного газона, `tf` — многошиповки, `ic` — зальные или кроссовки,
+  `barefoot_sand` — босиком. Новое покрытие — строка в таблице обуви модуля, иначе паника на старте и красный тест.
+- **Статусы** (`pitch_status`, спека §4): `pending` → `published` | `rejected` | `merged`; `published` → `closed` |
+  `merged`; конечные — `rejected`, `closed`, `merged`. Поля решения: `published` — `reviewed_at`,
+  `reviewed_by_staff_id`, `reviewed_by_label`; `rejected` — `reject_code` (+ `reject_comment`; решение сотрудника —
+  всё или ничего); `closed` — `closed_at`, `close_code` и решение публикации; `merged` — `merged_into_id <> id`,
+  решение есть у слитого опубликованного и нет у слитого `pending` (видимость `merged` различает по `reviewed_at`).
+  Каждое правило задаёт все поля решения, поэтому нарушение называет ровно одно ограничение — своего статуса.
+  Предложения правки — `pitch_edit_status`: `pending` → `accepted` | `rejected` | `withdrawn` | `closed`.
+- `id` и время — из Go (умолчаний `gen_random_uuid()` и `now()` нет), поэтому триггер `set_updated_at` снят: он
+  перезаписал бы время из `clock.Clock`. У `formats` умолчание `'{}'` из `0005` снято: оно всегда нарушало
+  `pitches_formats_len` (пропуск колонки — `23502`, а не `23514`; откат умолчание возвращает). `submitted_by` — `NOT NULL`, FK `ON DELETE RESTRICT` (строки `users` не
+  удаляются); `merged_into_id` — `RESTRICT` («надгробие» остаётся навсегда). `name_normalized` — генерируемая колонка
+  для списка, поиска и сверки названия при слиянии. Удалены `reviewed_by` (FK на `users` — модераторы не игроки),
+  `reject_reason`, `photo_urls` (фото — `pitch_photos` + объекты `media`), `deleted_at` (закрытие — статус),
+  `admin_phone` (номер третьего лица без согласия не храним); переименованы `is_bookable` → `bookable`, `is_free` →
+  `free`, `typical_price_minor` → `price_per_hour_minor`, `admin_note` → `note`.
+- `nearby_pitches(city, lat, lon, radius DEFAULT 150)` → `(id, name, status, submitted_by, distance_m)`: `pending` и
+  `published` по расстоянию; «опубликованные и свои на проверке» — фильтр запроса модуля поверх функции.
+  `pitches_read_pitches` — экспортированное представление (колонки — контракт модуля, без `note` и решений).
+- Индексы (спека §5.1 п. 7) — под запросы модуля; «Мои предложения» — `pitch_edit_proposals_proposed_by_idx
+  (proposed_by, created_at DESC, id DESC)`: таблица только растёт, без него список — проход по всей истории.
+- Права (спека §5.3): `DELETE` на поля и предложения — никому; жалобы — тоже (каскад от фото — от имени владельца);
+  `worker` — `SELECT` и колоночный `UPDATE (updated_at)` на `pitches` только ради `SELECT … FOR UPDATE` подписчика
+  `media`.
+
+**Откат `0030`** возвращает схему `0029` с точностью до порядка колонок (тест `migrations/pitches_0030_test.go`):
+`published` → `approved`, `closed` → `approved` + `deleted_at = closed_at`; теряются фото, предложения, жалобы, коды и
+комментарии решений, сотрудник решения и версия. Поля с покрытием `rubber` или `sport_floor` откат отвергает с
+понятным текстом до изменений — сменить покрытие или удалить строки и повторить `migrate down`.
+
+**Ключ названия поля по NFKC (`0031`, решение пользователя 08.12).** С П10 название поля хранится в NFC «как ввели»,
+а `normalize_text` сама NFKC не делает: «㎡», надстрочные цифры, буквы и цифры в кружках выпадали из ключа («Зал 100㎡»
+не находился по «100м2», «Поле²» и «Поле2» — разные ключи). `0031` меняет выражение
+`pitches.name_normalized` на `normalize_text(normalize(name, NFKC))` (`normalize` — `IMMUTABLE`, годится в генерируемую
+колонку) через `ALTER COLUMN … SET EXPRESSION` — таблица и `pitches_city_published_idx` переписываются, существующие
+строки пересчитаны; уникальных индексов на ключе нет. Форма поиска `q` — то же выражение (`NormalizeQuery`): любой
+ввод, сравниваемый с `name_normalized`, — через NFKC. `normalize_text` не менялась, прочие `*_normalized` не тронуты.
+Откат возвращает выражение `0030` и пересчитывает ключи (тест `migrations/pitches_0031_test.go`).
+
 **Перенос колонок между выкатками (правило, спека players §5.1, ревью m12).** На Render миграция идёт при старте нового
 инстанса, пока старый ещё обслуживает трафик: его `SELECT * FROM users` и анонимизация с удалёнными колонками падают до
 переключения. На стенде это допустимо (секунды, тестовые данные). Для боевого запуска удаление и перенос колонок, которые
@@ -330,7 +390,7 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 
 **Запланированные изменения.** Спека бэкенда (`docs/superpowers/specs/2026-10-01-backend-architecture-design.md`,
 §11) перечисляет миграции, которые добавят план «фундамента» и спеки модулей. Уже есть: таблицы входа и устройств
-(`0025`), `player_profiles` (`0029`). Впереди: `version` у матчей и протоколов, новые покрытия полей. Таблица выше
+(`0025`), `player_profiles` (`0029`), новые покрытия полей (`0030`). Впереди: `version` у матчей и протоколов. Таблица выше
 обновляется по мере их появления.
 
 ## Что осталось за пределами схемы

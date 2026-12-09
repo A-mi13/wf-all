@@ -68,7 +68,8 @@
       "activate": "launch new city",
       "add_country": "new country add create",
       "captains": "captains captain applications queue review",
-      "players": "support email 2fa reset player lookup nickname profile"
+      "players": "support email 2fa reset player lookup nickname profile",
+      "pitches": "pitches fields venues moderation photos reports duplicate"
     },
     "offline": "No connection — search unavailable"
   },
@@ -94,7 +95,8 @@
     "logout": "Sign out",
     "counts": {
       "approvals": "{count, plural, one {# request awaits a decision} other {# requests await a decision}}",
-      "captains": "{count, plural, one {# application awaits a decision} other {# applications await a decision}}"
+      "captains": "{count, plural, one {# application awaits a decision} other {# applications await a decision}}",
+      "pitches": "{count, plural, one {# item awaits review} other {# items await review}}"
     },
     "cities": "Cities and launch",
     "countries": "Countries",
@@ -104,6 +106,7 @@
     "account": "Profile and settings",
     "account_open": "Profile and settings: {name}",
     "captains": "Captains",
+    "pitches": "Pitches",
     "players": "Players"
   },
   "home": {
@@ -461,6 +464,16 @@
         "read": "Player profile without personal data: fields, visibility, consent log (dates, versions, field sets)",
         "moderate": "Clear free text in a profile (name, club, motto) with a reason"
       }
+    },
+    "pitches": {
+      "pitches": {
+        "read": "Queue of new pitches and edits, pitch card with its author, pitch search",
+        "moderate": "Publish and reject pitches, decide edit proposals, edit and close a pitch, take down photos",
+        "merge": "Merge a duplicate into the main pitch (irreversible)"
+      },
+      "photo_reports": {
+        "read": "Comments of pitch photo reports (free text, may contain personal data of people pictured)"
+      }
     }
   },
   "approvals": {
@@ -477,6 +490,9 @@
       },
       "identity": {
         "mfa_reset": "Player 2FA reset"
+      },
+      "pitches": {
+        "merge": "Pitch merge"
       }
     },
     "subtitle": "Two-person actions are carried out by a second staff member with the permission. A request lives for 24 hours.",
@@ -563,6 +579,11 @@
         "ticket": "Ticket",
         "reason": "Reason",
         "others": "{count, plural, one {and # more field} other {and # more fields}}: {keys}"
+      },
+      "pitches": {
+        "source": "Duplicate",
+        "target": "Main",
+        "pitch": "Pitch {id}"
       }
     },
     "failure": {
@@ -684,6 +705,20 @@
     "players": {
       "not_found": "Player not found",
       "self_action": "This is your own player account — another staff member must decide"
+    },
+    "pitches": {
+      "not_found": "Pitch not found",
+      "proposal_not_found": "Edit proposal not found",
+      "photo_not_found": "Photo not found — it was already taken down or deleted",
+      "version_conflict": "The data is out of date — reload the card",
+      "invalid_transition": "The pitch already has another status — reload the card",
+      "proposal_closed": "The proposal has already been decided, withdrawn or closed",
+      "self_action": "Your player account added this pitch — another staff member will decide",
+      "confirm_mismatch": "The name does not match the pitch name",
+      "merge_invalid": "These pitches cannot be merged",
+      "district_not_found": "There is no such district in this city",
+      "too_far_from_city": "The point is too far from the city centre",
+      "nothing_to_change": "Everything proposed already matches the card — reject with the reason “No change”"
     }
   },
   "roles": {
@@ -1907,6 +1942,278 @@
       "comment_hint": "Required for «Other». Goes to the log",
       "submit": "Clear",
       "done": "Fields cleared"
+    }
+  },
+  "pitches": {
+    "title": "Pitches",
+    "subtitle": "New pitches, edits and photos — published after review",
+    "unknown": "Other value",
+    "deleted_author": "Deleted player",
+    "people_hint": "Photos showing a person are taken down within 24 hours of a request",
+    "empty": "Queue is empty",
+    "empty_text": "No new pitches, edits or photos to review",
+    "tabs": {
+      "label": "Queue item type",
+      "new": "New",
+      "edit": "Edits",
+      "photos": "New photos",
+      "photo_report": "Photo reports",
+      "all": "All"
+    },
+    "table": {
+      "label": "Pitch queue",
+      "pitch": "Pitch",
+      "author": "Added by",
+      "city": "City",
+      "flag": "Flag",
+      "since": "Waiting",
+      "actions": "Actions",
+      "open": "Open",
+      "open_label": "Open: {name}",
+      "search": "Pitch name",
+      "flag_filter": "Flag",
+      "flag_all": "All",
+      "city_filter": "City",
+      "city_all": "All cities",
+      "edit": "Edit proposal",
+      "photos": "{count, plural, one {# new photo} other {# new photos}}",
+      "reports": "{count, plural, one {# report} other {# reports}}",
+      "reason_count": "{reason} · {count}",
+      "reported_photo": "Reported photo"
+    },
+    "flags": {
+      "clean": "Clean",
+      "duplicate_nearby": "Duplicate nearby",
+      "no_photo": "No photo",
+      "far_from_center": "Far from centre"
+    },
+    "status": {
+      "pending": "In review",
+      "published": "Published",
+      "rejected": "Rejected",
+      "closed": "Closed",
+      "merged": "Merged",
+      "unknown": "Other status"
+    },
+    "surface": {
+      "artificial": "Artificial turf",
+      "natural": "Natural grass",
+      "ground": "Dirt",
+      "parquet": "Parquet",
+      "asphalt": "Asphalt",
+      "sand": "Sand",
+      "rubber": "Rubber surface",
+      "sport_floor": "Sports floor"
+    },
+    "kind": {
+      "outdoor": "Outdoor",
+      "indoor": "Indoor hall",
+      "covered": "Covered"
+    },
+    "reasons": {
+      "people": "People or readable licence plates",
+      "offensive": "Offensive",
+      "not_this_pitch": "Not this pitch",
+      "other": "Other"
+    },
+    "card": {
+      "subtitle": "{city} · added by {author}",
+      "fields": "Pitch",
+      "status": "Status",
+      "address": "Address",
+      "district": "District",
+      "location": "Coordinates",
+      "copy_location": "Copy coordinates",
+      "open_map": "Open on map",
+      "new_tab": " (opens in a new tab)",
+      "surface": "Surface",
+      "kind": "Type",
+      "formats": "Formats",
+      "lighting": "Lighting",
+      "changing_rooms": "Changing rooms",
+      "parking": "Parking",
+      "bookable": "Booking by time",
+      "price": "Price per hour",
+      "free": "Free",
+      "price_minor": "{minor} in minor units of {currency}",
+      "note": "How to get in",
+      "author": "Added by",
+      "created": "Added",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "not set",
+      "flags_found": "What the algorithm found",
+      "flags_clean": "No issues",
+      "flags_clean_text": "No duplicates within 150 m, the point is close to the city centre. Check the address and point on the map.",
+      "flag_duplicate": "Duplicate nearby: “{name}” {distance} m away",
+      "flag_no_photo": "No photo — the pitch is harder to recognise on site, but that is no reason to reject",
+      "flag_far": "The point is more than 30 km from the city centre — check it is the right city",
+      "similar": "Similar nearby",
+      "similar_empty": "No other pitches within 150 m",
+      "distance": "{distance} m",
+      "photos": "Photos",
+      "photos_empty": "No photos",
+      "photo_alt": "Photo by {author}",
+      "photo_processing": "Photo is processing",
+      "not_reviewed": "Not reviewed",
+      "reports_error": "Photo reports failed to load",
+      "not_found_title": "Pitch not found or outside your cities",
+      "not_found_text": "It does not exist or is in a city you have no access to.",
+      "decision": "Decision",
+      "reviewed": "Reviewed by",
+      "reject_reason": "Rejection reason",
+      "comment": "Comment",
+      "closed": "Closed",
+      "open_merged": "Open the main pitch",
+      "proposals": "Open proposals",
+      "proposal_by": "Edit by {author}"
+    },
+    "decision": {
+      "label": "Decision on the pitch",
+      "publish": "Approve and publish",
+      "reject": "Reject",
+      "edit": "Edit",
+      "close": "Close pitch",
+      "merge": "Merge with existing",
+      "note": "The person who added it will get the decision with the reason. A rejected pitch stays visible only to them",
+      "merge_hint": "Looks like a duplicate of “{name}”. An admin merges pitches: tell them about both",
+      "merge_hint_plain": "An admin merges pitches: tell them about both"
+    },
+    "toasts": {
+      "published": "Pitch published",
+      "rejected": "Pitch rejected",
+      "closed": "Pitch closed",
+      "updated": "Changes saved",
+      "photo_taken_down": "Photo taken down",
+      "photos_reviewed": "Photos kept",
+      "reports_dismissed": "Photo kept, reports closed",
+      "proposal_accepted": "Edit accepted",
+      "proposal_rejected": "Proposal rejected",
+      "outdated": "The data is out of date, refresh"
+    },
+    "reason": {
+      "code": "Reason",
+      "choose": "Choose a reason",
+      "comment_required": "Required for “Other”"
+    },
+    "reject": {
+      "title": "Reject pitch",
+      "text": "The author will see the reason and comment. The pitch photos will be detached.",
+      "comment": "Comment for the author",
+      "submit": "Reject"
+    },
+    "reject_codes": {
+      "duplicate": "Duplicate",
+      "wrong_location": "Point or address do not match",
+      "not_a_pitch": "Not a pitch",
+      "inappropriate": "Inappropriate text or photo",
+      "other": "Other"
+    },
+    "close": {
+      "title": "Close pitch",
+      "text": "The pitch leaves the lists and open edit proposals are closed. A closed pitch cannot be reopened.",
+      "comment": "Comment for the log",
+      "submit": "Close pitch"
+    },
+    "close_codes": {
+      "no_longer_exists": "Pitch no longer exists",
+      "not_accessible": "No access",
+      "other": "Other"
+    },
+    "take_down": {
+      "title": "Take down photo",
+      "text": "The photo disappears for everyone; open reports on it are closed.",
+      "submit": "Take down photo"
+    },
+    "take_down_codes": {
+      "not_this_pitch": "Not this pitch",
+      "people": "People or licence plates",
+      "inappropriate": "Inappropriate",
+      "other": "Other"
+    },
+    "photos": {
+      "keep_all": "Keep all",
+      "take_down": "Take down",
+      "take_down_label": "Take down photo by {author}"
+    },
+    "reports": {
+      "label": "Reports on the photo by {author}",
+      "keep": "Keep",
+      "keep_label": "Keep photo, close reports"
+    },
+    "edit": {
+      "title": "Edit pitch",
+      "text": "Everyone sees the changes at once; the log records the field names.",
+      "lat": "Latitude",
+      "lon": "Longitude",
+      "district_none": "No district",
+      "price": "Price per hour, {currency}"
+    },
+    "fields": {
+      "name": "Name",
+      "address": "Address",
+      "location": "Coordinates",
+      "district_id": "District",
+      "surface": "Surface",
+      "kind": "Type",
+      "formats": "Formats",
+      "has_lighting": "Lighting",
+      "has_changing_rooms": "Changing rooms",
+      "has_parking": "Parking",
+      "bookable": "Booking by time",
+      "free": "Free",
+      "price_per_hour_minor": "Price per hour",
+      "note": "How to get in"
+    },
+    "merge": {
+      "title": "Merge with existing",
+      "text": "The duplicate “{name}” will merge into the main pitch: matches move to the main one and the duplicate leaves the lists. A second staff member confirms the request.",
+      "search": "Find the main pitch by name",
+      "target": "Main pitch",
+      "target_choose": "Choose a pitch",
+      "similar_option": "{name} · {distance} m",
+      "search_option": "{name} · {address}",
+      "confirm": "Duplicate name to confirm: “{name}”",
+      "rename_first": "The name has no letters or digits — rename the pitch first",
+      "reason": "Reason",
+      "comment": "Comment",
+      "comment_required": "Required for “Other”",
+      "sent_title": "Request sent to a second staff member",
+      "sent_text": "The pitches merge once another admin or owner confirms the request within 24 hours. The request is in Approvals, the “Mine” tab.",
+      "with_this": "Merge with this one",
+      "with_this_label": "Merge with this one: “{name}”"
+    },
+    "merge_reasons": {
+      "duplicate": "Duplicate",
+      "other": "Other"
+    },
+    "proposal": {
+      "title": "Edit proposal",
+      "subtitle": "Proposed by {author}",
+      "table": "Changes",
+      "field": "Field",
+      "current": "Now",
+      "proposed": "Proposed",
+      "none": "Everything proposed already matches the pitch — reject with the reason “No change”",
+      "accept": "Accept",
+      "reject": "Reject",
+      "reject_title": "Reject proposal",
+      "reject_text": "The author will see the reason and comment.",
+      "not_found_title": "Proposal not found or outside your cities",
+      "not_found_text": "It does not exist or the pitch is in a city you have no access to."
+    },
+    "proposal_status": {
+      "pending": "Under review",
+      "accepted": "Accepted",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn",
+      "closed": "Closed"
+    },
+    "edit_reject_codes": {
+      "incorrect": "Incorrect details",
+      "no_change": "No change",
+      "inappropriate": "Inappropriate text",
+      "other": "Other"
     }
   }
 }

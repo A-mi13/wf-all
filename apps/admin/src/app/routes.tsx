@@ -11,6 +11,7 @@ import { parseCaptainsSearch } from '../features/captains/search';
 import { parseImportsSearch } from '../features/geo/importsSearch';
 import { parseFlagsSearch } from '../features/flags/search';
 import { parseCitiesSearch } from '../features/geo/search';
+import { parsePitchesSearch } from '../features/pitches/search';
 import { AcceptInvitePage } from '../features/auth/AcceptInvitePage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { SetupMfaPage } from '../features/auth/SetupMfaPage';
@@ -110,6 +111,31 @@ export const routeTree = rootRoute.addChildren([
       component: lazyRouteComponent(
         () => import('../features/captains/CaptainsPage'),
         'CaptainsPage',
+      ),
+    }),
+    createRoute({
+      getParentRoute: () => shellRoute,
+      path: paths.pitches,
+      // вкладка (вид элементов), город, флаг и поиск очереди — фильтры (план pitches Task 11)
+      validateSearch: parsePitchesSearch,
+      ...section,
+      component: lazyRouteComponent(() => import('../features/pitches/PitchesPage'), 'PitchesPage'),
+    }),
+    createRoute({
+      getParentRoute: () => shellRoute,
+      // карточка поля и решения модератора (спека pitches §7.3): вложенный адрес «Площадок»
+      path: paths.pitch,
+      ...section,
+      component: lazyRouteComponent(() => import('../features/pitches/PitchPage'), 'PitchPage'),
+    }),
+    createRoute({
+      getParentRoute: () => shellRoute,
+      // предложение правки (спека pitches §3.4, §7.3; план pitches Task 12): вложенный адрес «Площадок»
+      path: paths.pitchEdit,
+      ...section,
+      component: lazyRouteComponent(
+        () => import('../features/pitches/ProposalPage'),
+        'ProposalPage',
       ),
     }),
     createRoute({

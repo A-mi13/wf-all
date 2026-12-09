@@ -8,6 +8,22 @@ import { AUTH_FLAGS, flagsServer } from '../test/flags';
 import { captainApplication, identityServer, UNAVAILABLE, USAGE } from '../test/identity';
 import { PROFILE_ID, PROFILE_MODERATE, PROFILE_READ, playersServer } from '../test/players';
 import { passProfileReason } from '../features/players/profileQueries';
+import {
+  adminPitch,
+  editItem,
+  editProposal,
+  newItem,
+  OTHER_CITY_ITEM,
+  OTHER_PITCH_ID,
+  PHOTO_ID,
+  photoReport,
+  photosItem,
+  pitchesServer,
+  PITCH_ID,
+  pitchPhoto,
+  reportItem,
+  SIMILAR_ID,
+} from '../test/pitches';
 import { problem } from '../test/problem';
 import { http, server } from '../test/server';
 import { account, approval } from '../test/staff';
@@ -30,6 +46,11 @@ import { account, approval } from '../test/staff';
 // - players-profile — профиль игрока (план players Task 8): /players/<PROFILE_ID> открывается сразу, как после поиска
 //   по нику (причина передана в памяти вкладки, passProfileReason); на /players — и форма поиска по нику. Права —
 //   чтение и очистка профиля (владелец, админ); модератору — только чтение (кадр «без права очистки»).
+// - pitches — «Площадки» (план pitches Task 11): очередь всех видов (новое поле с флагами и чистое, правка, новые
+//   фото, жалобы с «людьми»), карточка /pitches/<PITCH_ID> с флагами, похожими, фото и жалобой; права — чтение (и
+//   комментарии жалоб, кроме поддержки; модератору — scoped); Task 12 — решения (moderate, слияние у админа — dual),
+//   предложение /pitches/edits/<PROPOSAL_ID>, слияние во «Входящих» /approvals; бесплатное опубликованное поле без
+//   цены /pitches/<OTHER_PITCH_ID> (цена в «Изменить» — в валюте города city_currency).
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -39,6 +60,7 @@ export const SHOTS_FIXTURES = [
   'captains-busy',
   'identity-support',
   'players-profile',
+  'pitches',
 ] as const;
 export type ShotsFixture = (typeof SHOTS_FIXTURES)[number];
 
@@ -224,6 +246,85 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
           },
         }
       );
+    case 'pitches': {
+      pitchesServer({
+        items: [
+          newItem({ since: ago(26 * 60 * MIN), flags: ['duplicate_nearby', 'no_photo'] }),
+          // поле Пятигорска — модератору с CITY_OWN его нет (сервер сужает до своих городов)
+          { ...OTHER_CITY_ITEM, since: ago(5 * 60 * MIN) },
+          editItem({ since: ago(3 * 60 * MIN) }),
+          photosItem({ since: ago(90 * MIN) }),
+          reportItem({ since: ago(40 * MIN) }),
+        ],
+        pitches: [
+          adminPitch({
+            photos: [pitchPhoto({ created_at: ago(26 * 60 * MIN) })],
+            can_merge: me?.role !== 'moderator',
+          }),
+          adminPitch({
+            id: SIMILAR_ID,
+            name: 'Коробка у школы 25',
+            status: 'published',
+            flags: [],
+          }),
+          // бесплатное поле без цены (валюта города — city_currency): карточка /pitches/<OTHER_PITCH_ID>
+          adminPitch({
+            id: OTHER_PITCH_ID,
+            name: 'Двор на Ленина',
+            status: 'published',
+            free: true,
+            price_per_hour_minor: null,
+            currency: null,
+            flags: ['duplicate_nearby'],
+            similar: [
+              { id: PITCH_ID, name: 'Коробка на Ленина 14', status: 'pending', distance_m: 140 },
+            ],
+          }),
+        ],
+        reports: { [PHOTO_ID]: [photoReport({ created_at: ago(30 * MIN) })] },
+        // предложение со сменой цены — суммы в валюте города (city_currency), не в минорных единицах
+        proposals: [
+          editProposal({
+            rows: [
+              ...editProposal().rows,
+              { field: 'price_per_hour_minor', current: 250000, proposed: 300000 },
+            ],
+          }),
+        ],
+      });
+      // Task 12: слияние во «Входящих» — ссылки на оба поля (у дубля и основного — свои карточки)
+      approvalsServer({
+        incoming: [
+          approval({
+            id: '0193b2d6-1a2b-7c3d-8e4f-5a6b7c8d9e01',
+            action: 'pitches.merge',
+            permission: 'pitches.pitches.merge',
+            requested_at: ago(20 * MIN),
+            expires_at: ago(-(24 * 60 - 20) * MIN),
+            payload: {
+              v: 1,
+              source_id: PITCH_ID,
+              target_id: SIMILAR_ID,
+              reason_code: 'duplicate',
+              comment: 'Одна и та же коробка, добавлена дважды',
+            },
+          }),
+        ],
+      });
+      const scoped = me?.role === 'moderator';
+      return (
+        me && {
+          ...me,
+          permissions: {
+            ...me.permissions,
+            'pitches.pitches.read': scoped ? 'scoped' : 'allow',
+            'pitches.photo_reports.read': scoped ? 'scoped' : 'allow',
+            'pitches.pitches.moderate': scoped ? 'scoped' : 'allow',
+            ...(scoped ? {} : { 'pitches.pitches.merge': 'dual' as const }),
+          },
+        }
+      );
+    }
     case 'imports-error':
       server.use(
         http.get('/v1/geo/imports', ({ response }) => response.untyped(problem(503, 'internal'))),

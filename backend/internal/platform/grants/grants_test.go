@@ -455,6 +455,157 @@ func TestPlayersGrants(t *testing.T) {
 	}
 }
 
+// pitchesMatrix — права ролей на объекты pitches по спеке pitches §5.3 (обозначения — как у mediaMatrix). Колоночный
+// UPDATE (updated_at) worker на pitches has_table_privilege не видит — он проверяется исполнением ниже.
+var pitchesMatrix = map[string][3]string{ // api, worker, admin
+	"pitches":              {"SIU", "S", "SU"},
+	"pitch_photos":         {"SID", "SD", "SUD"},
+	"pitch_edit_proposals": {"SIU", "S", "SU"},
+	"pitch_photo_reports":  {"SI", "S", "SU"},
+	"pitches_read_pitches": {"S", "S", "S"},
+}
+
+// Страж спеки pitches §5.3: каждая клетка — ровно по матрице; под ролью: строки поля и предложений не удаляет никто,
+// worker берёт замок поля (FOR UPDATE — колоночный UPDATE (updated_at)), но не меняет его; admin отмечает просмотр
+// фото; жалобы не удаляет никто, а удаление фото с открытыми жалобами проходит у всех трёх ролей — каскад исполняет
+// ссылочный триггер от имени владельца (§13). Перед Apply всем ролям выдано всё: отказ доказывает, что Apply отзывает.
+func TestPitchesGrants(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, "GRANT ALL ON pitches, pitch_photos, pitch_edit_proposals, pitch_photo_reports, "+
+		"pitches_read_pitches TO api, admin, worker"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := grants.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	privs := map[byte]string{'S': "SELECT", 'I': "INSERT", 'U': "UPDATE", 'D': "DELETE", 'T': "TRUNCATE"}
+	for table, row := range pitchesMatrix {
+		for i, role := range [3]string{"api", "worker", "admin"} {
+			for _, p := range []byte("SIUDT") {
+				want := strings.IndexByte(row[i], p) >= 0
+				var got bool
+				if err := db.QueryRowContext(ctx, `SELECT has_table_privilege($1, $2, $3)`, role, "public."+table,
+					privs[p]).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Errorf("%s %s %s: есть %v, по §5.3 %v", role, privs[p], table, got, want)
+				}
+			}
+		}
+		for _, role := range []string{"api", "worker", "admin"} {
+			var got bool
+			if err := db.QueryRowContext(ctx, `SELECT has_function_privilege($1,
+				'public.nearby_pitches(uuid, double precision, double precision, double precision)', 'EXECUTE')`,
+				role).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if !got {
+				t.Errorf("%s: нет EXECUTE nearby_pitches", role)
+			}
+		}
+	}
+
+	for _, c := range []struct {
+		role, sql string
+		allowed   bool
+	}{
+		{"api", "DELETE FROM pitches WHERE false", false},
+		{"admin", "DELETE FROM pitches WHERE false", false},
+		{"worker", "DELETE FROM pitches WHERE false", false},
+		{"api", "DELETE FROM pitch_edit_proposals WHERE false", false},
+		{"admin", "DELETE FROM pitch_edit_proposals WHERE false", false},
+		{"worker", "DELETE FROM pitch_edit_proposals WHERE false", false},
+		{"api", "SELECT id FROM pitches WHERE id = gen_random_uuid() FOR UPDATE", true},
+		{"admin", "SELECT id FROM pitches WHERE id = gen_random_uuid() FOR UPDATE", true},
+		// подписчик media (спека §3.5, §3.13): замок поля без права менять его строки
+		{"worker", "SELECT id FROM pitches WHERE id = gen_random_uuid() FOR UPDATE", true},
+		{"worker", "UPDATE pitches SET name = name WHERE false", false},
+		{"worker", "UPDATE pitches SET status = status WHERE false", false},
+		{"worker", "UPDATE pitch_edit_proposals SET status = status WHERE false", false},
+		{"worker", "DELETE FROM pitch_photos WHERE pitch_id = gen_random_uuid()", true},
+		{"worker", "UPDATE pitch_photos SET reviewed_at = reviewed_at WHERE false", false},
+		{"admin", "UPDATE pitch_photos SET reviewed_at = now(), reviewed_by_staff_id = gen_random_uuid(), " +
+			"reviewed_by_label = 'М' WHERE false", true},
+		{"admin", "UPDATE pitch_photo_reports SET resolved_at = now(), comment = NULL WHERE false", true},
+		{"admin", "INSERT INTO pitch_photos SELECT * FROM pitch_photos LIMIT 0", false},
+		{"admin", "INSERT INTO pitches (id) SELECT id FROM pitches LIMIT 0", false},
+		{"api", "UPDATE pitch_photos SET reviewed_at = now() WHERE false", false},
+		{"api", "UPDATE pitch_photo_reports SET resolved_at = now() WHERE false", false},
+		{"api", "INSERT INTO pitch_photo_reports SELECT * FROM pitch_photo_reports LIMIT 0", true},
+		{"api", "DELETE FROM pitch_photo_reports WHERE false", false},
+		{"admin", "DELETE FROM pitch_photo_reports WHERE false", false},
+		{"worker", "DELETE FROM pitch_photo_reports WHERE false", false},
+		{"api", "SELECT pitch_id, status, version FROM pitches_read_pitches", true},
+		{"worker", "SELECT id FROM nearby_pitches(gen_random_uuid(), 45, 42)", true},
+	} {
+		t.Run(c.role+": "+c.sql, func(t *testing.T) {
+			err := asRole(ctx, t, db, c.role, c.sql)
+			var pg *pgconn.PgError
+			denied := errors.As(err, &pg) && pg.Code == "42501"
+			switch {
+			case c.allowed && err != nil:
+				t.Fatalf("ждали доступ, получили: %v", err)
+			case !c.allowed && !denied:
+				t.Fatalf("ждали отказ в правах (42501), получили: %v", err)
+			}
+		})
+	}
+
+	// удаление фото с открытой жалобой: каскад без права DELETE на жалобы (спека §5.3, §13)
+	var photo string
+	if err := db.QueryRowContext(ctx, `WITH u AS (
+		INSERT INTO users (email, email_verified_at, nickname, birth_date)
+		VALUES ('pitch.grants@example.com', now(), 'pitch_grants', '2000-01-01') RETURNING id
+	), p AS (
+		INSERT INTO pitches (id, city_id, name, address, location, surface, kind, formats, submitted_by, status,
+			reviewed_by_staff_id, reviewed_by_label, reviewed_at, created_at, updated_at)
+		SELECT gen_random_uuid(), c.id, 'Поле', 'ул. Мира, 1', 'SRID=4326;POINT(41.97 45.04)'::geography, 'artificial',
+			'outdoor', '{5x5}', u.id, 'published', gen_random_uuid(), 'М', now(), now(), now()
+		  FROM cities c, u WHERE c.slug = 'stavropol' RETURNING id, submitted_by
+	), ph AS (
+		INSERT INTO pitch_photos (object_id, pitch_id, added_by_user, created_at)
+		SELECT gen_random_uuid(), p.id, p.submitted_by, now() FROM p RETURNING object_id, added_by_user
+	), r AS (
+		INSERT INTO pitch_photo_reports (id, object_id, reporter_id, reason_code, comment, created_at)
+		SELECT gen_random_uuid(), ph.object_id, ph.added_by_user, 'other', 'жалоба', now() FROM ph
+	)
+	SELECT object_id::text FROM ph`).Scan(&photo); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"api", "admin", "worker"} {
+		t.Run("cascade "+role, func(t *testing.T) {
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+			if _, err := tx.ExecContext(ctx, "SET LOCAL ROLE "+role); err != nil {
+				t.Fatal(err)
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM pitch_photos WHERE object_id = $1`, photo)
+			if err != nil {
+				t.Fatalf("удаление фото с открытой жалобой: %v", err)
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				t.Fatalf("удалено фото: %d", n)
+			}
+			var left int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pitch_photo_reports WHERE object_id = $1`,
+				photo).Scan(&left); err != nil {
+				t.Fatal(err)
+			}
+			if left != 0 {
+				t.Fatalf("жалоб после удаления фото: %d", left)
+			}
+		})
+	}
+}
+
 // asRole исполняет запрос под ролью в транзакции и откатывает её: проверки не меняют данные.
 func asRole(ctx context.Context, t *testing.T, db *sql.DB, role, query string) error {
 	t.Helper()

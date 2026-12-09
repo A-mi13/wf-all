@@ -69,6 +69,8 @@ tags:
     description: Справочник городов и автоопределение города по геопозиции — выбор города, экран города, «пустой город»
   - name: players
     description: Игровой профиль — «Кто ты на поле» (позиции, уровень, имя, рост, номер, клуб, девиз, время игры), показ карточки всем с согласием, карточка игрока для вошедшего и публичная карточка по нику для гостя
+  - name: pitches
+    description: Справочник полей города — список и карта, проверка дублей у пина, карточка поля с обувью и фото, добавление поля капитаном и правка своего на проверке, предложения правок опубликованного поля, фото и жалобы на фото
   - name: platform
     description: Служебные операции платформы — минимальная версия приложения и подобное, не продуктовые сценарии
 paths:
@@ -2688,6 +2690,625 @@ paths:
                 $ref: '#/components/schemas/PublicPlayerCard'
         default:
           $ref: '#/components/responses/Problem'
+  /v1/cities/{cityId}/pitches:
+    get:
+      operationId: listCityPitches
+      tags:
+        - pitches
+      x-error-codes:
+        - pitches.city_not_found
+        - validation.failed
+      summary: Поля города
+      description: |
+        Опубликованные поля города — для карты и списка «Площадки». Порядок — по названию (без учёта регистра, ё/е и
+        латинских двойников кириллицы), у тёзок — по id; курсор держит этот порядок. Страница — до 500 полей (по
+        умолчанию 100): на карту города клиенту нужны все пины. «Рядом» клиент сортирует сам по `location` полей и своей
+        геолокации — точка игрока на сервер не уходит (R2, Р2). Фильтры складываются (И), значения одного фильтра — ИЛИ.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 404 `pitches.city_not_found` — города нет или его страна выключена.
+        - 400 `validation.failed` по полю `query.q` — `q` пуст после нормализации (одни знаки препинания или пробелы,
+          R7); по `query.cursor` — курсор негодный или от другого списка.
+      parameters:
+        - name: cityId
+          in: path
+          required: true
+          description: Id города
+          schema:
+            type: string
+            format: uuid
+          example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        - name: kind
+          in: query
+          required: false
+          description: Только поля этих типов; несколько — повторите параметр (kind=outdoor&kind=covered)
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            items:
+              $ref: '#/components/schemas/PitchKind'
+          example:
+            - outdoor
+            - covered
+        - name: surface
+          in: query
+          required: false
+          description: Только поля с этими покрытиями; несколько — повторите параметр
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 20
+            items:
+              $ref: '#/components/schemas/PitchSurface'
+          example:
+            - artificial
+            - rubber
+        - name: format
+          in: query
+          required: false
+          description: Только поля, принимающие хотя бы один из этих форматов; несколько — повторите параметр
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            items:
+              $ref: '#/components/schemas/MatchFormat'
+          example:
+            - 5x5
+            - 6x6
+        - name: free
+          in: query
+          required: false
+          description: true — только бесплатные, false — только платные и с неизвестной ценой; без параметра — все
+          schema:
+            type: boolean
+          example: true
+        - name: q
+          in: query
+          required: false
+          description: Подстрока названия поля без учёта регистра, ё/е и латинских двойников кириллицы; пустая после нормализации — 400 validation.failed по query.q
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          example: школа
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          description: Размер страницы, от 1 до 500; без параметра — 100 (на карту города нужны все пины)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+          example: 100
+      responses:
+        '200':
+          description: Страница полей города
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchPage'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/nearby:
+    get:
+      operationId: findNearbyPitches
+      tags:
+        - pitches
+      x-error-codes:
+        - pitches.city_not_found
+      summary: Поля рядом с пином
+      description: |
+        Проверка дублей перед добавлением поля (§3.2): опубликованные поля города в 150 м от пина и ваши поля на
+        проверке там же, ближние первыми. Есть — покажите «В 80 метрах уже есть площадка… Если это она же — выберите
+        её». Точка — пин нового поля, а не место игрока; журнал доступа пишет шаблон маршрута без query.
+
+        Коды ошибок: 404 `pitches.city_not_found` — города нет или его страна выключена. Координаты вне диапазона — 400
+        `validation.failed` по `query.lat` или `query.lon`.
+      parameters:
+        - name: city_id
+          in: query
+          required: true
+          description: Город нового поля
+          schema:
+            type: string
+            format: uuid
+          example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        - name: lat
+          in: query
+          required: true
+          description: Широта пина (WGS-84), −90…90
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+          example: 45.04484
+        - name: lon
+          in: query
+          required: true
+          description: Долгота пина (WGS-84), −180…180
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+          example: 41.96834
+      responses:
+        '200':
+          description: Поля рядом с пином
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NearbyPitchList'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches:
+    post:
+      operationId: createPitch
+      tags:
+        - pitches
+      x-rate-limit: pitch_write
+      x-error-codes:
+        - pitches.city_not_found
+        - pitches.not_captain
+        - pitches.too_far_from_city
+        - pitches.district_not_found
+        - pitches.too_many_pending
+        - identity.restricted
+        - validation.failed
+      summary: Добавить поле
+      description: |
+        Капитан добавляет поле в своём городе — оно уходит модератору (`status: pending`, обычно сутки) и сразу годится
+        для матча («Всё равно собрать матч»). Дубль сервер не запрещает: модератор видит флаг «дубль рядом» и сольёт;
+        перед добавлением покажите `findNearbyPitches`. Валюту цены ставит сервер по стране города. Ответ — карточка
+        нового поля и `Location`.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 422 `pitches.city_not_found` — города нет или его страна выключена.
+        - 403 `pitches.not_captain` — у вас нет допуска капитана в этом городе.
+        - 403 `identity.restricted` — действует ограничение капитана.
+        - 422 `pitches.too_far_from_city` — точка дальше 75 км от центра города.
+        - 422 `pitches.district_not_found` — района нет в городе или он в архиве.
+        - 409 `pitches.too_many_pending` — у вас уже 5 полей на проверке: дождитесь решения.
+        - 400 `validation.failed` — неизвестное поле, `currency`, значение вне перечисления; 422 `validation.failed`
+          по полю `body.<поле>` — правило поля (`length`, `format`, `content`, `range`, `conflict`).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        description: Новое поле
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PitchCreate'
+      responses:
+        '201':
+          description: Поле добавлено и ждёт модератора
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+            Location:
+              description: Адрес карточки нового поля
+              required: true
+              schema:
+                type: string
+              example: /v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pitch'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/{pitchId}:
+    parameters:
+      - $ref: '#/components/parameters/PitchId'
+    get:
+      operationId: getPitch
+      tags:
+        - pitches
+      x-error-codes:
+        - pitches.not_found
+      summary: Карточка поля
+      description: |
+        Карточка поля по id — из списка, матча, истории. Видимость (§3.6, R6): `published` и `closed` — любой вошедший;
+        `pending` — автор, участник матча на этом поле и модератор; `rejected` — только автор (с кодом и комментарием
+        модератора в `rejection`); `merged` — если исходное поле было опубликовано, любой вошедший, иначе как `pending`;
+        клиент переходит на `merged_into_id`. Права вычисляются на каждый запрос.
+
+        Коды ошибок: 404 `pitches.not_found` — поля нет или оно вам не видно — один ответ без различий.
+      responses:
+        '200':
+          description: Карточка поля
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pitch'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: updateMyPendingPitch
+      tags:
+        - pitches
+      x-rate-limit: pitch_write
+      x-error-codes:
+        - pitches.not_found
+        - pitches.not_pending
+        - pitches.too_far_from_city
+        - pitches.district_not_found
+        - identity.restricted
+        - validation.failed
+      summary: Изменить своё поле на проверке
+      description: |
+        Автор правит своё поле, пока оно на проверке: прислать только изменённые поля, `null` — очистить район,
+        цену или заметку. Город не меняется (другой город — новое поле). Правила — как при добавлении, на слитом
+        состоянии. Ответ — карточка после правки.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 404 `pitches.not_found` — поля нет, оно вам не видно или вы не автор.
+        - 409 `pitches.not_pending` — поле уже не на проверке (опубликованное правят предложением).
+        - 403 `identity.restricted` — действует ограничение капитана.
+        - 422 `pitches.too_far_from_city`, `pitches.district_not_found` — как при добавлении.
+        - 400 `validation.failed` — пустое тело, неизвестное поле, `city_id`, `currency`, `null` у флага или
+          обязательного поля; 422 `validation.failed` по полю `body.<поле>` — правило поля.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        description: Изменяемые поля
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PitchUpdate'
+      responses:
+        '200':
+          description: Карточка после правки
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pitch'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/me/pitches:
+    get:
+      operationId: listMyPitches
+      tags:
+        - pitches
+      x-error-codes: []
+      summary: Мои площадки
+      description: |
+        Поля, которые вы добавили, всех статусов, новые первыми. У отклонённых — код и комментарий модератора
+        (`rejection`): до уведомлений решение автор видит здесь. Негодный курсор — 400 `validation.failed` по
+        `query.cursor`.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница своих полей
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchPage'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/{pitchId}/edit-proposals:
+    post:
+      operationId: proposePitchEdit
+      tags:
+        - pitches
+      x-rate-limit: pitch_write
+      x-error-codes:
+        - pitches.not_found
+        - pitches.not_published
+        - pitches.not_captain
+        - pitches.edit_pending_exists
+        - pitches.nothing_to_change
+        - pitches.too_far_from_city
+        - pitches.district_not_found
+        - identity.restricted
+        - validation.failed
+      summary: Предложить правку поля
+      description: |
+        Капитан с допуском в городе поля предлагает правку опубликованного поля — любые поля, кроме города. Модератор
+        видит «было» как текущее значение в момент просмотра, поэтому предложение не устаревает. Значения, совпавшие с
+        текущими, отбрасываются. Одно открытое предложение на поле от игрока: поправить своё — отозвать и отправить
+        новое.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 404 `pitches.not_found` — поля нет или оно вам не видно.
+        - 409 `pitches.not_published` — поле не опубликовано (на проверке, закрыто, слито).
+        - 403 `pitches.not_captain` — нет допуска капитана в городе поля; 403 `identity.restricted` — ограничение
+          капитана.
+        - 409 `pitches.edit_pending_exists` — ваше открытое предложение к этому полю уже есть.
+        - 422 `pitches.nothing_to_change` — всё присланное совпадает с текущим.
+        - 422 `pitches.too_far_from_city` — новая точка дальше 75 км от центра города; 422
+          `pitches.district_not_found` — присланного района нет в городе поля или он в архиве.
+        - 400/422 `validation.failed` — как у `updateMyPendingPitch`, поле — `body.changes.<поле>`.
+      parameters:
+        - $ref: '#/components/parameters/PitchId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        description: Предлагаемые изменения
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PitchEditProposalCreate'
+      responses:
+        '201':
+          description: Предложение отправлено модератору
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchEditProposal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/me/pitch-edit-proposals:
+    get:
+      operationId: listMyPitchEditProposals
+      tags:
+        - pitches
+      x-error-codes: []
+      summary: Мои предложения правок
+      description: |
+        Свои предложения правок с названием поля и решением, новые первыми. Негодный курсор — 400 `validation.failed`
+        по `query.cursor`.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница своих предложений
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchEditProposalPage'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitch-edit-proposals/{proposalId}/withdraw:
+    post:
+      operationId: withdrawPitchEditProposal
+      tags:
+        - pitches
+      x-rate-limit: pitch_write
+      x-error-codes:
+        - pitches.proposal_not_found
+        - pitches.proposal_closed
+      summary: Отозвать своё предложение
+      description: |
+        Автор отзывает своё предложение, пока модератор его не решил (`status: withdrawn`). Ответ — предложение после
+        отзыва.
+
+        Коды ошибок:
+        - 404 `pitches.proposal_not_found` — предложения нет или оно не ваше.
+        - 409 `pitches.proposal_closed` — предложение уже решено, отозвано или закрыто.
+      parameters:
+        - $ref: '#/components/parameters/PitchProposalId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Предложение отозвано
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchEditProposal'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/{pitchId}/photos/uploads:
+    post:
+      operationId: startPitchPhotoUpload
+      tags:
+        - pitches
+      x-rate-limit: media_upload
+      x-error-codes:
+        - pitches.not_found
+        - pitches.not_captain
+        - pitches.not_published
+        - pitches.photo_limit
+        - identity.restricted
+        - media.unavailable
+        - media.unsupported_type
+        - media.too_large
+        - media.too_many_pending
+        - media.quota_exceeded
+      summary: Начать загрузку фото поля
+      description: |
+        Билет прямой загрузки фото в хранилище (схема UploadTicket): затем файл — в хранилище по билету, затем
+        `attachPitchPhoto` с `upload_id`. Добавить фото может автор поля на проверке и капитан города опубликованного
+        поля; живых фото у поля — меньше 3. Это ранние проверки: точный предел держит «завершить». В форме загрузки
+        покажите правило: людей в кадре быть не должно, только свои снимки.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 404 `pitches.not_found` — поля нет или оно вам не видно.
+        - 403 `pitches.not_captain` — нет права добавлять фото к этому полю; 403 `identity.restricted` — ограничение
+          капитана.
+        - 409 `pitches.not_published` — поле отклонено, закрыто или слито (R18).
+        - 409 `pitches.photo_limit` — у поля уже 3 фото.
+        - 503 `media.unavailable` — хранилище файлов не подключено (кнопку при `can_add_photo: false` не показывать).
+        - 422 `media.unsupported_type`, `media.too_large` — тип или размер не подходят; 429 `media.too_many_pending`,
+          `media.quota_exceeded` — много незавершённых загрузок или исчерпан суточный объём.
+      parameters:
+        - $ref: '#/components/parameters/PitchId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        description: Тип и размер файла
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadRequest'
+      responses:
+        '201':
+          description: Билет загрузки (секрет на 15 минут — не логировать и не сохранять)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadTicket'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/{pitchId}/photos:
+    post:
+      operationId: attachPitchPhoto
+      tags:
+        - pitches
+      x-rate-limit: pitch_write
+      x-error-codes:
+        - pitches.not_found
+        - pitches.not_captain
+        - pitches.not_published
+        - pitches.photo_limit
+        - identity.restricted
+        - media.unavailable
+        - media.upload_incomplete
+        - media.upload_expired
+        - media.object_unavailable
+      summary: Завершить загрузку фото поля
+      description: |
+        Прикрепить загруженный файл к полю. Права проверяются заново (могли смениться за время загрузки). Повтор с тем
+        же `upload_id` — тот же ответ, фото не дублируется. Фото видно сразу (`processing`, затем `ready` при следующем
+        чтении); у опубликованного поля модератор посмотрит его позже. Ответ — карточка поля.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 404 `pitches.not_found` — поля нет или оно вам не видно.
+        - 403 `pitches.not_captain`, `identity.restricted`; 409 `pitches.not_published`, `pitches.photo_limit` — как у
+          `startPitchPhotoUpload`.
+        - 503 `media.unavailable` — хранилище не подключено.
+        - 409 `media.upload_incomplete` — файл ещё не загружен в хранилище; 410 `media.upload_expired` — окно
+          завершения прошло, начните заново; 409 `media.object_unavailable` — загрузка не годится для прикрепления
+          (чужая, другой цели или уже прикреплена к другому).
+      parameters:
+        - $ref: '#/components/parameters/PitchId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        description: Id загрузки
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PitchPhotoAttach'
+      responses:
+        '200':
+          description: Карточка поля с новым фото
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pitch'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/{pitchId}/photos/{photoId}:
+    delete:
+      operationId: deletePitchPhoto
+      tags:
+        - pitches
+      x-rate-limit: pitch_write
+      x-error-codes:
+        - pitches.photo_not_found
+      summary: Удалить своё фото поля
+      description: |
+        Игрок удаляет фото, которое сам добавил (снятое модератором или отклонённое проверкой уже удалено). Работает и
+        без хранилища файлов. Ответ — карточка поля.
+
+        Коды ошибок: 404 `pitches.photo_not_found` — фото нет у этого поля, оно чужое или поле вам не видно.
+      parameters:
+        - $ref: '#/components/parameters/PitchId'
+        - $ref: '#/components/parameters/PitchPhotoId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Карточка поля без фото
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pitch'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/pitches/{pitchId}/photos/{photoId}/reports:
+    post:
+      operationId: reportPitchPhoto
+      tags:
+        - pitches
+      x-rate-limit: photo_report
+      x-error-codes:
+        - pitches.not_found
+        - pitches.photo_not_found
+        - validation.failed
+      summary: Пожаловаться на фото поля
+      description: |
+        Жалоба на фото — модератору (требование сторов к пользовательскому контенту). Пожаловаться может любой вошедший,
+        кому видно поле, ограничения не мешают. Ответ одинаков при первой жалобе и при повторе, пока ваша жалоба
+        открыта (новой строки нет); после решения модератора «оставить» можно пожаловаться снова. Есть ли другие
+        жалобы, ответ не говорит.
+
+        Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+        - 404 `pitches.not_found` — поля нет или оно вам не видно.
+        - 404 `pitches.photo_not_found` — фото нет у этого поля.
+        - 422 `validation.failed` по `body.comment` (правило `format`) — перевод строки, невидимые или управляющие
+          символы в комментарии.
+        - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `PitchPhotoReportReason` (новую
+          причину сервер начнёт принимать вместе с выпуском контракта, где она появится).
+      parameters:
+        - $ref: '#/components/parameters/PitchId'
+        - $ref: '#/components/parameters/PitchPhotoId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        description: Причина и комментарий
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PitchPhotoReportCreate'
+      responses:
+        '202':
+          description: Жалоба принята
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CachePrivate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchPhotoReportReceived'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   securitySchemes:
     bearer:
@@ -2759,6 +3380,33 @@ components:
         type: string
         format: uuid
       example: 0193a1c9-7f80-7d91-8a1b-2c3d4e5f6a78
+    PitchId:
+      name: pitchId
+      in: path
+      required: true
+      description: Id поля
+      schema:
+        type: string
+        format: uuid
+      example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+    PitchPhotoId:
+      name: photoId
+      in: path
+      required: true
+      description: Id фото поля (id изображения)
+      schema:
+        type: string
+        format: uuid
+      example: 019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42
+    PitchProposalId:
+      name: proposalId
+      in: path
+      required: true
+      description: Id предложения правки поля
+      schema:
+        type: string
+        format: uuid
+      example: 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
     Cursor:
       name: cursor
       in: query
@@ -5731,6 +6379,735 @@ components:
           minimum: 0
           description: Возраст в годах — только если age в public_fields и игрок включил show_age
           example: 27
+    MatchFormat:
+      type: string
+      description: Формат игры — число игроков в команде на поле (5x5 … 11x11)
+      enum:
+        - 5x5
+        - 6x6
+        - 7x7
+        - 8x8
+        - 9x9
+        - 11x11
+      x-extensible-enum: true
+      x-enum-varnames:
+        - MatchFormat5x5
+        - MatchFormat6x6
+        - MatchFormat7x7
+        - MatchFormat8x8
+        - MatchFormat9x9
+        - MatchFormat11x11
+    PitchSurface:
+      type: string
+      description: 'Покрытие поля: artificial — искусственный газон, natural — натуральный газон, ground — грунт, parquet — паркет, asphalt — асфальт, sand — песок, rubber — резиновая крошка или наливное покрытие, sport_floor — синтетика зала (ПВХ, полиуретан)'
+      enum:
+        - artificial
+        - natural
+        - ground
+        - parquet
+        - asphalt
+        - sand
+        - rubber
+        - sport_floor
+      x-extensible-enum: true
+    PitchKind:
+      type: string
+      description: 'Тип поля: outdoor — открытое, indoor — зал или манеж, covered — под крышей'
+      enum:
+        - outdoor
+        - indoor
+        - covered
+      x-extensible-enum: true
+    PitchStatus:
+      type: string
+      description: 'Статус поля: pending — на проверке у модератора (видят автор и участники матчей на нём); published — опубликовано; rejected — отклонено (видит только автор, с причиной); closed — закрыто (поля больше нет или туда не пускают; карточка открывается из истории матчей); merged — слито с основным полем (merged_into_id — перейти на него)'
+      enum:
+        - pending
+        - published
+        - rejected
+        - closed
+        - merged
+      x-extensible-enum: true
+      x-enum-varnames:
+        - PitchStatusPending
+        - PitchStatusPublished
+        - PitchStatusRejected
+        - PitchStatusClosed
+        - PitchStatusMerged
+    ShoeClass:
+      type: string
+      description: 'Класс обуви для подсказки: fg_sg — бутсы с шипами, ag — бутсы для искусственного газона, tf — многошиповки, ic — зальные или кроссовки, barefoot_sand — босиком или в носках. Текст подсказки — в локалях клиента по ключу класса'
+      enum:
+        - fg_sg
+        - ag
+        - tf
+        - ic
+        - barefoot_sand
+      x-extensible-enum: true
+      x-enum-varnames:
+        - ShoeClassFgSg
+        - ShoeClassAg
+        - ShoeClassTf
+        - ShoeClassIc
+        - ShoeClassBarefootSand
+    PitchEditStatus:
+      type: string
+      description: 'Статус предложения правки: pending — ждёт модератора; accepted — принято (поле изменено); rejected — отклонено (с кодом и комментарием); withdrawn — отозвано автором; closed — поле закрыли или слили, предложение закрыто'
+      enum:
+        - pending
+        - accepted
+        - rejected
+        - withdrawn
+        - closed
+      x-extensible-enum: true
+      x-enum-varnames:
+        - PitchEditStatusPending
+        - PitchEditStatusAccepted
+        - PitchEditStatusRejected
+        - PitchEditStatusWithdrawn
+        - PitchEditStatusClosed
+    PitchRejectionCode:
+      type: string
+      description: 'Почему модератор отклонил поле: duplicate — такое поле уже есть (основное — в комментарии); wrong_location — точка или адрес не совпадают с местом; not_a_pitch — это не футбольная площадка; inappropriate — недопустимый текст или фото; other — другое (в комментарии)'
+      enum:
+        - duplicate
+        - wrong_location
+        - not_a_pitch
+        - inappropriate
+        - other
+      x-extensible-enum: true
+      x-enum-varnames:
+        - PitchRejectionDuplicate
+        - PitchRejectionWrongLocation
+        - PitchRejectionNotAPitch
+        - PitchRejectionInappropriate
+        - PitchRejectionOther
+    PitchEditRejectionCode:
+      type: string
+      description: 'Почему модератор отклонил предложение правки: incorrect — предложенное не соответствует месту; no_change — поле уже такое; inappropriate — недопустимый текст; other — другое (в комментарии)'
+      enum:
+        - incorrect
+        - no_change
+        - inappropriate
+        - other
+      x-extensible-enum: true
+      x-enum-varnames:
+        - PitchEditRejectionIncorrect
+        - PitchEditRejectionNoChange
+        - PitchEditRejectionInappropriate
+        - PitchEditRejectionOther
+    PitchPhotoReportReason:
+      type: string
+      description: 'Причина жалобы на фото поля: people — в кадре люди или читаемые номера машин; offensive — оскорбительное; not_this_pitch — на фото не это поле; other — другое (поясните в комментарии)'
+      enum:
+        - people
+        - offensive
+        - not_this_pitch
+        - other
+      x-extensible-enum: true
+      x-enum-varnames:
+        - PitchPhotoReportPeople
+        - PitchPhotoReportOffensive
+        - PitchPhotoReportNotThisPitch
+        - PitchPhotoReportOther
+    PitchLocation:
+      type: object
+      description: 'Точка поля — пин капитана (WGS-84): lat −90…90, lon −180…180. Вне диапазона — 422 validation.failed по полю body.location (правило range); дальше 75 км от центра города — 422 pitches.too_far_from_city'
+      required:
+        - lat
+        - lon
+      additionalProperties: false
+      properties:
+        lat:
+          type: number
+          format: double
+          description: Широта в градусах
+          example: 45.04484
+        lon:
+          type: number
+          format: double
+          description: Долгота в градусах
+          example: 41.96834
+    PitchDistrict:
+      type: object
+      description: Район города, в котором поле (справочник geo, названия — на языке страны города)
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id района (CityDetails.districts)
+          example: c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15
+        name:
+          type: string
+          description: Название района
+          example: Юго-Западный
+    PitchRejection:
+      type: object
+      description: Решение модератора об отказе — код и комментарий; видит только автор поля
+      required:
+        - code
+        - comment
+      properties:
+        code:
+          $ref: '#/components/schemas/PitchRejectionCode'
+        comment:
+          type: string
+          nullable: true
+          description: Комментарий модератора автору (до 1000 символов); null — без комментария
+          example: Это поле уже есть — «Школа №25, коробка»
+    PitchPhoto:
+      type: object
+      description: Фото поля. Снятые модератором и отклонённые проверкой файлов в ответ не попадают; первое по времени — обложка
+      required:
+        - id
+        - image
+        - added_by_me
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id фото (= id изображения, upload_id билета) — для удаления и жалобы
+          example: 019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42
+        image:
+          $ref: '#/components/schemas/MediaImage'
+        added_by_me:
+          type: boolean
+          description: Фото добавили вы — можно удалить (deletePitchPhoto)
+          example: true
+    Pitch:
+      type: object
+      description: 'Карточка поля. Набор зависит от того, кто смотрит: rejection — только автору; can_* — для текущего игрока. Время — UTC; цена — в минорных единицах валюты страны города'
+      required:
+        - id
+        - city_id
+        - district
+        - name
+        - address
+        - location
+        - surface
+        - kind
+        - formats
+        - has_lighting
+        - has_changing_rooms
+        - has_parking
+        - bookable
+        - free
+        - price_per_hour_minor
+        - currency
+        - note
+        - shoes
+        - photos
+        - status
+        - merged_into_id
+        - rejection
+        - added_by_me
+        - can_propose_edit
+        - can_add_photo
+        - version
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id поля
+          example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+        city_id:
+          type: string
+          format: uuid
+          description: Город поля (не меняется)
+          example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        district:
+          type: object
+          nullable: true
+          description: Район поля или null — не указан
+          allOf:
+            - $ref: '#/components/schemas/PitchDistrict'
+        name:
+          type: string
+          description: Название поля
+          example: Школа №25, коробка
+        address:
+          type: string
+          description: Адрес своими словами
+          example: ул. Ленина, 25, во дворе школы
+        location:
+          $ref: '#/components/schemas/PitchLocation'
+        surface:
+          $ref: '#/components/schemas/PitchSurface'
+        kind:
+          $ref: '#/components/schemas/PitchKind'
+        formats:
+          type: array
+          description: Форматы игры, которые поле принимает, по возрастанию
+          items:
+            $ref: '#/components/schemas/MatchFormat'
+        has_lighting:
+          type: boolean
+          description: Есть освещение
+          example: true
+        has_changing_rooms:
+          type: boolean
+          description: Есть раздевалки
+          example: false
+        has_parking:
+          type: boolean
+          description: Есть парковка
+          example: true
+        bookable:
+          type: boolean
+          description: У поля есть администратор и бронь по времени; false — дворовая коробка без брони (пересечение матчей — только предупреждение)
+          example: false
+        free:
+          type: boolean
+          description: Бесплатное поле (цены нет)
+          example: true
+        price_per_hour_minor:
+          type: integer
+          format: int64
+          nullable: true
+          description: Цена аренды за час в минорных единицах currency (копейки); null — бесплатно или цена неизвестна
+          example: 250000
+        currency:
+          type: string
+          nullable: true
+          description: Валюта цены (ISO 4217) — её ставит сервер по стране города при записи цены; null — цены нет
+          example: RUB
+        note:
+          type: string
+          nullable: true
+          description: Как пройти и что знать на месте (одна строка); null — нет
+          example: Вход со стороны стадиона, калитка открыта до 22:00
+        shoes:
+          type: array
+          description: Подходящая обувь по покрытию и типу; первый класс — рекомендованный
+          items:
+            $ref: '#/components/schemas/ShoeClass'
+        photos:
+          type: array
+          maxItems: 3
+          description: Фото поля по времени добавления (первое — обложка), до 3
+          items:
+            $ref: '#/components/schemas/PitchPhoto'
+        status:
+          $ref: '#/components/schemas/PitchStatus'
+        merged_into_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: У merged — id основного поля (откройте его); иначе null
+          example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c92
+        rejection:
+          type: object
+          nullable: true
+          description: У rejected автору — код и комментарий модератора; иначе null
+          allOf:
+            - $ref: '#/components/schemas/PitchRejection'
+        added_by_me:
+          type: boolean
+          description: Поле добавили вы
+          example: true
+        can_propose_edit:
+          type: boolean
+          description: 'Можно предложить правку: у вас допуск капитана в городе поля, поле опубликовано, вашего открытого предложения к нему нет и нет ограничения капитана'
+          example: false
+        can_add_photo:
+          type: boolean
+          description: 'Можно добавить фото: хранилище файлов работает, вы автор поля на проверке или капитан города опубликованного поля, фото меньше 3 и нет ограничения капитана. false — кнопку не показывать'
+          example: true
+        version:
+          type: integer
+          format: int64
+          description: Версия поля — растёт с каждым изменением
+          example: 3
+        created_at:
+          type: string
+          format: date-time
+          description: Когда поле добавили (UTC)
+          example: '2026-12-03T17:20:00Z'
+    PitchSummary:
+      type: object
+      description: Поле в списке — для карты и строки списка (расстояние до игрока клиент считает сам по location)
+      required:
+        - id
+        - name
+        - district
+        - location
+        - surface
+        - kind
+        - formats
+        - free
+        - price_per_hour_minor
+        - currency
+        - cover
+        - status
+        - rejection
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id поля
+          example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+        name:
+          type: string
+          description: Название поля
+          example: Школа №25, коробка
+        district:
+          type: object
+          nullable: true
+          description: Район поля или null
+          allOf:
+            - $ref: '#/components/schemas/PitchDistrict'
+        location:
+          $ref: '#/components/schemas/PitchLocation'
+        surface:
+          $ref: '#/components/schemas/PitchSurface'
+        kind:
+          $ref: '#/components/schemas/PitchKind'
+        formats:
+          type: array
+          description: Форматы игры поля по возрастанию
+          items:
+            $ref: '#/components/schemas/MatchFormat'
+        free:
+          type: boolean
+          description: Бесплатное поле
+          example: false
+        price_per_hour_minor:
+          type: integer
+          format: int64
+          nullable: true
+          description: Цена за час в минорных единицах currency; null — бесплатно или неизвестна
+          example: 250000
+        currency:
+          type: string
+          nullable: true
+          description: Валюта цены (ISO 4217); null — цены нет
+          example: RUB
+        cover:
+          type: object
+          nullable: true
+          description: Обложка — первое фото поля; null — фото нет
+          allOf:
+            - $ref: '#/components/schemas/MediaImage'
+        status:
+          $ref: '#/components/schemas/PitchStatus'
+        rejection:
+          type: object
+          nullable: true
+          description: Только в listMyPitches у rejected — код и комментарий модератора; в остальных списках null
+          allOf:
+            - $ref: '#/components/schemas/PitchRejection'
+    NearbyPitch:
+      description: Поле рядом с пином — поле списка и расстояние до пина
+      allOf:
+        - $ref: '#/components/schemas/PitchSummary'
+        - type: object
+          description: Расстояние до пина
+          required:
+            - distance_m
+          properties:
+            distance_m:
+              type: integer
+              description: Расстояние от пина до точки поля в метрах (округлено)
+              example: 80
+    PitchPage:
+      type: object
+      description: Страница списка полей
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          description: Поля страницы в порядке списка
+          items:
+            $ref: '#/components/schemas/PitchSummary'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы — передайте его в cursor; null — страниц больше нет
+          example: eyJ2IjoyLCJmIjoiY2l0eSIsImsiOlsi0YjQutC-0LvQsDI1Il19
+    NearbyPitchList:
+      type: object
+      description: Поля в 150 м от пина — опубликованные и ваши на проверке, ближние первыми
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: Поля по расстоянию до пина
+          items:
+            $ref: '#/components/schemas/NearbyPitch'
+    PitchCreate:
+      type: object
+      description: Новое поле (капитан с допуском в городе). Длины текста считаются в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов; нарушение правила поля — 422 validation.failed по полю body.<поле> (length, format, content — ссылки, почта, телефон и нецензурное, range). Неизвестное поле, currency — 400 validation.failed
+      required:
+        - name
+        - address
+        - location
+        - city_id
+        - surface
+        - kind
+        - formats
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
+          example: Школа №25, коробка
+        address:
+          type: string
+          minLength: 1
+          maxLength: 800
+          description: Адрес своими словами, 1–200 символов (номер дома и индекс проходят, телефон — нет)
+          example: ул. Ленина, 25, во дворе школы
+        location:
+          $ref: '#/components/schemas/PitchLocation'
+        city_id:
+          type: string
+          format: uuid
+          description: Город поля (не меняется). Нет или страна выключена — 422 pitches.city_not_found; без допуска капитана в нём — 403 pitches.not_captain
+          example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+        district_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Район города (не архивный) или null; чужой или архивный — 422 pitches.district_not_found
+          example: c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15
+        surface:
+          $ref: '#/components/schemas/PitchSurface'
+        kind:
+          $ref: '#/components/schemas/PitchKind'
+        formats:
+          type: array
+          maxItems: 20
+          description: 'Форматы игры, 1–6 значений без повторов (пусто, больше 6 — правило length, повтор — format: 422 validation.failed по body.formats)'
+          items:
+            $ref: '#/components/schemas/MatchFormat'
+        has_lighting:
+          type: boolean
+          description: Есть освещение; без поля — false
+          example: true
+        has_changing_rooms:
+          type: boolean
+          description: Есть раздевалки; без поля — false
+          example: false
+        has_parking:
+          type: boolean
+          description: Есть парковка; без поля — false
+          example: true
+        bookable:
+          type: boolean
+          description: Есть администратор и бронь по времени; без поля — true
+          example: false
+        free:
+          type: boolean
+          description: Бесплатное поле; без поля — false. free = true вместе с ценой — 422 validation.failed conflict
+          example: false
+        price_per_hour_minor:
+          type: integer
+          format: int64
+          nullable: true
+          description: Цена за час в минорных единицах валюты страны города, 1…10¹⁰ (ноль — это free; вне диапазона — 422 range); только при free = false (иначе 422 validation.failed по body.price_per_hour_minor, правило conflict); null — неизвестна. Валюту клиент не передаёт
+          example: 250000
+        note:
+          type: string
+          nullable: true
+          maxLength: 1200
+          description: Как пройти и что знать на месте, 1–300 символов, одна строка; null — нет
+          example: Вход со стороны стадиона, калитка открыта до 22:00
+    PitchUpdate:
+      type: object
+      description: 'Частичная правка поля: отсутствующее поле не меняется; null — очистить, только у district_id, price_per_hour_minor и note. У флагов (has_lighting, has_changing_rooms, has_parking, bookable, free) и обязательных полей null нет — 400 validation.failed: флаг присылают true или false. Город менять нельзя (city_id и currency — 400). Хотя бы одно поле; неизвестное поле — 400 validation.failed. Правила — как у PitchCreate, проверяются на слитом состоянии (сохранённое + присланное): free = true при сохранённой цене без price_per_hour_minor: null — 422 conflict'
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Название, 1–80 символов в форме «как ввели» (Unicode NFC) после обрезки крайних пробелов
+          example: Школа №25, большая коробка
+        address:
+          type: string
+          minLength: 1
+          maxLength: 800
+          description: Адрес своими словами, 1–200 символов
+          example: ул. Ленина, 25, во дворе школы
+        location:
+          $ref: '#/components/schemas/PitchLocation'
+        district_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Район города (не архивный) или null — убрать; чужой или архивный — 422 pitches.district_not_found
+          example: c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15
+        surface:
+          $ref: '#/components/schemas/PitchSurface'
+        kind:
+          $ref: '#/components/schemas/PitchKind'
+        formats:
+          type: array
+          maxItems: 20
+          description: Форматы игры, 1–6 значений без повторов (иначе 422 validation.failed по body.formats)
+          items:
+            $ref: '#/components/schemas/MatchFormat'
+        has_lighting:
+          type: boolean
+          description: Есть освещение
+          example: true
+        has_changing_rooms:
+          type: boolean
+          description: Есть раздевалки
+          example: true
+        has_parking:
+          type: boolean
+          description: Есть парковка
+          example: false
+        bookable:
+          type: boolean
+          description: Есть администратор и бронь
+          example: true
+        free:
+          type: boolean
+          description: Бесплатное поле
+          example: true
+        price_per_hour_minor:
+          type: integer
+          format: int64
+          nullable: true
+          description: Цена за час в минорных единицах, 1…10¹⁰; null — убрать цену (обязательно вместе с free = true)
+          example: 300000
+        note:
+          type: string
+          nullable: true
+          maxLength: 1200
+          description: Заметка, 1–300 символов, одна строка; null — убрать
+          example: Вход со стороны стадиона
+    PitchEditProposalCreate:
+      type: object
+      description: 'Предложение правки опубликованного поля: изменения в форме PitchUpdate. Значения, совпавшие с текущими, отбрасываются; не осталось ничего — 422 pitches.nothing_to_change'
+      required:
+        - changes
+      additionalProperties: false
+      properties:
+        changes:
+          $ref: '#/components/schemas/PitchUpdate'
+    PitchPhotoAttach:
+      type: object
+      description: Завершить загрузку фото — id загрузки из билета startPitchPhotoUpload
+      required:
+        - upload_id
+      additionalProperties: false
+      properties:
+        upload_id:
+          type: string
+          format: uuid
+          description: upload_id из UploadTicket
+          example: 019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42
+    PitchPhotoReportCreate:
+      type: object
+      description: Жалоба на фото поля — причина и необязательный комментарий
+      required:
+        - reason_code
+      additionalProperties: false
+      properties:
+        reason_code:
+          $ref: '#/components/schemas/PitchPhotoReportReason'
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'Пояснение модератору, до 200 символов, одна строка: перевод строки, невидимые и управляющие символы — 422 validation.failed по body.comment (правило format)'
+          example: На фото мой ребёнок, уберите, пожалуйста
+    PitchEditProposal:
+      type: object
+      description: Своё предложение правки поля и решение по нему
+      required:
+        - id
+        - pitch_id
+        - pitch_name
+        - changes
+        - status
+        - reject_code
+        - comment
+        - created_at
+        - decided_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id предложения
+          example: 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
+        pitch_id:
+          type: string
+          format: uuid
+          description: Id поля
+          example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+        pitch_name:
+          type: string
+          description: Текущее название поля
+          example: Школа №25, коробка
+        changes:
+          $ref: '#/components/schemas/PitchUpdate'
+        status:
+          $ref: '#/components/schemas/PitchEditStatus'
+        reject_code:
+          type: string
+          nullable: true
+          description: У rejected — код причины (значения PitchEditRejectionCode); иначе null
+          allOf:
+            - $ref: '#/components/schemas/PitchEditRejectionCode'
+        comment:
+          type: string
+          nullable: true
+          description: Комментарий модератора к отказу (до 1000 символов); иначе null
+          example: Калитка открыта круглосуточно — проверили на месте
+        created_at:
+          type: string
+          format: date-time
+          description: Когда предложение отправлено (UTC)
+          example: '2026-12-04T09:15:00Z'
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Когда решено, отозвано или закрыто (UTC); у pending — null
+          example: '2026-12-04T12:40:00Z'
+    PitchEditProposalPage:
+      type: object
+      description: Страница своих предложений правки
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          description: Предложения, новые первыми
+          items:
+            $ref: '#/components/schemas/PitchEditProposal'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы — передайте его в cursor; null — страниц больше нет
+          example: eyJ2IjoxLCJrIjpbIjIwMjYtMTItMDRUMDk6MTU6MDBaIl19
+    PitchPhotoReportReceived:
+      type: object
+      description: Жалоба принята — тот же ответ при первой жалобе и при повторе, пока ваша жалоба открыта
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - received
+          x-extensible-enum: true
+          description: Всегда received
 x-error-codes-common:
   - internal
   - request.invalid

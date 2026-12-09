@@ -8,6 +8,7 @@ import type { Key } from './keys';
 export const PROD_SECTIONS: readonly { path: string; titleKey: Key }[] = [
   { path: '/', titleKey: 'nav.home' },
   { path: '/captains', titleKey: 'captains.title' },
+  { path: '/pitches', titleKey: 'nav.pitches' },
   { path: '/players', titleKey: 'players.title' },
   { path: '/audit', titleKey: 'nav.audit' },
   { path: '/staff', titleKey: 'nav.staff' },

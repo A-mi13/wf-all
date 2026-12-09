@@ -17,6 +17,7 @@ import {
 import { renderApp } from '../../test/app';
 import { stubMedia } from '../../test/media';
 import { CITY_OTHER, CITY_OWN, meAdmin, meOwner } from '../../test/me';
+import { adminPitch, mePitches, PITCH_ID, pitchesServer, SIMILAR_ID } from '../../test/pitches';
 import { problem } from '../../test/problem';
 import { http, server } from '../../test/server';
 import { account, approval, staffServer } from '../../test/staff';
@@ -1180,4 +1181,63 @@ test('identity.mfa_reset: игрок, обращение, причина; на �
   expect(within(row!).getByRole('button', { name: 'Подтвердить' })).toBeInTheDocument();
   expect(row).not.toHaveTextContent(DESKTOP_ONLY);
   expect(seen.cards).toEqual([]);
+});
+
+// Слияние площадок (план pitches Task 12): подпись действия, ссылки на оба поля (названия — из карточек при праве
+// чтения «Площадок»), причина и комментарий; без права чтения — id полей без ссылок.
+describe('pitches.merge', () => {
+  const merge = approval({
+    id: '0193b2d6-1a2b-7c3d-8e4f-5a6b7c8d9e01',
+    action: 'pitches.merge',
+    permission: 'pitches.pitches.merge',
+    scope_city_id: CITY_OWN,
+    payload: {
+      v: 1,
+      init_id: IGOR.id,
+      init_ver: 2,
+      source_id: PITCH_ID,
+      target_id: SIMILAR_ID,
+      city_id: CITY_OWN,
+      source_version: 3,
+      target_version: 7,
+      reason_code: 'duplicate',
+      comment: 'Одна и та же коробка',
+    },
+    requested_by: IGOR,
+  });
+
+  test('ссылки на дубль и основное; переход в карточку поля', async () => {
+    staffServer();
+    pitchesServer({
+      pitches: [
+        adminPitch(),
+        adminPitch({ id: SIMILAR_ID, name: 'Коробка у школы 25', status: 'published' }),
+      ],
+    });
+    approvalsServer({ incoming: [merge] });
+    const app = renderApp('/approvals', { me: mePitches });
+    const [row] = rows(await table('Входящие запросы'));
+    expect(row).toHaveTextContent('Объединение площадок');
+    expect(row).toHaveTextContent('Дубль');
+    expect(row).toHaveTextContent('Одна и та же коробка');
+    expect(row).not.toHaveTextContent('Кому');
+    const source = await within(row!).findByRole('button', { name: 'Коробка на Ленина 14' });
+    expect(
+      await within(row!).findByRole('button', { name: 'Коробка у школы 25' }),
+    ).toBeInTheDocument();
+    await userEvent.setup().click(source);
+    await waitFor(() => expect(app.at()).toBe(`/pitches/${PITCH_ID}`));
+  });
+
+  test('без права чтения «Площадок» — id полей, без ссылок и запросов карточек', async () => {
+    staffServer();
+    const { seen } = pitchesServer();
+    approvalsServer({ incoming: [merge] });
+    renderApp('/approvals', { me: meOwner });
+    const [row] = rows(await table('Входящие запросы'));
+    expect(row).toHaveTextContent(`Площадка ${PITCH_ID}`);
+    expect(row).toHaveTextContent(`Площадка ${SIMILAR_ID}`);
+    expect(within(row!).queryByRole('button', { name: /Площадка/ })).toBeNull();
+    expect(seen.cards).toEqual([]);
+  });
 });

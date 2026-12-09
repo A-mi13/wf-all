@@ -18,6 +18,7 @@ import (
 	"wf/backend/internal/httpapi/admin"
 	"wf/backend/internal/identity"
 	identityadmin "wf/backend/internal/identity/admin"
+	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/httpx"
@@ -63,6 +64,7 @@ func newIdentityStaffEnv(t *testing.T) *staffEnv {
 	var (
 		gh *geoadmin.Handler
 		ih *identityadmin.Handler
+		ph *pitchesadmin.Handler
 	)
 	e := newStaffEnv(t, func(o *admin.Options) {
 		rc, err := river.NewClient(riverpgxv5.New(o.DB), &river.Config{})
@@ -77,9 +79,12 @@ func newIdentityStaffEnv(t *testing.T) *staffEnv {
 		}
 		o.Identity = ih
 		o.Players = livePlayers(o.DB, o.Clock) // players админки (план players, Task 6)
+		ph = livePitches()                     // pitches на подставном сервисе (план pitches, Task 8–10)
+		o.Pitches = ph
 	})
 	gh.RegisterApprovals(e.reg, e.approvals)
 	ih.RegisterApprovals(e.reg, e.approvals)
+	ph.RegisterApprovals(e.reg, e.approvals) // pitches.merge (Task 10): без него mergePitch отвечал бы 501
 	if err := e.reg.Validate(); err != nil {
 		t.Fatal(err)
 	}

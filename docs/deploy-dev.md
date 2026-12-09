@@ -604,7 +604,12 @@ identity, Q3 и §10.3; страж `TestProdBuildWithoutE2ETag`). Провери
 `API_BLOB_BACKEND` и `WORKER_BLOB_BACKEND` у `wf-api` (встроенный воркер), `ADMIN_BLOB_BACKEND` у `wf-admin-api`.
 Ключи хранилища и адрес домена медиа не задаются. Что видно:
 
-- загрузки (операции владельцев, когда появятся) отвечают `503 media.unavailable`, остальное приложение живо;
+- загрузки отвечают `503 media.unavailable`, остальное приложение живо. Фото полей (спека pitches §3.5, П6):
+  `startPitchPhotoUpload` и `attachPitchPhoto` — `503 media.unavailable`, у поля `can_add_photo = false` (клиент
+  прячет кнопку); удаление и снятие фото проходят штатно (строк нет); в очереди админки флаг «нет фото» не
+  вычисляется и фильтра «Без фото» нет (`photos_available: false`), вкладки и блоки фото скрыты. Поля, очередь,
+  решения и слияние работают без фото; живая проверка фото — локально на dev-Garage (`scripts/s3.sh`) и в compose
+  своего сервера (`deploy/server/README.md`), не на стенде;
 - задачи `media.process` и `media.purge` отменяются без повтора, очередь `media` пуста; чистка `media.cleanup` идёт по
   строкам (объектов нет); CSP админки — без домена медиа;
 - старт — без ключей хранилища: в строке журнала «воркер запущен» (`component=worker`) — `media_storage=false`;

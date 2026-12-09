@@ -18,11 +18,13 @@ import (
 // сессию владельца, D9), выход — последним. Ответ хендлера — любой, кроме 501 и отказа конвейера.
 // Временного списка заглушек нет: pendingOps плана B (R17) удалён в его Task 16, список identity плана I-1 (R2) —
 // в Task 12 плана I-4 (R1), когда все операции admin реализованы; players — в Task 6 плана players (pendingPlayers
-// удалён). Новая операция контракта без хендлера — падение.
+// удалён), pitches — в Task 10 плана pitches (pendingPitches удалён, R11). Новая операция контракта без хендлера —
+// падение.
 func TestNoStubOperations(t *testing.T) {
 	t.Parallel()
 	// действия geo и identity «вдвоём» — как в сборке admin-api (Task 13; I-2 Task 17): без них страны и сброс 2FA
-	// отвечали бы 501; players — настоящий хендлер (план players, Task 6)
+	// отвечали бы 501; players — настоящий хендлер (план players, Task 6); pitches — подделка сервиса с действием
+	// pitches.merge в реестре (план pitches, Task 10)
 	e := newIdentityStaffEnv(t)
 	owner := e.firstLogin("olga.v@wf.example", string(perm.Owner))
 	spec, err := oapi.GetSpec()

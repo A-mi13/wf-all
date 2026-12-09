@@ -28,6 +28,7 @@ const DefaultClass = "default"
 // geo_nearest — автоопределение города (спека geo §4.2). staff_auth — вход в админку (спека
 // сотрудников §4.6). auth_send, auth_refresh, auth_check, account_secure — вход и аккаунт игрока (спека
 // identity §6.4). profile_write, public_read — профиль и публичная карточка игрока (спека players §6.3).
+// pitch_write, photo_report — запись справочника полей и жалоба на фото (спека pitches §6.3).
 func DefaultRules() Rules {
 	return Rules{
 		DefaultClass: {
@@ -96,12 +97,23 @@ func DefaultRules() Rules {
 		"public_read": {
 			IP: Policy{Limit: 600, Period: time.Minute, Burst: 120},
 		},
+		// поле, его правка, предложение правки и фото (спека pitches §6.3): капитан добавляет поле и пару фото за
+		// минуту, предложения штучные; спам сдерживает ещё и предел 5 полей на проверке
+		"pitch_write": {
+			User: Policy{Limit: 30, Period: time.Hour, Burst: 10},
+		},
+		// жалоба на фото поля (спека pitches §6.3, П9): редкое действие, выше — уже засыпание очереди
+		"photo_report": {
+			User: Policy{Limit: 10, Period: time.Hour, Burst: 5},
+		},
 		// фоновые GET сотрудника (X-WF-Background: 1 — счётчики меню, плитки главной): класс выбирает конвейер
 		// admin-api по заголовку, а не x-rate-limit операции (одна операция бывает фоновой и нет), — опрос не
-		// тратит обычный лимит сотрудника и ограничен своим
+		// тратит обычный лимит сотрудника и ограничен своим. Всплеск сотрудника 60 (решение пользователя 08.12): полная
+		// загрузка раздела — 3 счётчика меню (подтверждения, капитаны, площадки), главная — ещё плитки (до 7 фоновых);
+		// при 30 обход разделов полными загрузками (prod.spec) упирался в 429 на 8-м разделе
 		ClassStaffBackground: {
 			IP:   Policy{Limit: 600, Period: time.Minute, Burst: 120},
-			User: Policy{Limit: 60, Period: time.Minute, Burst: 30},
+			User: Policy{Limit: 60, Period: time.Minute, Burst: 60},
 		},
 	}
 }

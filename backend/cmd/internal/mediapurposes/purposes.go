@@ -5,10 +5,17 @@
 // страж archtest.TestMediaPurposesOnlyFromRegistry.
 package mediapurposes
 
-import "wf/backend/internal/media"
+import (
+	"wf/backend/internal/media"
+	"wf/backend/internal/pitches"
+)
 
 // prodPurposes — цели прода: их добавляют планы владельцев (economy, pitches, …) своими строками. Новый срез на вызов.
-func prodPurposes() []media.Purpose { return nil }
+func prodPurposes() []media.Purpose {
+	return []media.Purpose{
+		pitches.Purpose(), // pitch_photo — фото поля (спека pitches §3.5, §10.4)
+	}
+}
 
 // Registry — реестр целей бинарника: Purposes() с проверкой каждой цели (ошибка — отказ старта).
 func Registry() (*media.Registry, error) { return media.NewRegistry(Purposes()...) }

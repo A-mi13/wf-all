@@ -67,6 +67,7 @@
 | TypeScript (приложения) | 6.0.3 | 7.0.2 | typescript-eslint 8.72 поддерживает TS < 6.1 (проверено 27.10.2026); у 7.x нет классического JS API | когда typescript-eslint и eslint-config-next объявят поддержку TS 7 |
 | TypeScript (генератор) | 5.9.3 | 7.0.2 | openapi-typescript 7.13 требует `typescript ^5.x` | когда openapi-typescript поднимет peer |
 | ESLint | 9.39.5 | 10.13.0 | eslint-config-next 16.4.6 тянет eslint-plugin-react 7.37.5 (peer ESLint ≤ 9.7; проверено 27.10.2026) | когда eslint-config-next перейдёт на ESLint 10 |
+| PostgreSQL | 18.6 (линия 18) | 19.0 (вышел 19.11.2026, postgresql.org) | поддержка PG 19 в PostGIS и у провайдеров managed Postgres (кандидаты размещения — `docs/superpowers/research/2026-12-08-infra-launch-roadmap.md` §4, §6.6) не подтверждена; sqlc и так разбирает грамматику PG 17. Решение пользователя 08.12.2026 — пока 18 | когда выйдет PostGIS с поддержкой 19 и её объявит выбранный провайдер базы |
 | Vite внутри Ladle | 6.4.5 | 8.3.5 | Ladle 5.1.1 — последний выпуск (`latest`, проверено 10.11.2026); поддержка Vite 8 влита в main (tajo/ladle#635, #636, #639), но не выпущена. Только витрина: свой `.ladle/vite.config.ts`, свой кэш `node_modules/.vite-ladle` | с выходом Ladle 5.2/6.0 на Vite 8 |
 
 ## Ловушки

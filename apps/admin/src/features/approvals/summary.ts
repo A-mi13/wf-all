@@ -9,6 +9,7 @@
 // включая поля «сразу», а аудит запишет автором подтверждающего. Знакомые поля — «было → стало»,
 // незнакомые ключи и значения неверного типа — списком others («и ещё N полей»), не молча мимо; ключи patch вне
 // from ∪ to — тоже в others (G8 n4). Приглашение (IL2) — и язык новичка locale (G8 I1: подтверждающий видит всё).
+// Слияние площадок (pitches.merge, план pitches Task 12) — id дубля и основного поля, причина и комментарий.
 export type CountryChange =
   | { field: 'currency' | 'phone_prefix'; from: string; to: string }
   | { field: 'week_starts_on' | 'min_signup_age' | 'age_of_majority'; from: number; to: number }
@@ -39,6 +40,9 @@ export type ApprovalSummary = {
   country?: { code: string; changes: CountryChange[]; others: string[] };
   newCountry?: NewCountry;
   mfaReset?: MfaResetSummary;
+  // слияние площадок (pitches.merge, план pitches Task 12): дубль и основное поле; причина — reason, комментарий — comment
+  pitchSourceId?: string;
+  pitchTargetId?: string;
 };
 
 // Сброс 2FA игрока (identity.mfa_reset, план I-4 R28): игрок по id (операции «игрок по id» в контракте нет), обращение
@@ -179,6 +183,18 @@ export function summarizePayload(
   const out: ApprovalSummary = {};
   if (action === 'identity.mfa_reset') {
     out.mfaReset = mfaReset(payload);
+    return out;
+  }
+  // pitches.merge (R9): source_id, target_id, reason_code, comment; служебные (v, init_*, версии, city_id) — мимо
+  if (action === 'pitches.merge') {
+    const source = text(payload.source_id);
+    if (source) out.pitchSourceId = source;
+    const target = text(payload.target_id);
+    if (target) out.pitchTargetId = target;
+    const reason = text(payload.reason_code);
+    if (reason) out.reason = reason;
+    const comment = text(payload.comment);
+    if (comment) out.comment = comment;
     return out;
   }
   if (action === 'geo.country_rules' || action === 'geo.country_create') {

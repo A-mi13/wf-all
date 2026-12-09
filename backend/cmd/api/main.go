@@ -23,6 +23,8 @@ import (
 	"wf/backend/internal/httpapi/public"
 	"wf/backend/internal/identity"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	"wf/backend/internal/pitches"
+	pitcheshttp "wf/backend/internal/pitches/httpapi"
 	"wf/backend/internal/platform/appversion"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/clock"
@@ -128,7 +130,7 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 		}
 		tokens := token.NewIssuer(jwtKeys, clock.System)
 		limiter := ratelimit.NewPG(pool, clock.System, ratelimit.Players)
-		// один справочник городов на сборку: geo-ручки, identity и карточки players
+		// один справочник городов на сборку: geo-ручки, identity, карточки players и поля pitches
 		g := geo.New(pool)
 		idh, err := buildIdentity(log, pool, identity.Deps{Clock: clock.System, Secrets: secrets, Devices: devices,
 			Limiter: limiter, LimiterTx: func(tx pgx.Tx) ratelimit.Limiter { return ratelimit.NewPG(tx, clock.System, ratelimit.Players) },
@@ -151,6 +153,7 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 			// порты «по делу» (CardAccess) появятся с teams и matches (план players R5)
 			Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g, Consent: consent,
 				WebOrigin: webOrigin})),
+			Pitches:   newPitches(pool, clock.System, g, mk),
 			WellKnown: wellKnown,
 			// загрузчик identity (статус, отзыв, сроки, ограничения, допуски) под кэшем 5 с: отзыв действует ≤ 5 с
 			Sessions:    auth.NewCachedLoader(identity.NewSessionLoader(pool, clock.System), 5*time.Second, clock.System, 100_000),
@@ -193,6 +196,13 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 			return workerhost.Run(ctx, p, wpool, wlog, embeddedStop())
 		}}, nil
 	})
+}
+
+// newPitches — ручки pitches на пуле api (спека pitches §6.2): тот же справочник городов, что у geo-ручек и players,
+// media — сборка процесса (newMedia: тот же сервис и операции в транзакции, что у тестовых ручек wf_e2e; режим none —
+// 503 media.unavailable у загрузки, can_add_photo false). Порты «по делу» (PitchAccess) появятся с matches.
+func newPitches(pool *pgxpool.Pool, clk clock.Clock, g geo.Service, mk mediaKit) pitcheshttp.Handler {
+	return pitcheshttp.New(pitches.New(pitches.Deps{DB: pool, Clock: clk, Geo: g, Media: mk.svc, MediaTx: mk.tx}))
 }
 
 // buildIdentity — ручки identity на пуле api (план I-2, Task 8): хэшер argon2id под семафором по числу ядер (R13),

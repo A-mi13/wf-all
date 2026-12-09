@@ -93,6 +93,10 @@ tags:
     description: >-
       Игровые профили в админке — поиск игрока по нику, профиль без контактов и даты рождения (с причиной и
       журналом), очистка имени, клуба или девиза с причиной
+  - name: pitches
+    description: >-
+      Справочник полей в админке — очередь новых полей, правок, новых фото и жалоб на фото; карточка поля с автором,
+      флагами и похожими; публикация, отклонение, правка, закрытие, слияние дублей вдвоём; решения по фото
   - name: platform
     description: >-
       Механизмы платформы админки — журнал действий, подтверждения вдвоём, версии нативного
@@ -254,6 +258,34 @@ paths:
     $ref: './players/paths.yaml#/player-profile'
   /v1/players/profiles/{userId}/clear-fields:
     $ref: './players/paths.yaml#/player-profile-clear-fields'
+  /v1/pitches/queue:
+    $ref: './pitches/paths.yaml#/pitch-queue'
+  /v1/pitches:
+    $ref: './pitches/paths.yaml#/pitches-search'
+  /v1/pitches/{pitchId}:
+    $ref: './pitches/paths.yaml#/pitch'
+  /v1/pitch-edit-proposals/{proposalId}:
+    $ref: './pitches/paths.yaml#/pitch-edit-proposal'
+  /v1/pitches/{pitchId}/publish:
+    $ref: './pitches/paths.yaml#/pitch-publish'
+  /v1/pitches/{pitchId}/reject:
+    $ref: './pitches/paths.yaml#/pitch-reject'
+  /v1/pitches/{pitchId}/close:
+    $ref: './pitches/paths.yaml#/pitch-close'
+  /v1/pitches/{pitchId}/merge:
+    $ref: './pitches/paths.yaml#/pitch-merge'
+  /v1/pitch-edit-proposals/{proposalId}/accept:
+    $ref: './pitches/paths.yaml#/pitch-edit-proposal-accept'
+  /v1/pitch-edit-proposals/{proposalId}/reject:
+    $ref: './pitches/paths.yaml#/pitch-edit-proposal-reject'
+  /v1/pitches/{pitchId}/photos/review:
+    $ref: './pitches/paths.yaml#/pitch-photos-review'
+  /v1/pitches/{pitchId}/photos/{photoId}/take-down:
+    $ref: './pitches/paths.yaml#/pitch-photo-take-down'
+  /v1/pitches/{pitchId}/photos/{photoId}/reports:
+    $ref: './pitches/paths.yaml#/pitch-photo-reports'
+  /v1/pitches/{pitchId}/photos/{photoId}/reports/dismiss:
+    $ref: './pitches/paths.yaml#/pitch-photo-reports-dismiss'
 components:
   securitySchemes:
     session:
@@ -390,6 +422,33 @@ components:
         pattern: '^[a-z][a-z0-9_]*$'
         maxLength: 64
       example: economy
+    PitchId:
+      name: pitchId
+      in: path
+      required: true
+      description: Id поля
+      schema:
+        type: string
+        format: uuid
+      example: 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+    PitchPhotoId:
+      name: photoId
+      in: path
+      required: true
+      description: Id фото поля (id изображения)
+      schema:
+        type: string
+        format: uuid
+      example: 019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42
+    PitchProposalId:
+      name: proposalId
+      in: path
+      required: true
+      description: Id предложения правки поля
+      schema:
+        type: string
+        format: uuid
+      example: 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
     Cursor:
       name: cursor
       in: query
@@ -914,3 +973,107 @@ components:
       $ref: './players/schemas.yaml#/AdminPlayerProfile'
     ClearPlayerFieldsRequest:
       $ref: './players/schemas.yaml#/ClearPlayerFieldsRequest'
+    # общее для модулей матчей: формат игры (тип match_format, миграция 0004) — поля, будущие команды и матчи
+    MatchFormat:
+      type: string
+      description: Формат игры — число игроков в команде на поле (5x5 … 11x11)
+      enum: [5x5, 6x6, 7x7, 8x8, 9x9, 11x11]
+      x-extensible-enum: true
+      x-enum-varnames:
+        [
+          MatchFormat5x5,
+          MatchFormat6x6,
+          MatchFormat7x7,
+          MatchFormat8x8,
+          MatchFormat9x9,
+          MatchFormat11x11,
+        ]
+    # pitches (перечисления public скопированы под теми же именами: контракты независимы)
+    PitchSurface:
+      $ref: './pitches/schemas.yaml#/PitchSurface'
+    PitchKind:
+      $ref: './pitches/schemas.yaml#/PitchKind'
+    PitchStatus:
+      $ref: './pitches/schemas.yaml#/PitchStatus'
+    ShoeClass:
+      $ref: './pitches/schemas.yaml#/ShoeClass'
+    PitchEditStatus:
+      $ref: './pitches/schemas.yaml#/PitchEditStatus'
+    PitchRejectionCode:
+      $ref: './pitches/schemas.yaml#/PitchRejectionCode'
+    PitchEditRejectionCode:
+      $ref: './pitches/schemas.yaml#/PitchEditRejectionCode'
+    PitchCloseCode:
+      $ref: './pitches/schemas.yaml#/PitchCloseCode'
+    PitchPhotoTakeDownCode:
+      $ref: './pitches/schemas.yaml#/PitchPhotoTakeDownCode'
+    PitchPhotoReportReason:
+      $ref: './pitches/schemas.yaml#/PitchPhotoReportReason'
+    PitchMergeReason:
+      $ref: './pitches/schemas.yaml#/PitchMergeReason'
+    PitchQueueKind:
+      $ref: './pitches/schemas.yaml#/PitchQueueKind'
+    PitchQueueFlag:
+      $ref: './pitches/schemas.yaml#/PitchQueueFlag'
+    PitchField:
+      $ref: './pitches/schemas.yaml#/PitchField'
+    PitchLocation:
+      $ref: './pitches/schemas.yaml#/PitchLocation'
+    PitchDistrict:
+      $ref: './pitches/schemas.yaml#/PitchDistrict'
+    PitchAuthor:
+      $ref: './pitches/schemas.yaml#/PitchAuthor'
+    AdminPitchPhoto:
+      $ref: './pitches/schemas.yaml#/AdminPitchPhoto'
+    AdminPitchSimilar:
+      $ref: './pitches/schemas.yaml#/AdminPitchSimilar'
+    AdminPitchProposalRef:
+      $ref: './pitches/schemas.yaml#/AdminPitchProposalRef'
+    AdminPitchDecision:
+      $ref: './pitches/schemas.yaml#/AdminPitchDecision'
+    AdminPitch:
+      $ref: './pitches/schemas.yaml#/AdminPitch'
+    AdminPitchSummary:
+      $ref: './pitches/schemas.yaml#/AdminPitchSummary'
+    AdminPitchPage:
+      $ref: './pitches/schemas.yaml#/AdminPitchPage'
+    PitchQueuePitch:
+      $ref: './pitches/schemas.yaml#/PitchQueuePitch'
+    PitchQueuePhoto:
+      $ref: './pitches/schemas.yaml#/PitchQueuePhoto'
+    PitchQueueReportedPhoto:
+      $ref: './pitches/schemas.yaml#/PitchQueueReportedPhoto'
+    PitchQueueReason:
+      $ref: './pitches/schemas.yaml#/PitchQueueReason'
+    PitchQueueItem:
+      $ref: './pitches/schemas.yaml#/PitchQueueItem'
+    PitchQueuePage:
+      $ref: './pitches/schemas.yaml#/PitchQueuePage'
+    PitchEditRow:
+      $ref: './pitches/schemas.yaml#/PitchEditRow'
+    AdminPitchEditProposal:
+      $ref: './pitches/schemas.yaml#/AdminPitchEditProposal'
+    PitchPhotoReport:
+      $ref: './pitches/schemas.yaml#/PitchPhotoReport'
+    PitchPhotoReportList:
+      $ref: './pitches/schemas.yaml#/PitchPhotoReportList'
+    PitchPublishRequest:
+      $ref: './pitches/schemas.yaml#/PitchPublishRequest'
+    PitchRejectRequest:
+      $ref: './pitches/schemas.yaml#/PitchRejectRequest'
+    PitchAdminUpdate:
+      $ref: './pitches/schemas.yaml#/PitchAdminUpdate'
+    PitchCloseRequest:
+      $ref: './pitches/schemas.yaml#/PitchCloseRequest'
+    PitchMergeRequest:
+      $ref: './pitches/schemas.yaml#/PitchMergeRequest'
+    PitchEditAcceptRequest:
+      $ref: './pitches/schemas.yaml#/PitchEditAcceptRequest'
+    PitchEditRejectRequest:
+      $ref: './pitches/schemas.yaml#/PitchEditRejectRequest'
+    PitchPhotoTakeDownRequest:
+      $ref: './pitches/schemas.yaml#/PitchPhotoTakeDownRequest'
+    PitchPhotoReviewRequest:
+      $ref: './pitches/schemas.yaml#/PitchPhotoReviewRequest'
+    PitchPhotoReportsDismissRequest:
+      $ref: './pitches/schemas.yaml#/PitchPhotoReportsDismissRequest'

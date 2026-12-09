@@ -1,0 +1,12 @@
+{
+  "type": "pitches.merged",
+  "schema_version": 1,
+  "aggregate_type": "pitch",
+  "aggregate_id": "01930000-0000-7000-8000-000000000001",
+  "aggregate_version": 3,
+  "payload": {
+    "pitch_id": "01930000-0000-7000-8000-000000000001",
+    "into_pitch_id": "01930000-0000-7000-8000-000000000004",
+    "city_id": "01930000-0000-7000-8000-000000000002"
+  }
+}

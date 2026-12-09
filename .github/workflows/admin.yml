@@ -47,7 +47,7 @@ jobs:
           key: tools-${{ runner.os }}-${{ hashFiles('tools/**/go.mod', 'tools/**/go.sum', 'scripts/bootstrap.sh') }}
       - run: bash scripts/bootstrap.sh
       - run: ./task admin:ci
-  # Живой e2e (Task 16): Playwright поверх настоящих admin-api, Postgres и Mailpit — ./task admin:e2e
+  # Живой e2e (Task 16): Playwright поверх настоящих admin-api, api, воркера, Postgres, Mailpit и dev-Garage — ./task admin:e2e
   # (scripts/e2e-admin.sh: база wf_e2e, миграции и права, сборка admin-api, одноразовый ключ). Mailpit —
   # из .tools/bin (scripts/bootstrap.sh, без Docker-образа). Только Chromium: WebKit на раннере требует
   # системных библиотек через apt (минуты) — проверка cookie в WebKit идёт в локальном прогоне. Проект prod —
@@ -87,6 +87,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       # только headless shell и без --with-deps — как в web.yml
       - run: pnpm --filter @wf/admin exec playwright install --only-shell chromium
+      # хранилище прогона — dev-Garage в Docker (как в backend.yml: scripts/s3.sh, права ключей плана media R2); сценарий
+      # фото площадок (e2e/pitches.spec.ts) без WF_TEST_S3_* при CI=true падает, а не пропускается. Секреты — только в
+      # маске и GITHUB_ENV; shell: bash — это -eo pipefail: сбой `s3.sh env` красит шаг здесь
+      - name: Garage для тестов
+        shell: bash
+        run: |
+          bash scripts/s3.sh up
+          bash scripts/s3.sh env | sed 's/^export //' > "$RUNNER_TEMP/s3.env"
+          grep '_SECRET_KEY=' "$RUNNER_TEMP/s3.env" | cut -d= -f2- | sed 's/^/::add-mask::/'
+          cat "$RUNNER_TEMP/s3.env" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/s3.env"
       - run: ./task admin:e2e
         env:
           CI: 'true'

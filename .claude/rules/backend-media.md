@@ -182,8 +182,8 @@ paths:
   id и ключи. Запрос — `ReadyVariantKeys` (курсор по ключу).
 - **Сборка воркера** (`cmd/internal/workerhost`): `Prepare` читает `config.LoadBlob("WORKER_", environ)` (fs в
   прод-образе — отказ старта) и `blobopen.Open`; цели и проверка содержимого — только `mediapurposes.Registry()` /
-  `Check()` (`cmd/internal/mediapurposes`: прод — пусто и `CheckOff`, тег `wf_e2e` — `mediatest.E2EPurposes` и
-  `MarkerCheck`); `media.NewRegistry` вне этого пакета, `mediatest` и тестов — `archtest.TestMediaPurposesOnlyFromRegistry`;
+  `Check()` (`cmd/internal/mediapurposes`: прод — цели владельцев (`pitches.Purpose()`) и `CheckOff`, тег `wf_e2e` —
+  плюс `mediatest.E2EPurposes` и `MarkerCheck`); `media.NewRegistry` вне этого пакета, `mediatest` и тестов — `archtest.TestMediaPurposesOnlyFromRegistry`;
   тот же страж запрещает импорт `mediatest` в файле, который собирается без тега `wf_e2e` (кроме `_test.go` и самого
   `mediatest`; условие `//go:build` разбирается, `TestMediatestImports`).
   Встроенный режим с `none` — `TestEmbeddedWorkerWithNone`.

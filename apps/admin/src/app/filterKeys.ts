@@ -4,6 +4,7 @@ import { KEYS as CAPTAINS_KEYS } from '../features/captains/search';
 import { KEYS as IMPORTS_KEYS } from '../features/geo/importsSearch';
 import { KEYS as FLAGS_KEYS } from '../features/flags/search';
 import { KEYS as CITIES_KEYS } from '../features/geo/search';
+import { KEYS as PITCHES_KEYS } from '../features/pitches/search';
 import { KEYS as STAFF_KEYS } from '../features/staff/search';
 import { paths } from './paths';
 
@@ -16,6 +17,7 @@ export const FILTER_SEARCH_KEYS: Readonly<Record<string, readonly string[]>> = {
   [paths.staff]: STAFF_KEYS,
   [paths.approvals]: APPROVALS_KEYS,
   [paths.captains]: CAPTAINS_KEYS,
+  [paths.pitches]: PITCHES_KEYS,
   [paths.cities]: CITIES_KEYS,
   [paths.flags]: FLAGS_KEYS,
   [paths.imports]: IMPORTS_KEYS,

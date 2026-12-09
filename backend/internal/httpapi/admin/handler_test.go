@@ -19,6 +19,7 @@ import (
 	"wf/backend/internal/httpapi/admin"
 	"wf/backend/internal/httpapi/admin/oapi"
 	"wf/backend/internal/identity"
+	"wf/backend/internal/pitches"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
@@ -88,8 +89,8 @@ func TestServerStubsNotImplemented(t *testing.T) {
 			t.Errorf("%s: ответ %v, ошибка %v — ждали 501 http.not_implemented", m.Name, resp, err)
 		}
 	}
-	if n != 68 { // 33 плана A, 21 плана B, 11 identity плана I-1, 3 players (план players, Task 1)
-		t.Fatalf("операций сервера %d, ждали 68", n)
+	if n != 83 { // 33 плана A, 21 плана B, 11 identity плана I-1, 3 players, 15 pitches (план pitches, Task 1)
+		t.Fatalf("операций сервера %d, ждали 83", n)
 	}
 }
 
@@ -208,7 +209,7 @@ func TestGeoAdminCodesDocumented(t *testing.T) {
 // Спека сотрудников §6.3 п.7: у каждого кода x-error-codes операций контракта admin — префикс модуля,
 // у которого есть свой список кодов и страж сверки (staff. — TestStaffCodesDocumented, geo. —
 // TestGeoAdminCodesDocumented, identity. — TestIdentityAdminCodesDocumented, players. —
-// TestPlayersAdminCodesDocumented, platform. —
+// TestPlayersAdminCodesDocumented, pitches. — TestPitchesAdminCodesDocumented, platform. —
 // TestAdminPlatformCodesDocumented), либо это общий код
 // платформы или конвейера. Код нового модуля без своего списка и стража сюда не пройдёт.
 func TestAdminCodePrefixesKnown(t *testing.T) {
@@ -232,7 +233,7 @@ func TestAdminCodePrefixesKnown(t *testing.T) {
 }
 
 // adminCodePrefixes — модули, у которых есть список кодов и страж сверки с контрактом admin.
-var adminCodePrefixes = []string{"staff.", "geo.", "identity.", "players.", "platform."}
+var adminCodePrefixes = []string{"staff.", "geo.", "identity.", "players.", "pitches.", "platform."}
 
 // unknownCodePrefixes — «операция: код» для кодов без известного префикса и вне общих кодов.
 func unknownCodePrefixes(byOp map[string][]string) []string {
@@ -543,5 +544,38 @@ func TestPlayersAdminCodesDocumented(t *testing.T) {
 	}
 	if want := slices.Sorted(slices.Values(players.AdminCodes)); !slices.Equal(documented, want) {
 		t.Fatalf("коды players.* операций %v, players.AdminCodes %v", documented, want)
+	}
+}
+
+// Спека pitches §7.2, R10 (план pitches, Task 1): коды pitches.* в x-error-codes операций контракта admin и
+// pitches.AdminCodes совпадают в обе стороны; кодов pitches.* у операций других тегов нет.
+func TestPitchesAdminCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	documented := documentedWithPrefix(t, spec, "pitches.")
+	if len(documented) == 0 {
+		t.Fatal("в контракте admin нет кодов pitches.* — страж вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(pitches.AdminCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды pitches.* операций %v, pitches.AdminCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"pitches"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "pitches.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
 	}
 }

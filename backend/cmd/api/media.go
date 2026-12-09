@@ -40,8 +40,8 @@ func openBlob(ctx context.Context, environ []string, clk clock.Clock) (blob.Open
 }
 
 // mediaKit — media процесса api: открытое хранилище, реестр, сервис (билеты, чтение, ссылки) и операции в транзакции
-// владельца. Владельцев в коде пока нет (спека §12a): их ручки получат сервис отсюда; сейчас его берут тестовые ручки
-// сборки wf_e2e (mediaE2E).
+// владельца. Владельцы берут их отсюда: ручки pitches (newPitches — фото поля) и тестовые ручки сборки wf_e2e
+// (mediaE2E).
 type mediaKit struct {
 	blob blob.Opened
 	reg  *media.Registry
