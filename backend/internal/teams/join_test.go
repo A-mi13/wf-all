@@ -410,3 +410,51 @@ func TestJoinBranches(t *testing.T) {
 	_, err = s.JoinByInvite(ctx, late, e.linkCode(t, t2, cap2, "request", time.Time{}), nil)
 	wantCode(t, err, http.StatusConflict, teams.CodeRequestCooldown)
 }
+
+// Вступление по ссылке direct при своей открытой заявке (ревью I1): заявка закрывается accepted (join_decided), иначе
+// капитан позже «принял» бы её и вернул игрока, который сам ушёл: после выхода «принять» — повтор принятой (Б-04: 200
+// с текущим членством left), игрок не в составе. То же у ветки «уже член».
+func TestJoinDirectClosesOwnRequest(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.svc()
+	ctx := context.Background()
+	teamID, capID := e.squad(t, "dc_cap", teamstest.Team{})
+	u := e.player(t, "dc_u")
+	first, err := s.RequestToJoin(ctx, u, teamID, nil)
+	if err != nil || !first.Created {
+		t.Fatal(err)
+	}
+	req := first.Request.ID
+	code := e.linkCode(t, teamID, capID, "direct", time.Time{})
+	out, err := s.JoinByInvite(ctx, u, code, nil)
+	wantMember(t, out, err, teamID, u)
+	if st := e.reqStatus(t, req); st != "accepted" {
+		t.Fatalf("своя заявка после direct — %s, ждали accepted", st)
+	}
+	if n := e.count(t, `SELECT count(*) FROM outbox WHERE event_type = 'teams.join_decided' AND payload->>'request_id' = $1
+		AND payload->>'decision' = 'accepted'`, req.String()); n != 1 {
+		t.Fatal("join_decided {accepted}")
+	}
+	if err := s.Leave(ctx, u, teamID); err != nil {
+		t.Fatal(err)
+	}
+	// заявка уже принята: «принять» — повтор (Б-04, 200 с текущим членством — left), в состав не возвращает
+	m0, err := s.AcceptRequest(ctx, capID, req)
+	if err != nil || m0.Status != "left" || m0.LeaveReason == nil || *m0.LeaveReason != "self" {
+		t.Fatalf("принять после выхода: %v %+v", err, m0)
+	}
+	if n := e.activeCount(t, teamID); n != 1 {
+		t.Fatalf("ушедший вернулся в состав: активных %d", n)
+	}
+
+	// уже член с висящей заявкой (данные до правки) — вход по ссылке закрывает её
+	m := e.player(t, "dc_m")
+	e.member(t, teamID, m, "member")
+	stale := e.request(t, teamID, m, time.Time{})
+	out, err = s.JoinByInvite(ctx, m, code, nil)
+	wantMember(t, out, err, teamID, m)
+	if st := e.reqStatus(t, stale); st != "accepted" {
+		t.Fatalf("заявка члена после входа по ссылке — %s", st)
+	}
+}

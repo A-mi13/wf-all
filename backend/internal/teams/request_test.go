@@ -3,12 +3,14 @@ package teams_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/teams"
 	"wf/backend/internal/teams/teamstest"
 )
@@ -105,8 +107,14 @@ func TestExpiredLazily(t *testing.T) {
 		wantCode(t, err, http.StatusConflict, teams.CodeRequestClosed)
 	}
 	page, err := s.TeamRequests(ctx, capID, teamID, "expired", "", 0)
-	if err != nil || len(page.Items) != 2 || page.Items[0].Status != "expired" || page.Items[0].DecidedAt != nil {
+	if err != nil || len(page.Items) != 2 {
 		t.Fatalf("список expired: %v %+v", err, page)
+	}
+	// m1: у истёкшего decided_at = expires_at — и при ленивом чтении, и после перевода в expired
+	for _, r := range page.Items {
+		if r.Status != "expired" || r.DecidedAt == nil || !r.DecidedAt.Equal(r.ExpiresAt) {
+			t.Fatalf("истёкшая в списке: %+v", r)
+		}
 	}
 	if p, err := s.TeamRequests(ctx, capID, teamID, "pending", "", 0); err != nil || len(p.Items) != 0 {
 		t.Fatalf("pending без просроченных: %v %+v", err, p)
@@ -122,6 +130,9 @@ func TestExpiredLazily(t *testing.T) {
 	if st := e.reqStatus(t, old); st != "expired" {
 		t.Fatalf("прежняя заявка %s", st)
 	}
+	if n := e.count(t, `SELECT count(*) FROM team_join_requests WHERE id = $1 AND decided_at = expires_at`, old); n != 1 {
+		t.Fatal("перевод в expired: decided_at ≠ expires_at")
+	}
 
 	inv := e.invitation(t, teamID, b, capID, testNow.Add(-time.Minute))
 	_, err = s.AcceptInvitation(ctx, b, inv)
@@ -133,6 +144,25 @@ func TestExpiredLazily(t *testing.T) {
 	code := e.linkCode(t, teamID, capID, "direct", testNow.Add(-time.Second))
 	_, err = s.JoinByInvite(ctx, e.player(t, "ex_l"), code, nil)
 	wantCode(t, err, http.StatusNotFound, teams.CodeInviteInvalid)
+
+	// роспуск: просроченное открытое — expired с decided_at = expires_at, живое — cancelled
+	t3, cap3 := e.squad(t, "ex_cap3", teamstest.Team{})
+	late, live := e.request(t, t3, e.player(t, "ex_late"), testNow.Add(-time.Hour)), e.request(t, t3, b, time.Time{})
+	var name string
+	if err := e.owner.QueryRow(ctx, `SELECT name FROM teams WHERE id = $1`, t3).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Disband(ctx, cap3, t3, 1, name, "ru"); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM team_join_requests WHERE id = $1 AND status = 'expired'
+		AND decided_at = expires_at`, late); n != 1 {
+		t.Fatal("роспуск: истёкшая — не expired с decided_at = expires_at")
+	}
+	if n := e.count(t, `SELECT count(*) FROM team_join_requests WHERE id = $1 AND status = 'cancelled'
+		AND decided_at = $2`, live, testNow); n != 1 {
+		t.Fatal("роспуск: живая — не cancelled в момент роспуска")
+	}
 }
 
 // Повтор после отказа и сообщение (Р4, Р23, поправка 4): отклонённая 6 дней назад — request_cooldown с available_at,
@@ -207,8 +237,13 @@ func TestRestrictedApplicantHidden(t *testing.T) {
 		_, err = s.DeclineRequest(ctx, capID, id, "other")
 		wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
 	}
+	invOK := e.invitation(t, t2, ok, cap2, time.Time{})
 	_, err := s.CancelInvitation(ctx, cap2, invB)
 	wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
+	invs, err := s.TeamInvitations(ctx, cap2, t2, "", "", 0)
+	if err != nil || len(invs.Items) != 1 || invs.Items[0].ID != invOK {
+		t.Fatalf("приглашения: скрытый адресат виден капитану: %v %+v", err, invs)
+	}
 	page, err := s.TeamRequests(ctx, capID, teamID, "", "", 0)
 	if err != nil || len(page.Items) != 1 || page.Items[0].User.UserID != ok {
 		t.Fatalf("список: %v %+v", err, page)
@@ -289,4 +324,44 @@ func TestRequestDecisionsAndLists(t *testing.T) {
 	// уже член — заявка 409 already_member (а не 200, как у ссылки)
 	_, err = s.RequestToJoin(ctx, member, teamID, nil)
 	wantCode(t, err, http.StatusConflict, teams.CodeAlreadyMember)
+}
+
+// Мои заявки (m3): команда в городе выключенной страны не попадает; курсор при limit=1 обходит все без потерь и дублей.
+func TestMyRequestsPaging(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.svc()
+	ctx := context.Background()
+	me := e.player(t, "mp_me")
+	var want []uuid.UUID
+	for i, nick := range []string{"mp_c1", "mp_c2", "mp_c3"} {
+		teamID, _ := e.squad(t, nick, teamstest.Team{})
+		id := e.request(t, teamID, me, time.Time{})
+		e.exec(t, `UPDATE team_join_requests SET created_at = now() - make_interval(mins => $2) WHERE id = $1`, id, i)
+		want = append(want, id) // новые первыми: c1 (0 мин), c2, c3
+	}
+	off := e.seedCity(t, teamstest.City{Code: "XC", Enabled: false})
+	hiddenTeam, _ := e.squad(t, "mp_off", teamstest.Team{CityID: off})
+	e.request(t, hiddenTeam, me, time.Time{})
+
+	var got []uuid.UUID
+	cursor := ""
+	for range 5 {
+		page, err := s.MyRequests(ctx, me, "", cursor, 1)
+		if err != nil || len(page.Items) != 1 { // пустая страница при живом курсоре — фильтр страны не в запросе
+			t.Fatalf("страница: %v %+v", err, page)
+		}
+		for _, r := range page.Items {
+			got = append(got, r.ID)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = *page.NextCursor
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("обход курсором %v, ждали %v (без заявки в выключенную страну)", got, want)
+	}
+	_, err := s.MyRequests(ctx, me, "", "не-курсор", 0)
+	wantCode(t, err, http.StatusBadRequest, httpx.CodeValidationFailed)
 }

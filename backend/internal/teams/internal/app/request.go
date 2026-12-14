@@ -22,10 +22,11 @@ var declineReasons = []string{"roster_full", "not_a_fit", "other"}
 
 // JoinByInvite — вступление по коду ссылки (спека §3.4, Р55). До транзакции: код канонической формы, строка по hash,
 // команда видна (иначе — тот же ErrInviteInvalid). Одна db.InTx: замок команды → ссылка перечитана живой и той же
-// команды, команда не распущена (иначе ErrInviteInvalid) → уже активный член — 200 с членством → просроченное открытое
-// пары — expired (R3) → открытое приглашение этой команды — принимается (Р55) → direct — joinLocked с лимитом (путь
+// команды, команда не распущена (иначе ErrInviteInvalid) → просроченное открытое пары — expired (R3) → уже активный
+// член — 200 с членством → открытое приглашение этой команды — принимается (Р55) → direct — joinLocked с лимитом (путь
 // link) → request: joinLocked без лимита → своя открытая заявка — 200 с ней → отказ меньше 7 дней назад —
-// ErrRequestCooldown → заявка (source link, 30 дней), teams.join_requested.
+// ErrRequestCooldown → заявка (source link, 30 дней), teams.join_requested. Своя открытая заявка при вступлении (уже
+// член, direct) закрывается accepted с teams.join_decided (ревью I1).
 func (a *App) JoinByInvite(ctx context.Context, userID uuid.UUID, code string, message *string) (JoinOutcome, error) {
 	hash, ok := domain.InviteCodeHash(code)
 	if !ok {
@@ -63,17 +64,26 @@ func (a *App) JoinByInvite(ctx context.Context, userID uuid.UUID, code string, m
 		if err != nil {
 			return fmt.Errorf("teams: ссылка: %w", err)
 		}
+		open, ok, err := openOfPair(ctx, q, teamID, userID, now)
+		if err != nil {
+			return err
+		}
+		// своя открытая заявка при вступлении (уже член или direct) закрывается accepted: иначе капитан позже «принял»
+		// бы её и вернул игрока, который сам ушёл (ревью I1)
+		ownRequest := ok && open.Kind == kindRequest
 		member, err := isActiveMember(ctx, q, teamID, userID)
 		if err != nil {
 			return err
 		}
 		if member {
+			if ownRequest {
+				if err := decide(ctx, q, teamID, st, open.ID, userID, userID, kindRequest, DecisionAccepted, nil,
+					now); err != nil {
+					return err
+				}
+			}
 			m, err := membershipOf(ctx, q, st, teamID, userID)
 			out = memberOut(m)
-			return err
-		}
-		open, ok, err := openOfPair(ctx, q, teamID, userID, now)
-		if err != nil {
 			return err
 		}
 		if ok && open.Kind == kindInvite {
@@ -83,6 +93,9 @@ func (a *App) JoinByInvite(ctx context.Context, userID uuid.UUID, code string, m
 		}
 		if link.Mode == ModeDirect {
 			m, err := a.joinLocked(ctx, tx, q, teamID, st, userID, now, joinMode{accept: true, path: PathLink})
+			if err == nil && ownRequest {
+				err = decide(ctx, q, teamID, st, open.ID, userID, userID, kindRequest, DecisionAccepted, nil, now)
+			}
 			out = memberOut(m)
 			return err
 		}

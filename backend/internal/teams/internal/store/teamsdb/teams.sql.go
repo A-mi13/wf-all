@@ -132,7 +132,7 @@ const closeOpenRequests = `-- name: CloseOpenRequests :exec
 UPDATE team_join_requests
    SET status       = CASE WHEN expires_at <= $1::timestamptz THEN 'expired' ELSE 'cancelled' END::team_request_status,
        close_reason = CASE WHEN expires_at <= $1::timestamptz THEN NULL ELSE $2::text END,
-       decided_at   = $1::timestamptz
+       decided_at   = CASE WHEN expires_at <= $1::timestamptz THEN expires_at ELSE $1::timestamptz END
  WHERE team_id = $3 AND status = 'pending'
 `
 
@@ -142,7 +142,7 @@ type CloseOpenRequestsParams struct {
 	TeamID uuid.UUID
 }
 
-// открытые обращения команды закрываются: просроченное (R3) — expired, прочее — cancelled с причиной
+// открытые обращения команды закрываются: просроченное (R3) — expired (decided_at — срок), прочее — cancelled с причиной
 func (q *Queries) CloseOpenRequests(ctx context.Context, arg CloseOpenRequestsParams) error {
 	_, err := q.db.Exec(ctx, closeOpenRequests, arg.Now, arg.Reason, arg.TeamID)
 	return err

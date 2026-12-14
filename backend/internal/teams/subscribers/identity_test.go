@@ -136,6 +136,12 @@ func TestUserDeletedSubscriber(t *testing.T) {
 	s.exec(`INSERT INTO team_join_requests (id, team_id, user_id, kind, status, source, message, decided_at, created_at,
 		expires_at) VALUES ($1, $2, $3, 'request', 'withdrawn', 'request', 'Старая заявка', now(), now() - interval '1 day',
 		now() + interval '29 days')`, uuid.Must(uuid.NewV7()), teamA, gone)
+	// просроченная открытая заявка: закрывается expired (decided_at — срок, без close_reason), а не cancelled
+	stale, err := teamstest.SeedRequest(ctx, p.Owner, teamE, gone, "request", time.Now().UTC().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(`UPDATE team_join_requests SET team_id = $2 WHERE id = $1`, stale, s.team(s.user("ud_capf")))
 	var capE uuid.UUID
 	if err := p.Owner.QueryRow(ctx, `SELECT captain_id FROM teams WHERE id = $1`, teamE).Scan(&capE); err != nil {
 		t.Fatal(err)
@@ -179,6 +185,10 @@ func TestUserDeletedSubscriber(t *testing.T) {
 			AND close_reason = 'account_deleted' AND decided_at IS NOT NULL`, id); n != 1 {
 			t.Fatalf("обращение %s не закрыто", id)
 		}
+	}
+	if n := s.count(`SELECT count(*) FROM team_join_requests WHERE id = $1 AND status = 'expired' AND close_reason IS NULL
+		AND decided_at = expires_at`, stale); n != 1 {
+		t.Fatal("просроченная заявка удалённого — не expired с decided_at = expires_at")
 	}
 	if n := s.count(`SELECT count(*) FROM team_join_requests WHERE user_id = $1 AND message IS NOT NULL`, gone); n != 0 {
 		t.Fatalf("сообщений осталось %d", n)

@@ -123,11 +123,11 @@ UPDATE team_members
 RETURNING user_id;
 
 -- name: CloseOpenRequests :exec
--- открытые обращения команды закрываются: просроченное (R3) — expired, прочее — cancelled с причиной
+-- открытые обращения команды закрываются: просроченное (R3) — expired (decided_at — срок), прочее — cancelled с причиной
 UPDATE team_join_requests
    SET status       = CASE WHEN expires_at <= sqlc.arg(now)::timestamptz THEN 'expired' ELSE 'cancelled' END::team_request_status,
        close_reason = CASE WHEN expires_at <= sqlc.arg(now)::timestamptz THEN NULL ELSE @reason::text END,
-       decided_at   = sqlc.arg(now)::timestamptz
+       decided_at   = CASE WHEN expires_at <= sqlc.arg(now)::timestamptz THEN expires_at ELSE sqlc.arg(now)::timestamptz END
  WHERE team_id = @team_id AND status = 'pending';
 
 -- name: RevokeLink :exec

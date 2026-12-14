@@ -256,8 +256,14 @@ func membershipOf(ctx context.Context, q *teamsdb.Queries, st teamsdb.TeamStateR
 			role = domain.RoleVice
 		}
 	}
-	return Membership{TeamID: teamID, UserID: userID, Role: role, Status: r.Status, JoinedAt: r.JoinedAt,
-		LeftAt: r.LeftAt, LeaveReason: r.LeaveReason}, nil
+	var leftAt *time.Time
+	if r.LeftAt != nil {
+		t := r.LeftAt.UTC()
+		leftAt = &t
+	}
+	// время — в UTC, как у членства, только что созданного joinLocked (повтор «принять» отдаёт то же значение)
+	return Membership{TeamID: teamID, UserID: userID, Role: role, Status: r.Status, JoinedAt: r.JoinedAt.UTC(),
+		LeftAt: leftAt, LeaveReason: r.LeaveReason}, nil
 }
 
 // acceptOpen — принять открытое обращение под замками команды и обращения: joinLocked (решение по открытому, с лимитом)
@@ -372,7 +378,8 @@ func (a *App) teamCity(ctx context.Context, teamID uuid.UUID) (TeamCity, error) 
 	return city, err
 }
 
-// requestRows — обращения ids в их порядке (статус — с ленивым истечением на now).
+// requestRows — обращения ids в их порядке: статус с ленивым истечением на now; у истёкшего decided_at — его срок
+// (одно правило с ExpireStaleOfPair, роспуском и подписчиком удаления аккаунта).
 func requestRows(ctx context.Context, q *teamsdb.Queries, ids []uuid.UUID, now time.Time) ([]teamsdb.ReadRequestsRow, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -388,6 +395,10 @@ func requestRows(ctx context.Context, q *teamsdb.Queries, ids []uuid.UUID, now t
 	out := make([]teamsdb.ReadRequestsRow, 0, len(ids))
 	for _, rid := range ids {
 		if r, ok := byID[rid]; ok {
+			if r.Status == RequestExpired && r.DecidedAt == nil {
+				at := r.ExpiresAt
+				r.DecidedAt = &at
+			}
 			out = append(out, r)
 		}
 	}

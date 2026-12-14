@@ -54,11 +54,12 @@ UPDATE team_members
  WHERE team_id = @team_id AND user_id = @user_id AND status = 'active';
 
 -- name: CancelAccountRequests :exec
--- открытые обращения удалённого закрываются: просроченное (R3) — expired, прочее — cancelled (account_deleted)
+-- открытые обращения удалённого закрываются: просроченное (R3) — expired (decided_at — срок), прочее — cancelled
+-- (account_deleted)
 UPDATE team_join_requests
    SET status       = CASE WHEN expires_at <= sqlc.arg(now)::timestamptz THEN 'expired' ELSE 'cancelled' END::team_request_status,
        close_reason = CASE WHEN expires_at <= sqlc.arg(now)::timestamptz THEN NULL ELSE 'account_deleted' END,
-       decided_at   = sqlc.arg(now)::timestamptz
+       decided_at   = CASE WHEN expires_at <= sqlc.arg(now)::timestamptz THEN expires_at ELSE sqlc.arg(now)::timestamptz END
  WHERE user_id = @user_id AND status = 'pending';
 
 -- name: ClearAccountMessages :exec

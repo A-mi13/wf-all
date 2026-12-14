@@ -50,7 +50,7 @@ const cancelAccountRequests = `-- name: CancelAccountRequests :exec
 UPDATE team_join_requests
    SET status       = CASE WHEN expires_at <= $1::timestamptz THEN 'expired' ELSE 'cancelled' END::team_request_status,
        close_reason = CASE WHEN expires_at <= $1::timestamptz THEN NULL ELSE 'account_deleted' END,
-       decided_at   = $1::timestamptz
+       decided_at   = CASE WHEN expires_at <= $1::timestamptz THEN expires_at ELSE $1::timestamptz END
  WHERE user_id = $2 AND status = 'pending'
 `
 
@@ -59,7 +59,8 @@ type CancelAccountRequestsParams struct {
 	UserID uuid.UUID
 }
 
-// открытые обращения удалённого закрываются: просроченное (R3) — expired, прочее — cancelled (account_deleted)
+// открытые обращения удалённого закрываются: просроченное (R3) — expired (decided_at — срок), прочее — cancelled
+// (account_deleted)
 func (q *Queries) CancelAccountRequests(ctx context.Context, arg CancelAccountRequestsParams) error {
 	_, err := q.db.Exec(ctx, cancelAccountRequests, arg.Now, arg.UserID)
 	return err

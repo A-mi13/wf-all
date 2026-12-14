@@ -25,9 +25,10 @@ SELECT status::text AS status, joined_at, left_at, leave_reason
  LIMIT 1;
 
 -- name: ExpireStaleOfPair :exec
--- просроченное открытое обращение пары — expired (R3): иначе team_join_requests_open_key не пустит новое
+-- просроченное открытое обращение пары — expired (R3): иначе team_join_requests_open_key не пустит новое; decided_at
+-- истёкшего — его срок (одно правило с ленивым чтением ReadRequests)
 UPDATE team_join_requests
-   SET status = 'expired', decided_at = sqlc.arg(now)::timestamptz
+   SET status = 'expired', decided_at = expires_at
  WHERE team_id = @team_id AND user_id = @user_id AND status = 'pending' AND expires_at <= sqlc.arg(now)::timestamptz;
 
 -- name: OpenOfPair :one
@@ -76,6 +77,7 @@ UPDATE team_join_requests
 
 -- name: ReadRequests :many
 -- обращения ids для ответа: адресат (ник, возраст для fits_age — наружу только признак), статус с ленивым истечением
+-- (истёкшее — expired; decided_at ему ставит сервис — срок, как ExpireStaleOfPair)
 SELECT r.id, r.team_id, r.user_id,
        u.nickname::text AS nickname,
        (u.age_years IS NOT NULL)::boolean AS has_age,

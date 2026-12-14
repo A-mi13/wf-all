@@ -43,19 +43,20 @@ func (q *Queries) DecideRequest(ctx context.Context, arg DecideRequestParams) er
 
 const expireStaleOfPair = `-- name: ExpireStaleOfPair :exec
 UPDATE team_join_requests
-   SET status = 'expired', decided_at = $1::timestamptz
- WHERE team_id = $2 AND user_id = $3 AND status = 'pending' AND expires_at <= $1::timestamptz
+   SET status = 'expired', decided_at = expires_at
+ WHERE team_id = $1 AND user_id = $2 AND status = 'pending' AND expires_at <= $3::timestamptz
 `
 
 type ExpireStaleOfPairParams struct {
-	Now    time.Time
 	TeamID uuid.UUID
 	UserID uuid.UUID
+	Now    time.Time
 }
 
-// просроченное открытое обращение пары — expired (R3): иначе team_join_requests_open_key не пустит новое
+// просроченное открытое обращение пары — expired (R3): иначе team_join_requests_open_key не пустит новое; decided_at
+// истёкшего — его срок (одно правило с ленивым чтением ReadRequests)
 func (q *Queries) ExpireStaleOfPair(ctx context.Context, arg ExpireStaleOfPairParams) error {
-	_, err := q.db.Exec(ctx, expireStaleOfPair, arg.Now, arg.TeamID, arg.UserID)
+	_, err := q.db.Exec(ctx, expireStaleOfPair, arg.TeamID, arg.UserID, arg.Now)
 	return err
 }
 
@@ -341,6 +342,7 @@ type ReadRequestsRow struct {
 }
 
 // обращения ids для ответа: адресат (ник, возраст для fits_age — наружу только признак), статус с ленивым истечением
+// (истёкшее — expired; decided_at ему ставит сервис — срок, как ExpireStaleOfPair)
 func (q *Queries) ReadRequests(ctx context.Context, arg ReadRequestsParams) ([]ReadRequestsRow, error) {
 	rows, err := q.db.Query(ctx, readRequests, arg.Now, arg.Ids)
 	if err != nil {

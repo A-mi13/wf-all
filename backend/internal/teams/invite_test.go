@@ -163,7 +163,7 @@ func TestInvitationDecisions(t *testing.T) {
 		t.Fatalf("принятие: %v %+v", err, m1)
 	}
 	m2, err := s.AcceptInvitation(ctx, c, invC)
-	if err != nil || m2 != m1 && !m2.JoinedAt.Equal(m1.JoinedAt) {
+	if err != nil || m2 != m1 {
 		t.Fatalf("повтор принятия: %v %+v", err, m2)
 	}
 	if n := e.count(t, `SELECT count(*) FROM outbox WHERE aggregate_id = $1 AND event_type = 'teams.invitation_decided'`,
