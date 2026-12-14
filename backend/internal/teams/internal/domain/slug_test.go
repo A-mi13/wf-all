@@ -21,6 +21,9 @@ func TestTranslitAndSlug(t *testing.T) {
 		{"riga", "Rīgas Vilki", "riga-rigas-vilki"},
 		{"berlin", "Straße", "berlin-strasse"},
 		{"athens", "Ελλάδα", "athens-ellada"},
+		{"stavropol", "ＦＣ Быки", "stavropol-fc-byki"},
+		{"stavropol", "Школа №25", "stavropol-shkola-no25"},
+		{"skopje", "Ѓорѓе", "skopje-gjorgje"},
 	}
 	for _, c := range cases {
 		if got := SlugBase(c.city, c.name, teamA); got != c.want {
