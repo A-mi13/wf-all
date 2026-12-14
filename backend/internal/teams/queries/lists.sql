@@ -38,9 +38,12 @@ SELECT t.id
  ORDER BY t.name_normalized, t.id;
 
 -- name: MyHistory :many
--- все членства игрока, новые сверху; курсор page v1 (joined_at, id строки членства)
+-- все членства игрока, новые сверху; курсор page v1 (joined_at, id строки членства); команда в городе выключенной
+-- страны не входит — фильтр здесь, а не после страницы: иначе страница пустела бы при живом курсоре
 SELECT m.id, m.team_id, m.status::text AS status, m.joined_at, m.left_at, m.leave_reason
   FROM team_members m
+  JOIN teams t ON t.id = m.team_id
+  JOIN geo_read_city_settings g ON g.city_id = t.city_id AND g.country_enabled
  WHERE m.user_id = @user_id
    AND (NOT @after::boolean OR (m.joined_at, m.id) < (@after_at::timestamptz, @after_id::uuid))
  ORDER BY m.joined_at DESC, m.id DESC

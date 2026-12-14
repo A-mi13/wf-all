@@ -21,11 +21,14 @@ type Members struct {
 // Members — состав (спека §3.8, R21, Р48): посторонний — капитан по R6/Р45 и члены с players_read_profiles.is_public
 // (ник, роль, id), прочие — HiddenCount; член — все (ник, роль, id); капитан и вице — плюс позиция, номер, дата
 // вступления. Период удаления — нигде, в HiddenCount не входит. Распущенная — пустой состав (капитан — как в карточке).
-// Нет команды — ErrNotFound. Без транзакции: строки читаются одним снимком на запрос, гонка с правкой безвредна.
+// Нет команды или её город не виден — ErrNotFound. Без транзакции: строки читаются одним снимком на запрос, гонка с правкой безвредна.
 func (a *App) Members(ctx context.Context, viewerID, teamID uuid.UUID) (Members, error) {
 	q := teamsdb.New(a.d.DB)
 	row, err := readTeam(ctx, q, teamID, viewerID)
 	if err != nil {
+		return Members{}, err
+	}
+	if err := a.cityVisible(ctx, row.CityID); err != nil {
 		return Members{}, err
 	}
 	role := viewerRole(row, viewerID)

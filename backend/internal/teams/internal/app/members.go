@@ -45,7 +45,8 @@ type MemberUpdate struct {
 	ShirtNumber *int
 }
 
-// UpdateMember — позиция и номер члена (спека §3.7, Р12, R4). Одна db.InTx: замок команды → капитан или вице (иначе
+// UpdateMember — позиция и номер члена (спека §3.7, Р12, R4). До транзакции: команда есть и её город виден (иначе
+// ErrNotFound, как у карточки). Одна db.InTx: замок команды → капитан или вице (иначе
 // ErrForbiddenRole) → не archived (иначе ErrTeamNotActive; пауза — можно, Р60) → цель — активный не скрытый член
 // (иначе ErrNotFound) → номер 1–99 и позиция из PlayerPosition (иначе 422) → запись (23505 номера —
 // ErrShirtNumberTaken). Ответ — строка цели глазами капитана или вице. Версию команды не меняет (R4).
@@ -55,6 +56,9 @@ func (a *App) UpdateMember(ctx context.Context, actorID, teamID, userID uuid.UUI
 	}
 	if in.Position != nil && !slices.Contains(positions, *in.Position) {
 		return MemberView{}, &domain.FieldError{Field: fieldPosition, Rule: domain.RuleEnum}
+	}
+	if err := a.visibleTeam(ctx, teamID); err != nil {
+		return MemberView{}, err
 	}
 	var out MemberView
 	err := db.InTx(ctx, a.d.DB, func(ctx context.Context, tx pgx.Tx) error {
@@ -127,12 +131,15 @@ func visibleMember(ctx context.Context, q *teamsdb.Queries, teamID, userID uuid.
 	return nil
 }
 
-// RemoveMember — удаление члена (спека §3.7, Р5, Р30). Одна db.InTx: замок команды → капитан или вице (иначе
+// RemoveMember — удаление члена (спека §3.7, Р5, Р30). До транзакции: команда есть и её город виден. Одна db.InTx: замок команды → капитан или вице (иначе
 // ErrForbiddenRole) → не archived → себя нельзя никому, капитана — вице (ErrForbiddenRole) → код причины из
 // TeamRemoveReason (иначе 422 body.reason_code enum) → цель — активный не скрытый член (иначе ErrNotFound: повтор
 // удаления — тоже) → removed (removed_by, leave_reason removed) → удалённый был вице — вице снят (version + 1,
 // teams.vice_changed) → teams.member_left {removed, код}.
 func (a *App) RemoveMember(ctx context.Context, actorID, teamID, userID uuid.UUID, reasonCode string) error {
+	if err := a.visibleTeam(ctx, teamID); err != nil {
+		return err
+	}
 	return db.InTx(ctx, a.d.DB, func(ctx context.Context, tx pgx.Tx) error {
 		q := teamsdb.New(tx)
 		st, err := lockState(ctx, q, teamID)
@@ -163,10 +170,17 @@ func (a *App) RemoveMember(ctx context.Context, actorID, teamID, userID uuid.UUI
 	})
 }
 
-// Leave — выход из команды (спека §3.7, Р30). Одна db.InTx: замок команды → капитан неархивной команды —
+// Leave — выход из команды (спека §3.7, Р30). До транзакции: команда есть и её город виден (иначе ErrNotMember).
+// Одна db.InTx: замок команды → капитан неархивной команды —
 // ErrCaptainCannotLeave → не активный член — ErrNotMember (404) → left (self) → вице — снят (version + 1,
 // teams.vice_changed) → teams.member_left {left, self}. Выйти можно и из команды на паузе.
 func (a *App) Leave(ctx context.Context, userID, teamID uuid.UUID) error {
+	if err := a.visibleTeam(ctx, teamID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrNotMember
+		}
+		return err
+	}
 	return db.InTx(ctx, a.d.DB, func(ctx context.Context, tx pgx.Tx) error {
 		q := teamsdb.New(tx)
 		st, err := lockState(ctx, q, teamID)

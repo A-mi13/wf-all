@@ -118,7 +118,8 @@ func (a *App) ListMine(ctx context.Context, userID uuid.UUID, locale string) ([]
 
 // History — все членства игрока с датами, новые сверху (спека §3.7), курсор page v1 (joined_at, id членства). Роль —
 // captain, если игрок капитан команды сейчас (в том числе распущенной), vice — вице активного членства, иначе member:
-// прошлые роли не хранятся. Команда в невидимом городе — строка пропускается.
+// прошлые роли не хранятся. Команда в городе выключенной страны не входит: фильтр в запросе (MyHistory), иначе страница
+// пустела бы при живом курсоре; пропуск после geo — только если страну выключили между запросом и geo.
 func (a *App) History(ctx context.Context, userID uuid.UUID, cursor string, limit int, locale string) (HistoryPage, error) {
 	n := page.Limit(&limit)
 	params := teamsdb.MyHistoryParams{UserID: userID, RowLimit: int64(n + 1)}

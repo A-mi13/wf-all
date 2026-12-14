@@ -159,3 +159,49 @@ func TestHistory(t *testing.T) {
 		t.Fatalf("история капитана: %v %+v", err, h.Items)
 	}
 }
+
+// «Мои» и история (ревью m4): пауза входит с пометкой; команда в городе выключенной страны — не входит, как у
+// ListCity и Get (404); страница истории не пустеет на невидимой команде и курсор не теряет следующую.
+func TestListMineAndHistoryHidden(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.svc()
+	ctx := context.Background()
+	me := e.player(t, "mh_me")
+	off := e.seedCity(t, teamstest.City{Code: "XC", Enabled: false})
+	older := e.team(t, teamstest.Team{CaptainID: e.player(t, "mh_c1"), Name: "Альфа"})
+	e.member(t, older, me, "member")
+	hidden := e.team(t, teamstest.Team{CityID: off, CaptainID: e.user(t, teamstest.User{Nick: "mh_c2", CityID: off}),
+		Name: "Невидимые"})
+	e.member(t, hidden, me, "member")
+	paused := e.team(t, teamstest.Team{CaptainID: e.player(t, "mh_c3"), Name: "Бета", Status: "paused"})
+	e.member(t, paused, me, "member")
+
+	mine, err := s.ListMine(ctx, me, "ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(mine); !slices.Equal(got, []string{"Альфа", "Бета"}) || mine[1].Status != "paused" ||
+		mine[1].PauseReason == nil {
+		t.Fatalf("мои: %v %+v", got, mine)
+	}
+	var seen []uuid.UUID
+	cursor := ""
+	for range 5 {
+		p, err := s.History(ctx, me, cursor, 1, "ru")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Items) != 1 {
+			t.Fatalf("страница истории из %d строк (курсор %q)", len(p.Items), cursor)
+		}
+		seen = append(seen, p.Items[0].Team.ID)
+		if p.NextCursor == nil {
+			break
+		}
+		cursor = *p.NextCursor
+	}
+	if !slices.Equal(seen, []uuid.UUID{paused, older}) {
+		t.Fatalf("история по страницам: %v, ждали %v", seen, []uuid.UUID{paused, older})
+	}
+}

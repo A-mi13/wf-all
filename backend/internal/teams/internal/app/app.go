@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/teams/internal/domain"
+	"wf/backend/internal/teams/internal/store/teamsdb"
 )
 
 // Сигнальные ошибки сценариев; корень переводит их в *httpx.Error по кодам спеки §6.4 (codes.go).
@@ -196,6 +198,31 @@ func (a *App) cityOrNotFound(ctx context.Context, cityID uuid.UUID, locale strin
 		return c, tc, ErrNotFound
 	}
 	return c, tc, err
+}
+
+// cityVisible — город команды виден (страна включена): иначе ErrNotFound, как у карточки (единый 404). Для сценариев
+// без языка ответа: название города не нужно, только факт видимости.
+func (a *App) cityVisible(ctx context.Context, cityID uuid.UUID) error {
+	_, err := a.d.Geo.City(ctx, cityID, "")
+	if errors.Is(err, geo.ErrCityNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("teams: город %s: %w", cityID, err)
+	}
+	return nil
+}
+
+// visibleTeam — команда есть и её город виден (до транзакции сценария); иначе ErrNotFound.
+func (a *App) visibleTeam(ctx context.Context, teamID uuid.UUID) error {
+	cityID, err := teamsdb.New(a.d.DB).TeamCity(ctx, teamID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("teams: город команды: %w", err)
+	}
+	return a.cityVisible(ctx, cityID)
 }
 
 // consentLocale — язык строки журнала согласия (CHECK ^[a-z]{2}$): язык запроса, иначе язык страны города.
