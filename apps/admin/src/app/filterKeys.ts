@@ -6,6 +6,7 @@ import { KEYS as FLAGS_KEYS } from '../features/flags/search';
 import { KEYS as CITIES_KEYS } from '../features/geo/search';
 import { KEYS as PITCHES_KEYS } from '../features/pitches/search';
 import { KEYS as STAFF_KEYS } from '../features/staff/search';
+import { KEYS as TEAMS_KEYS } from '../features/teams/search';
 import { paths } from './paths';
 
 // Отдельно от paths.ts: paths.ts берут каркас, src/ui и живой e2e — им парсеры экранов не нужны (e2e их и не
@@ -18,6 +19,7 @@ export const FILTER_SEARCH_KEYS: Readonly<Record<string, readonly string[]>> = {
   [paths.approvals]: APPROVALS_KEYS,
   [paths.captains]: CAPTAINS_KEYS,
   [paths.pitches]: PITCHES_KEYS,
+  [paths.teams]: TEAMS_KEYS,
   [paths.cities]: CITIES_KEYS,
   [paths.flags]: FLAGS_KEYS,
   [paths.imports]: IMPORTS_KEYS,

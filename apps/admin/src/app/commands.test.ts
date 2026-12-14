@@ -76,6 +76,7 @@ describe('реестр команд', () => {
         'features/pitches/commands.ts',
         'features/players/commands.ts',
         'features/staff/commands.ts',
+        'features/teams/commands.ts',
       ].sort(),
     );
     for (const file of files) {
@@ -132,6 +133,7 @@ describe('реестр команд', () => {
       [paths.approvals]: 'g p',
       [paths.captains]: 'g k',
       [paths.pitches]: 'g l',
+      [paths.teams]: 'g t',
       [paths.players]: 'g u',
       [paths.me]: 'g m',
       [paths.cities]: 'g c',

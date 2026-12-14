@@ -1,0 +1,168 @@
+/* «Команды» (план teams 1, Task 11): таблица (DataTable; на телефоне строки — карточки) и карточка команды — блоки
+   сеткой: на широкой поля слева, действия, обращения и история адресов справа, состав во всю ширину; на узкой — друг
+   под другом. Цвета — только токены. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-5);
+  container-type: inline-size;
+}
+
+.name {
+  color: var(--wf-color-text);
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--wf-color-text-subtle);
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+  overflow-wrap: anywhere;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--wf-space-1);
+  min-width: 0;
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--wf-space-4);
+  align-items: start;
+}
+
+@container (min-width: 720px) {
+  .sections {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.side,
+.wide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-4);
+  min-width: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-3);
+  min-width: 0;
+  padding: var(--wf-space-5);
+  border: 1px solid var(--wf-color-border);
+  border-radius: var(--wf-radius-lg);
+  background: var(--wf-color-bg-elevated);
+}
+
+.blockTitle {
+  margin: 0;
+  color: var(--wf-color-text);
+  font-size: var(--wf-text-base);
+  line-height: var(--wf-text-base-line);
+  font-weight: 700;
+}
+
+.text {
+  margin: 0;
+  color: var(--wf-color-text-subtle);
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--wf-space-2) var(--wf-space-3);
+  margin: 0;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+}
+
+.facts dt {
+  color: var(--wf-color-text-subtle);
+  font-weight: 600;
+}
+
+.facts dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--wf-space-1);
+  margin: 0;
+  min-width: 0;
+  color: var(--wf-color-text);
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.pre {
+  white-space: pre-wrap;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wf-space-2) var(--wf-space-3);
+  min-width: 0;
+  color: var(--wf-color-text);
+}
+
+/* подвал действий модератора — как «Решение по площадке» */
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-2);
+  min-width: 0;
+  padding: var(--wf-space-4) var(--wf-space-5);
+  border: 1px solid var(--wf-color-border);
+  border-radius: var(--wf-radius-lg);
+  background: var(--wf-color-bg-elevated);
+}
+
+.barNote {
+  margin: 0;
+  padding-top: var(--wf-space-2);
+  border-top: 1px solid var(--wf-color-border);
+  color: var(--wf-color-text-subtle);
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+}
+
+/* описание, которое очищают, — цитатой в окне */
+.quote {
+  margin: 0;
+  padding: var(--wf-space-3) var(--wf-space-4);
+  border-radius: var(--wf-radius-md);
+  background: var(--wf-color-bg);
+  color: var(--wf-color-text);
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

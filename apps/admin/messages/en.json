@@ -69,7 +69,8 @@
       "add_country": "new country add create",
       "captains": "captains captain applications queue review",
       "players": "support email 2fa reset player lookup nickname profile",
-      "pitches": "pitches fields venues moderation photos reports duplicate"
+      "pitches": "pitches fields venues moderation photos reports duplicate",
+      "teams": "команды команда состав teams team roster squad captain"
     },
     "offline": "No connection — search unavailable"
   },
@@ -107,7 +108,8 @@
     "account_open": "Profile and settings: {name}",
     "captains": "Captains",
     "pitches": "Pitches",
-    "players": "Players"
+    "players": "Players",
+    "teams": "Teams"
   },
   "home": {
     "subtitle": "What needs attention",
@@ -2235,6 +2237,157 @@
       "no_change": "No change",
       "inappropriate": "Inappropriate text",
       "other": "Other"
+    }
+  },
+  "teams": {
+    "title": "Teams",
+    "subtitle": "Rosters, captains and address history; moderator decisions come with a reason",
+    "unknown": "Other value",
+    "deleted_player": "Deleted player",
+    "empty": "No teams",
+    "empty_text": "Teams will appear once captains create them",
+    "tabs": {
+      "label": "Team status",
+      "all": "All",
+      "active": "Active",
+      "paused": "Paused",
+      "archived": "Archived"
+    },
+    "table": {
+      "label": "Teams",
+      "team": "Team",
+      "city": "City",
+      "captain": "Captain",
+      "format": "Format",
+      "roster": "Roster",
+      "status": "Status",
+      "actions": "Actions",
+      "open": "Open",
+      "open_label": "Open: {name}",
+      "search": "Team name",
+      "city_filter": "City",
+      "city_all": "All cities"
+    },
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "archived": "Archived"
+    },
+    "pause_reasons": {
+      "captain_banned": "Captain is banned",
+      "captain_deleted": "Captain is deleting or deleted the account",
+      "captain_permit_revoked": "Captain has no permit in the team city",
+      "captain_away": "Captain paused the team while moving"
+    },
+    "archive_reasons": {
+      "disbanded": "Disbanded by the captain",
+      "moderator": "Archived by a moderator",
+      "abandoned": "No captain and no other players"
+    },
+    "roles": {
+      "captain": "Captain",
+      "vice": "Vice-captain",
+      "member": "Player"
+    },
+    "reasons": {
+      "offensive": "Offensive text",
+      "personal_data": "Personal data",
+      "advertising": "Advertising",
+      "impersonation": "Impersonates another team",
+      "inactive": "Abandoned team",
+      "other": "Other"
+    },
+    "colors": {
+      "white": "White",
+      "black": "Black",
+      "red": "Red",
+      "blue": "Blue",
+      "navy": "Navy",
+      "sky": "Sky blue",
+      "green": "Green",
+      "yellow": "Yellow",
+      "orange": "Orange",
+      "purple": "Purple",
+      "maroon": "Maroon",
+      "grey": "Grey"
+    },
+    "card": {
+      "subtitle": "{city} · captain {captain}",
+      "fields": "Team",
+      "status": "Status",
+      "slug": "Web address",
+      "copy_slug": "Copy address",
+      "city": "City",
+      "captain": "Captain",
+      "format": "Format",
+      "roster": "In the roster",
+      "roster_count": "{count} of {limit}",
+      "ages": "Player age",
+      "age_range": "{min}–{max} years",
+      "age_from": "{min} and older",
+      "age_to": "up to {max}",
+      "age_any": "No limits",
+      "colors": "Kit colours",
+      "colors_pair": "{primary} and {secondary}",
+      "description": "Description",
+      "created": "Created",
+      "not_set": "not set",
+      "roster_title": "Roster",
+      "open_title": "Open requests",
+      "open_requests": "Join requests",
+      "open_invitations": "Invitations",
+      "link": "Invite link",
+      "link_active": "Active",
+      "link_none": "None",
+      "history_title": "Address history",
+      "history_current": "Current",
+      "not_found_title": "Team not found or outside your cities",
+      "not_found_text": "It does not exist or is in a city you have no access to."
+    },
+    "roster": {
+      "label": "Roster",
+      "nickname": "Nickname",
+      "role": "Role",
+      "position": "Position",
+      "number": "Number",
+      "joined": "Joined",
+      "hidden": "Deleting account",
+      "empty": "Nobody in the roster"
+    },
+    "decision": {
+      "label": "Moderator actions",
+      "clear": "Clear description",
+      "rename": "Rename",
+      "note": "The audit log gets the reason and version, without names or descriptions"
+    },
+    "reason": {
+      "label": "Reason",
+      "choose": "Choose a reason"
+    },
+    "clear": {
+      "title": "Clear team description",
+      "text": "The description disappears for everyone; the captain can write a new one.",
+      "submit": "Clear description"
+    },
+    "rename": {
+      "title": "Rename team",
+      "text": "Now — “{name}”. The old address stays in the history and keeps opening the team.",
+      "name": "New name",
+      "hint": "{min} to {max} characters",
+      "submit": "Rename"
+    },
+    "archive": {
+      "title": "Archive “{name}”?",
+      "requests": "Open join requests, invitations and the invite link will be closed",
+      "members": "Players will leave the roster",
+      "final": "An archived team cannot be restored",
+      "note": "The action is logged with the reason"
+    },
+    "toasts": {
+      "cleared": "Description cleared",
+      "renamed": "Team renamed",
+      "archived": "Team archived",
+      "outdated": "The data is out of date, refresh"
     }
   }
 }

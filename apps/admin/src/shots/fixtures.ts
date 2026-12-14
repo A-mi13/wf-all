@@ -25,6 +25,15 @@ import {
   SIMILAR_ID,
 } from '../test/pitches';
 import { problem } from '../test/problem';
+import {
+  adminTeam,
+  ARCHIVED_TEAM,
+  OTHER_CITY_TEAM,
+  PAUSED_TEAM,
+  TEAM_MODERATE,
+  TEAM_READ,
+  teamsServer,
+} from '../test/teams';
 import { http, server } from '../test/server';
 import { account, approval } from '../test/staff';
 
@@ -51,6 +60,9 @@ import { account, approval } from '../test/staff';
 //   комментарии жалоб, кроме поддержки; модератору — scoped); Task 12 — решения (moderate, слияние у админа — dual),
 //   предложение /pitches/edits/<PROPOSAL_ID>, слияние во «Входящих» /approvals; бесплатное опубликованное поле без
 //   цены /pitches/<OTHER_PITCH_ID> (цена в «Изменить» — в валюте города city_currency).
+// - teams — «Команды» (план teams 1, Task 11): таблица всех статусов (Пятигорск — модератору с CITY_OWN её нет),
+//   карточка /teams/<TEAM_ID> с составом (скрытый — «Удаляет аккаунт»), историей адресов и обращениями; действия —
+//   can_moderate; права — чтение и решения (модератору — scoped).
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -61,6 +73,7 @@ export const SHOTS_FIXTURES = [
   'identity-support',
   'players-profile',
   'pitches',
+  'teams',
 ] as const;
 export type ShotsFixture = (typeof SHOTS_FIXTURES)[number];
 
@@ -321,6 +334,23 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
             'pitches.photo_reports.read': scoped ? 'scoped' : 'allow',
             'pitches.pitches.moderate': scoped ? 'scoped' : 'allow',
             ...(scoped ? {} : { 'pitches.pitches.merge': 'dual' as const }),
+          },
+        }
+      );
+    }
+    case 'teams': {
+      const scoped = me?.role === 'moderator';
+      teamsServer({
+        teams: [adminTeam(), OTHER_CITY_TEAM, PAUSED_TEAM, ARCHIVED_TEAM],
+        scope: scoped ? (me?.city_ids ?? []) : undefined,
+      });
+      return (
+        me && {
+          ...me,
+          permissions: {
+            ...me.permissions,
+            [TEAM_READ]: scoped ? 'scoped' : 'allow',
+            [TEAM_MODERATE]: scoped ? 'scoped' : 'allow',
           },
         }
       );

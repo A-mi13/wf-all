@@ -18,6 +18,9 @@ export const paths = {
   pitches: '/pitches',
   pitch: '/pitches/$pitchId',
   pitchEdit: '/pitches/edits/$proposalId',
+  // «Команды» (план teams 1, Task 11): таблица и карточка команды с действиями модератора
+  teams: '/teams',
+  team: '/teams/$teamId',
   // «Справочники» (план B): города и страница города, страны, импорт GeoNames, версии, флаги
   cities: '/geo/cities',
   city: '/geo/cities/$cityId',

@@ -7,6 +7,7 @@ import { meCommands } from '../features/me/commands';
 import { pitchesCommands } from '../features/pitches/commands';
 import { playersCommands } from '../features/players/commands';
 import { staffCommands } from '../features/staff/commands';
+import { teamsCommands } from '../features/teams/commands';
 import type { Locale } from '../i18n/messages';
 import type { Density } from '../ui/table/prefs';
 import type { ThemePref } from '../ui/theme/context';
@@ -145,6 +146,7 @@ export const COMMANDS: readonly Command[] = [
   ...COMMON.filter((c) => c.group === 'section'),
   ...captainsCommands,
   ...pitchesCommands,
+  ...teamsCommands,
   ...playersCommands,
   ...auditCommands,
   ...staffCommands,
