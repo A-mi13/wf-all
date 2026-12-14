@@ -17,7 +17,7 @@ describe('/.well-known/apple-app-site-association', () => {
     expect(res.status).toBe(404);
   });
 
-  test('заданы — ровно ожидаемый JSON, только /p/*', async () => {
+  test('заданы — ровно ожидаемый JSON, пути /p/* и /t/*', async () => {
     vi.stubEnv('WEB_IOS_APP_IDS', ' ABCDE12345.app.wf.ios , FGHIJ67890.app.wf.beta ');
     const res = await aasa();
     expect(res.status).toBe(200);
@@ -27,7 +27,7 @@ describe('/.well-known/apple-app-site-association', () => {
         details: [
           {
             appIDs: ['ABCDE12345.app.wf.ios', 'FGHIJ67890.app.wf.beta'],
-            components: [{ '/': '/p/*' }],
+            components: [{ '/': '/p/*' }, { '/': '/t/*' }],
           },
         ],
       },

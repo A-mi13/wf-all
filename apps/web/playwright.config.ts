@@ -21,8 +21,9 @@ const origin = `http://localhost:${port}`;
 
 export default defineConfig({
   testDir: './e2e',
-  // карточка игрока — только на собранном Next с моком API: свой конфиг playwright.prod-card.config.ts
-  testIgnore: 'player-card.spec.ts',
+  // карточка игрока и приглашение в команду — только на собранном Next с моком API: свой конфиг
+  // playwright.prod-card.config.ts
+  testIgnore: ['player-card.spec.ts', 'team-invite.spec.ts'],
   // зависший сервер или тест падает за минуты, а не висит до таймаута раннера
   globalTimeout: ci ? 5 * 60_000 : 0,
   use: { baseURL: origin },

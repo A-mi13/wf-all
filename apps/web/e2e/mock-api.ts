@@ -1,4 +1,4 @@
-// Мок публичного API для e2e карточки игрока (план players, R9): страница серверная, её запросы к API
+// Мок публичного API для e2e карточки игрока (план players, R9) и приглашения в команду (план teams 1, Task 12): страница серверная, её запросы к API
 // браузерный MSW не видит — Next собранной сборки ходит сюда по WF_API_ORIGIN. Запуск — webServer
 // конфига playwright.prod-card.config.ts (`node e2e/mock-api.ts`); тест управляет ответами и читает
 // журнал запросов через /__mock/*.
@@ -14,6 +14,7 @@ export type MockReply =
 export type MockRequest = { path: string; headers: Record<string, string> };
 
 const CARD_PREFIX = '/v1/public/players/';
+const INVITE_PREVIEW = '/v1/team-invites/preview';
 
 const TITLES: Record<number, string> = {
   400: 'Bad Request',
@@ -50,6 +51,8 @@ function startMock(port: number) {
   const requests: MockRequest[] = [];
   // ручка версий: платформа → ответ; нет записи — 200 «версии не заведены» (все поля null, как у API)
   const versions = new Map<string, MockReply>();
+  // превью приглашения: код из заголовка X-WF-Invite-Code → ответ; нет записи — 404 teams.invite_invalid
+  const invites = new Map<string, MockReply>();
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://mock');
@@ -60,6 +63,7 @@ function startMock(port: number) {
       if (path === '/__mock' && req.method === 'DELETE') {
         replies.clear();
         versions.clear();
+        invites.clear();
         requests.length = 0;
         return send(res, 204);
       }
@@ -71,6 +75,28 @@ function startMock(port: number) {
       if (path.startsWith('/__mock/versions/') && req.method === 'PUT') {
         versions.set(path.slice('/__mock/versions/'.length), (await readJSON(req)) as MockReply);
         return send(res, 204);
+      }
+      if (path.startsWith('/__mock/invites/') && req.method === 'PUT') {
+        invites.set(path.slice('/__mock/invites/'.length), (await readJSON(req)) as MockReply);
+        return send(res, 204);
+      }
+      if (path === INVITE_PREVIEW && req.method === 'GET') {
+        // путь с query целиком: тест проверяет, что код не ушёл в адрес
+        requests.push({ path: `${path}${url.search}`, headers: plain(req) });
+        const code = req.headers['x-wf-invite-code'];
+        const reply = (typeof code === 'string' && invites.get(code)) || { status: 404 };
+        if (reply.status === 200) return send(res, 200, reply.body);
+        const problemCode = {
+          404: 'teams.invite_invalid',
+          400: 'validation.failed',
+          500: 'internal',
+        }[reply.status];
+        return send(
+          res,
+          reply.status,
+          problem(reply.status, problemCode),
+          'application/problem+json',
+        );
       }
       if (path === '/v1/app/min-version' && req.method === 'GET') {
         requests.push({ path: `${path}${url.search}`, headers: plain(req) });

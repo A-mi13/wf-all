@@ -2,13 +2,14 @@
 paths:
   - "apps/web/src/api/**"
   - "apps/web/src/app/p/**"
+  - "apps/web/src/app/t/**"
   - "apps/web/src/app/.well-known/**"
   - "apps/web/src/proxy.ts"
   - "apps/web/e2e/**"
   - "apps/web/playwright.prod-card.config.ts"
 ---
 
-# Веб: карточка игрока /p/<ник>, превью, ссылки в приложение
+# Веб: карточка игрока /p/<ник>, приглашение в команду /t/<slug>, превью, ссылки в приложение
 
 Спека — `docs/superpowers/specs/2026-12-01-players-design.md` §3.6, §8; проверки Next 16.4 (шаг 1) — отчёт Task 9
 `.superpowers/sdd/2026-12-01-players/task-9-report.md`.
@@ -64,13 +65,28 @@ paths:
 ## Ссылки в приложение
 `/.well-known/apple-app-site-association` (`WEB_IOS_APP_IDS`) и `/.well-known/assetlinks.json` (`WEB_ANDROID_APPS`,
 `package|sha256`): конфиг читается на запросе, пусто — 404, битая запись Android — ошибка (500), а не урезанный файл.
-Пути — только `/p/*`.
+Пути — `/p/*` и `/t/*` (Android — `handle_all_urls` покрывает оба).
+
+## Приглашение в команду `/t/<slug>?invite=<код>`
+Спека teams §3.4, §7.4, Р28, R11; страница — `src/app/t/[slug]/`, разбор — `invite.ts` (чистые функции, тест рядом).
+- Запасной путь ссылки из чата: превью команды без людей (название, город, формат, число игроков, пороги) и кнопки
+  магазинов (`loadStoreLinks` из `p/[nickname]/card.ts` — импортом, не копией); кнопки «Открыть в приложении» нет.
+- Код — 22 знака base64url; другая форма (пусто, длина, алфавит, повтор параметра) — 404 без запроса к API. К API
+  код уходит **только заголовком** `X-WF-Invite-Code` (`apiServer.previewTeamInvite`), не в пути и не в query.
+- `404 teams.invite_invalid` — 404 «Ссылка недействительна» (`not-found.tsx`, без причины); иной не-200 — сбой (500),
+  текст ошибки только со статусом (`unexpected`): ни кода, ни адреса страницы в логах.
+- Без кода — «Откройте приложение» без данных команды: анонимной ручки по slug нет, slug команду не раскрывает.
+- Из ответа на страницу идут только поля превью (`inviteView` выбирает их явно); заголовок страницы — общий
+  «Приглашение в команду», название — в теле.
+- `src/proxy.ts` на `/t/*` — `X-Robots-Tag: noindex, nofollow` и `Referrer-Policy: no-referrer` (код из адреса не
+  уходит в Referer магазинам); `Cache-Control` ставит Next (`no-store`). Шрифты и сброс body — `src/app/t/layout.tsx`.
 
 ## Тесты
 - Vitest: `client-ip.test.ts`, `server.test.ts` (заглушки `server-only` и `next/headers`), `app/well-known.test.ts`
   (каталоги с точкой глоб Vitest не обходит).
-- e2e — `playwright.prod-card.config.ts` (второй шаг `./task web:e2e`): мок API `e2e/mock-api.ts` (порт 3191; карточки
-  и ручка версий), та же сборка без `WEB_PUBLIC_ORIGIN` (порт 3192) и
+- e2e — `playwright.prod-card.config.ts` (второй шаг `./task web:e2e`; `player-card.spec.ts` и `team-invite.spec.ts`, в
+  основном конфиге оба в `testIgnore`): мок API `e2e/mock-api.ts` (порт 3191; карточки, превью приглашения по заголовку
+  кода и ручка версий), та же сборка без `WEB_PUBLIC_ORIGIN` (порт 3192) и
   `next build && next start` (`e2e/next-prod.ts`, порт 3190, сборка в `.next/e2e-card` без проверки типов). На
   `next dev` кэша данных нет — стражи отзыва там вакуумны. Вывод `next start` пишется в
   `.next/e2e-card/next-start.log`, последний сценарий ищет в нём ники, IP и секрет. Серверы `next start` идут с

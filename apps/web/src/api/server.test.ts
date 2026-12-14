@@ -160,3 +160,71 @@ describe('apiServer.getAppMinVersion', () => {
     expect(await apiServer('ru').getAppMinVersion('android')).toEqual({ ok: false, status: 500 });
   });
 });
+
+describe('apiServer.previewTeamInvite', () => {
+  const CODE = 'Qm9vdHN0cmFwLWNvZGUtMQ';
+  const preview = {
+    team: {
+      name: 'Быки',
+      display_name: 'Быки Ставрополь',
+      city_name: 'Ставрополь',
+      primary_format: '7x7',
+      active_count: 9,
+      min_age: 18,
+      max_age: null,
+    },
+    mode: 'request',
+    valid: true,
+  } as const;
+
+  function capturePreview(status: 200 | 404 = 200) {
+    const seen: Seen[] = [];
+    server.use(
+      http.get('/v1/team-invites/preview', ({ request, response }) => {
+        seen.push({ url: request.url, headers: request.headers });
+        if (status === 200) return response(200).json(preview);
+        return response('default').json(
+          { type: 'about:blank', title: 'Not Found', status, code: 'teams.invite_invalid' },
+          { status },
+        );
+      }),
+    );
+    return seen;
+  }
+
+  test('код — только в заголовке X-WF-Invite-Code, не в адресе; заголовки BFF и без кэша', async () => {
+    const seen = capturePreview();
+    const spy = vi.spyOn(globalThis, 'fetch');
+    incoming.current = new Headers({ 'CF-Connecting-IP': '203.0.113.7' });
+    expect(await apiServer('ru').previewTeamInvite(CODE)).toEqual({ ok: true, preview });
+    expect(seen).toHaveLength(1);
+    const url = new URL(seen[0]!.url);
+    expect(url.pathname).toBe('/v1/team-invites/preview');
+    expect(url.search).toBe('');
+    expect(seen[0]!.url).not.toContain(CODE);
+    const h = seen[0]!.headers;
+    expect(h.get('X-WF-Invite-Code')).toBe(CODE);
+    expect(h.get('X-WF-BFF-Secret')).toBe(SECRET);
+    expect(h.get('X-WF-Client-IP')).toBe('203.0.113.7');
+    expect(h.get('Accept-Language')).toBe('ru');
+    const init = spy.mock.calls[0]![1];
+    expect(init?.cache).toBe('no-store');
+    expect(init && 'next' in init).toBe(false);
+  });
+
+  test('404 — {ok: false, status, code} из тела problem', async () => {
+    capturePreview(404);
+    expect(await apiServer('en').previewTeamInvite(CODE)).toEqual({
+      ok: false,
+      status: 404,
+      code: 'teams.invite_invalid',
+    });
+  });
+
+  test('тело ошибки не JSON — {ok: false, status} без кода', async () => {
+    server.use(
+      http.get('/v1/team-invites/preview', () => new Response('bad gateway', { status: 502 })),
+    );
+    expect(await apiServer('ru').previewTeamInvite(CODE)).toEqual({ ok: false, status: 502 });
+  });
+});

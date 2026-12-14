@@ -16,7 +16,8 @@ const nextBin = createRequire(import.meta.url).resolve('next/dist/bin/next');
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'player-card.spec.ts',
+  // приглашение в команду /t (план teams 1, Task 12) — на той же сборке и том же моке
+  testMatch: ['player-card.spec.ts', 'team-invite.spec.ts'],
   // сценарии меняют общий мок — по одному и по порядку
   workers: 1,
   fullyParallel: false,

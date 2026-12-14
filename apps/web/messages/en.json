@@ -185,5 +185,36 @@
       "ic": "",
       "barefoot_sand": ""
     }
+  },
+  "team": {
+    "title": "",
+    "kicker": "",
+    "field": {
+      "city": "",
+      "format": "",
+      "players": "",
+      "age": ""
+    },
+    "value": {
+      "players": "",
+      "ageAny": "",
+      "ageFrom": "",
+      "ageTo": "",
+      "ageRange": ""
+    },
+    "mode": {
+      "request": "",
+      "direct": ""
+    },
+    "join": "",
+    "noCode": {
+      "title": "",
+      "text": ""
+    },
+    "invalid": {
+      "title": "",
+      "text": "",
+      "home": ""
+    }
   }
 }
