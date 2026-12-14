@@ -13,7 +13,8 @@ PG_SHA256="41bb1496f60666d3745ae8a855753b877d14fa9e34667f266867635b790fc323"
 POSTGIS_SHA256="0f41241cc536f7404dda43fd2a3f20ffe1fa1d71a8d4f6341428cd25931bf419"
 
 ROOT="$PWD/.tools/pg"
-BIN="$ROOT/pgsql/bin"
+# WF_PG_BIN — подмена каталога бинарников (тесты scripts/pg.test.mjs: фальшивые pg_ctl и psql)
+BIN="${WF_PG_BIN:-$ROOT/pgsql/bin}"
 DATA="$ROOT/data"
 
 die() { echo "pg.sh: $*" >&2; exit 1; }
@@ -87,6 +88,23 @@ start() {
   if "$BIN/pg_ctl" -D "$DATA" status >/dev/null 2>&1; then echo "уже запущен на :$PORT"; return; fi
   "$BIN/pg_ctl" -D "$DATA" -l "$ROOT/postgres.log" -o "-p $PORT" -w start >/dev/null
   echo "запущен на 127.0.0.1:$PORT (лог: .tools/pg/postgres.log)"
+  # Только что запущен — подключений нет, чужие тесты не идут: убрать тестовые базы прошлых прогонов.
+  prune
+}
+
+# Тестовые базы pgtestdb: шаблон testdb_tpl_<хэш> строится на каждую версию миграций и не удаляется, клон _inst_
+# остаётся от упавшего или оборванного теста (09.12.2026 — 269 баз, 6 ГБ). Всё это тесты строят заново. Базы с
+# подключениями пропускаются (идёт чей-то прогон); wf и wf_e2e под шаблон имени не попадают.
+prune() {
+  require_windows
+  psql_ -d postgres -q <<'SQL'
+SELECT format('ALTER DATABASE %I IS_TEMPLATE false', d.datname), format('DROP DATABASE %I', d.datname)
+  FROM pg_database d
+ WHERE d.datname LIKE 'testdb\_tpl\_%'
+   AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)
+ ORDER BY d.datistemplate, d.datname
+\gexec
+SQL
 }
 
 stop() { require_windows; "$BIN/pg_ctl" -D "$DATA" -m fast -w stop; }
@@ -99,7 +117,8 @@ case "${1:-}" in
   start) start ;;
   stop) stop ;;
   status) status ;;
+  prune) prune ;;
   psql) shift; psql_ "$@" ;;
   port) echo "$PORT" ;;
-  *) die "команды: install | init | start | stop | status | psql | port" ;;
+  *) die "команды: install | init | start | stop | status | prune | psql | port" ;;
 esac
