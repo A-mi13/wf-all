@@ -150,7 +150,9 @@ CityDetails:
         age_of_majority:
           type: integer
           minimum: 0
-          description: Возраст совершеннолетия, полных лет — с него капитанство и покупки
+          description: >-
+            Возраст совершеннолетия, полных лет — с него покупки; капитанство — с min_signup_age страны (спека
+            teams §14)
           example: 18
         districts:
           type: array

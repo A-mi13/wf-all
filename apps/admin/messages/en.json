@@ -474,6 +474,15 @@
       "photo_reports": {
         "read": "Comments of pitch photo reports (free text, may contain personal data of people pictured)"
       }
+    },
+    "teams": {
+      "teams": {
+        "read": "Teams: table, card with the roster (nicknames, no ages), address history",
+        "moderate": "Clear the description, force-rename and archive a team with a reason"
+      },
+      "captaincy": {
+        "decide": "Approve and reject “captain is missing” requests"
+      }
     }
   },
   "approvals": {
@@ -719,6 +728,14 @@
       "district_not_found": "There is no such district in this city",
       "too_far_from_city": "The point is too far from the city centre",
       "nothing_to_change": "Everything proposed already matches the card — reject with the reason “No change”"
+    },
+    "teams": {
+      "not_found": "Team not found",
+      "version_conflict": "The data is out of date — refresh the card",
+      "self_action": "Your player account is in this team — another staff member will decide",
+      "name_taken": "A team with this name already exists in the city",
+      "request_closed": "The request has already been decided or withdrawn",
+      "transfer_exists": "The team already has an open captaincy transfer"
     }
   },
   "roles": {

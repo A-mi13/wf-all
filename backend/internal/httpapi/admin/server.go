@@ -26,6 +26,7 @@ import (
 	playersadmin "wf/backend/internal/players/admin"
 	"wf/backend/internal/staff"
 	staffadmin "wf/backend/internal/staff/admin"
+	teamsadmin "wf/backend/internal/teams/admin"
 )
 
 // Server собирает API админки: встраивает хендлеры модулей (internal/<модуль>/admin),
@@ -45,6 +46,9 @@ type Server struct {
 	// тег pitches: очередь, карточка, решения по полям, предложениям и фото, слияние (Options.Pitches); нулевой хендлер
 	// отвечает 501 на каждую операцию (план pitches, Task 1; pendingPitches)
 	*pitchesHandler
+	// тег teams: команды, очистка описания, переименование, архив, запросы «капитан пропал» (Options.Teams); нулевой
+	// хендлер отвечает 501 на каждую операцию (план teams 1, Task 2; pendingTeams1, pendingTeams2)
+	*teamsHandler
 
 	// операции платформы; нулевые (Server{} в тестах конвейера) — 501 http.not_implemented
 	approvals ApprovalService                                    // подтверждения вдвоём
@@ -64,6 +68,7 @@ type (
 	identityHandler = identityadmin.Handler
 	playersHandler  = playersadmin.Handler
 	pitchesHandler  = pitchesadmin.Handler
+	teamsHandler    = teamsadmin.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

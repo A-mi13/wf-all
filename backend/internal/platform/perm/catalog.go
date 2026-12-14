@@ -140,6 +140,13 @@ var rows = []row{
 	city(changing("pitches.pitches.merge", "объединить дубль с основным полем (необратимо)", dual, dual, deny, deny)),
 	city(reading("pitches.photo_reports.read", "комментарии жалоб на фото поля (свободный текст, возможны ПД изображённого)",
 		allow, allow, scoped, deny)),
+	// teams — команды (спека teams §7.1, R15 плана teams 1): чтение — и поддержке; очистка описания, принудительное
+	// переименование и архив — модерация своих городов; решения по запросам «капитан пропал» (часть 2) — отдельное право
+	city(reading("teams.teams.read", "команды: таблица, карточка с составом (ники, без возраста), история адресов", allow,
+		allow, scoped, allow)),
+	city(changing("teams.teams.moderate", "очистить описание, переименовать принудительно и отправить команду в архив с причиной",
+		allow, allow, scoped, deny)),
+	city(changing("teams.captaincy.decide", "одобрять и отклонять запросы «капитан пропал»", allow, allow, scoped, deny)),
 
 	// черновые строки будущих модулей (макет 07, «Роли и доступ»)
 	draft(city(reading("moderation.reports.read", "читать жалобы и споры", allow, allow, scoped, allow))),

@@ -171,6 +171,29 @@ func TestDefaultRulesPlayersClasses(t *testing.T) {
 	}
 }
 
+// Спека teams §6.3 (план teams 1, Task 2, Global Constraints): team_write — 20 в час игроку, всплеск 5; team_invite —
+// 30 в час, всплеск 10; team_join — 20 в час, всплеск 5; team_manage — 120 в час, всплеск 30 (Р62); team_invite_preview
+// — анонимное превью ссылки, 60 в минуту с адреса, всплеск 20 (против перебора кодов).
+func TestDefaultRulesTeamsClasses(t *testing.T) {
+	t.Parallel()
+	want := map[string]ratelimit.ClassPolicy{
+		"team_write":          {User: ratelimit.Policy{Limit: 20, Period: time.Hour, Burst: 5}},
+		"team_invite":         {User: ratelimit.Policy{Limit: 30, Period: time.Hour, Burst: 10}},
+		"team_join":           {User: ratelimit.Policy{Limit: 20, Period: time.Hour, Burst: 5}},
+		"team_manage":         {User: ratelimit.Policy{Limit: 120, Period: time.Hour, Burst: 30}},
+		"team_invite_preview": {IP: ratelimit.Policy{Limit: 60, Period: time.Minute, Burst: 20}},
+	}
+	r := ratelimit.DefaultRules()
+	for class, w := range want {
+		if got, ok := r[class]; !ok || got != w {
+			t.Errorf("%s = %+v (есть: %v), want %+v", class, got, ok, w)
+		}
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Спека pitches §6.3 (план pitches, Task 1, Global Constraints): pitch_write — 30 в час игроку, всплеск 10;
 // photo_report — 10 в час игроку, всплеск 5 (жалоба на фото — редкое действие).
 func TestDefaultRulesPitchesClasses(t *testing.T) {

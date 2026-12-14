@@ -28,7 +28,9 @@ const DefaultClass = "default"
 // geo_nearest — автоопределение города (спека geo §4.2). staff_auth — вход в админку (спека
 // сотрудников §4.6). auth_send, auth_refresh, auth_check, account_secure — вход и аккаунт игрока (спека
 // identity §6.4). profile_write, public_read — профиль и публичная карточка игрока (спека players §6.3).
-// pitch_write, photo_report — запись справочника полей и жалоба на фото (спека pitches §6.3).
+// pitch_write, photo_report — запись справочника полей и жалоба на фото (спека pitches §6.3). team_write, team_invite,
+// team_join, team_manage, team_invite_preview — команды: запись, приглашения и ссылки, вступление, решения капитана по
+// составу, анонимное превью ссылки (спека teams §6.3).
 func DefaultRules() Rules {
 	return Rules{
 		DefaultClass: {
@@ -105,6 +107,26 @@ func DefaultRules() Rules {
 		// жалоба на фото поля (спека pitches §6.3, П9): редкое действие, выше — уже засыпание очереди
 		"photo_report": {
 			User: Policy{Limit: 10, Period: time.Hour, Burst: 5},
+		},
+		// команды (спека teams §6.3): создание, правка, переименование, роспуск, видимость капитана, капитанство
+		"team_write": {
+			User: Policy{Limit: 20, Period: time.Hour, Burst: 5},
+		},
+		// приглашения по нику и ссылка-приглашение
+		"team_invite": {
+			User: Policy{Limit: 30, Period: time.Hour, Burst: 10},
+		},
+		// заявки, вступление по коду, принятие и отказ игрока, выход
+		"team_join": {
+			User: Policy{Limit: 20, Period: time.Hour, Burst: 5},
+		},
+		// решения капитана и вице по составу: заявки, удаление, позиции, номера, вице (Р62)
+		"team_manage": {
+			User: Policy{Limit: 120, Period: time.Hour, Burst: 30},
+		},
+		// анонимное превью ссылки-приглашения: только по IP — против перебора кодов (веб за BFF — X-WF-Client-IP)
+		"team_invite_preview": {
+			IP: Policy{Limit: 60, Period: time.Minute, Burst: 20},
 		},
 		// фоновые GET сотрудника (X-WF-Background: 1 — счётчики меню, плитки главной): класс выбирает конвейер
 		// admin-api по заголовку, а не x-rate-limit операции (одна операция бывает фоновой и нет), — опрос не

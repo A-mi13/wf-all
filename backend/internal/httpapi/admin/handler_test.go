@@ -30,6 +30,7 @@ import (
 	"wf/backend/internal/players"
 	"wf/backend/internal/staff"
 	staffadmin "wf/backend/internal/staff/admin"
+	"wf/backend/internal/teams"
 )
 
 func quiet() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -60,7 +61,7 @@ func TestStubAnswersNotImplementedThroughPipeline(t *testing.T) {
 	}
 }
 
-// Все 68 операций (33 плана A, 21 плана B, 11 identity, 3 players) собраны в Server (операции platform — свои, staff,
+// Все 91 операция (33 плана A, 21 плана B, 11 identity, 3 players, 15 pitches, 8 teams) собраны в Server (операции platform — свои, staff,
 // geo, identity и players — встроенные хендлеры модулей). У нулевого Server{} (нулевые хендлеры — тесты конвейера; cmd/admin-api собирает
 // настоящие) каждая — через strict-middleware модуля staff, который подключает NewHandler, — отвечает 501
 // http.not_implemented: операции staff — из Middleware нулевого хендлера (Task 10a), остальные — проверка
@@ -89,8 +90,8 @@ func TestServerStubsNotImplemented(t *testing.T) {
 			t.Errorf("%s: ответ %v, ошибка %v — ждали 501 http.not_implemented", m.Name, resp, err)
 		}
 	}
-	if n != 83 { // 33 плана A, 21 плана B, 11 identity плана I-1, 3 players, 15 pitches (план pitches, Task 1)
-		t.Fatalf("операций сервера %d, ждали 83", n)
+	if n != 91 { // 33 плана A, 21 плана B, 11 identity плана I-1, 3 players, 15 pitches, 8 teams (план teams 1, Task 2)
+		t.Fatalf("операций сервера %d, ждали 91", n)
 	}
 }
 
@@ -209,7 +210,8 @@ func TestGeoAdminCodesDocumented(t *testing.T) {
 // Спека сотрудников §6.3 п.7: у каждого кода x-error-codes операций контракта admin — префикс модуля,
 // у которого есть свой список кодов и страж сверки (staff. — TestStaffCodesDocumented, geo. —
 // TestGeoAdminCodesDocumented, identity. — TestIdentityAdminCodesDocumented, players. —
-// TestPlayersAdminCodesDocumented, pitches. — TestPitchesAdminCodesDocumented, platform. —
+// TestPlayersAdminCodesDocumented, pitches. — TestPitchesAdminCodesDocumented, teams. — TestTeamsAdminCodesDocumented,
+// platform. —
 // TestAdminPlatformCodesDocumented), либо это общий код
 // платформы или конвейера. Код нового модуля без своего списка и стража сюда не пройдёт.
 func TestAdminCodePrefixesKnown(t *testing.T) {
@@ -226,14 +228,14 @@ func TestAdminCodePrefixesKnown(t *testing.T) {
 		t.Fatalf("коды без списка модуля и стража: %v", bad)
 	}
 	// страж не вакуумен: код чужого модуля и код без модуля ловятся, известные — нет
-	probe := map[string][]string{"x": {"teams.not_found", "oops", "geo.slug_taken", "staff.not_found", "platform.flag_stale", "auth.forbidden"}}
-	if bad := unknownCodePrefixes(probe); !slices.Equal(bad, []string{"x: oops", "x: teams.not_found"}) {
+	probe := map[string][]string{"x": {"matches.not_found", "oops", "geo.slug_taken", "staff.not_found", "platform.flag_stale", "auth.forbidden"}}
+	if bad := unknownCodePrefixes(probe); !slices.Equal(bad, []string{"x: matches.not_found", "x: oops"}) {
 		t.Fatalf("подсадка: %v", bad)
 	}
 }
 
 // adminCodePrefixes — модули, у которых есть список кодов и страж сверки с контрактом admin.
-var adminCodePrefixes = []string{"staff.", "geo.", "identity.", "players.", "pitches.", "platform."}
+var adminCodePrefixes = []string{"staff.", "geo.", "identity.", "players.", "pitches.", "teams.", "platform."}
 
 // unknownCodePrefixes — «операция: код» для кодов без известного префикса и вне общих кодов.
 func unknownCodePrefixes(byOp map[string][]string) []string {
@@ -544,6 +546,39 @@ func TestPlayersAdminCodesDocumented(t *testing.T) {
 	}
 	if want := slices.Sorted(slices.Values(players.AdminCodes)); !slices.Equal(documented, want) {
 		t.Fatalf("коды players.* операций %v, players.AdminCodes %v", documented, want)
+	}
+}
+
+// Спека teams §7.2 (план teams 1, Task 2): коды teams.* в x-error-codes операций контракта admin и teams.AdminCodes
+// совпадают в обе стороны; кодов teams.* у операций других тегов нет.
+func TestTeamsAdminCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	documented := documentedWithPrefix(t, spec, "teams.")
+	if len(documented) == 0 {
+		t.Fatal("в контракте admin нет кодов teams.* — страж вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(teams.AdminCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды teams.* операций %v, teams.AdminCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"teams"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "teams.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
 	}
 }
 

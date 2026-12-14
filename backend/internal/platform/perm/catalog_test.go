@@ -88,6 +88,19 @@ var specPitches = []struct {
 	{"pitches.photo_reports.read", false, true, "allow", "allow", "scoped", "deny"},
 }
 
+// Права teams — спека teams §7.1 дословно (план teams 1, Task 2, R15): чтение, модерация и решения части 2 (право
+// teams.captaincy.decide в каталоге с плана 1 — его объявляют операции части 2). Порядок — порядок каталога и docs/05:
+// блок teams сразу за pitches.
+var specTeams = []struct {
+	key                              string
+	mutating, cityBound              bool
+	owner, admin, moderator, support string
+}{
+	{"teams.teams.read", false, true, "allow", "allow", "scoped", "allow"},
+	{"teams.teams.moderate", true, true, "allow", "allow", "scoped", "deny"},
+	{"teams.captaincy.decide", true, true, "allow", "allow", "scoped", "deny"},
+}
+
 // ownerOnly — права, которые есть только у владельца (§2.5, §2.6; M5).
 var ownerOnly = []string{"staff.roles.grant_elevated", "staff.roles.revoke_owner", "staff.roles.revoke_admin",
 	"staff.access.reset_elevated"}
@@ -171,6 +184,9 @@ func TestMatrixMatchesSpec(t *testing.T) {
 		inSpec[s.key] = true
 	}
 	for _, s := range specPitches {
+		inSpec[s.key] = true
+	}
+	for _, s := range specTeams {
 		inSpec[s.key] = true
 	}
 	for _, p := range perm.Catalog {
@@ -298,6 +314,37 @@ func TestCatalogPitchesRows(t *testing.T) {
 	}
 }
 
+// Права teams (спека teams §7.1; план teams 1, Task 2, R15): рабочие, вид, привязка к городу и значения по ролям — по
+// таблице; блок teams идёт сразу за последней строкой pitches (pitches.photo_reports.read), по порядку таблицы.
+func TestCatalogTeamsRows(t *testing.T) {
+	index := map[string]int{}
+	for i, p := range perm.Catalog {
+		index[p.Key] = i
+	}
+	last, ok := index["pitches.photo_reports.read"]
+	if !ok {
+		t.Fatal("pitches.photo_reports.read: нет в каталоге — порядок блока teams проверить не с чем")
+	}
+	for i, s := range specTeams {
+		p, ok := perm.Lookup(s.key)
+		if !ok || p.Draft {
+			t.Errorf("%s: права нет в каталоге или оно черновое", s.key)
+			continue
+		}
+		if p.Mutating != s.mutating || p.CityBound != s.cityBound {
+			t.Errorf("%s: Mutating=%v CityBound=%v, по спеке %v %v", s.key, p.Mutating, p.CityBound, s.mutating, s.cityBound)
+		}
+		m := perm.Matrix[s.key]
+		got := [4]string{m[perm.Owner].String(), m[perm.Admin].String(), m[perm.Moderator].String(), m[perm.Support].String()}
+		if want := [4]string{s.owner, s.admin, s.moderator, s.support}; got != want {
+			t.Errorf("%s: %v, по спеке %v", s.key, got, want)
+		}
+		if index[s.key] != last+1+i {
+			t.Errorf("%s: строка %d, ждали %d (блок teams сразу за pitches)", s.key, index[s.key], last+1+i)
+		}
+	}
+}
+
 // Инварианты ролевой модели (docs/05, M5).
 func TestMatrixInvariants(t *testing.T) {
 	for _, p := range perm.Catalog {
@@ -388,7 +435,8 @@ func TestCityBound(t *testing.T) {
 	want := []string{"audit.log.read", "geo.cities.read", "geo.cities.manage", "geo.cities.rename",
 		"geo.districts.manage", "identity.captain_applications.read", "identity.captain_applications.decide",
 		"identity.pii.read", "players.profiles.read", "players.profiles.moderate", "pitches.pitches.read",
-		"pitches.pitches.moderate", "pitches.pitches.merge", "pitches.photo_reports.read", "moderation.reports.read",
+		"pitches.pitches.moderate", "pitches.pitches.merge", "pitches.photo_reports.read", "teams.teams.read",
+		"teams.teams.moderate", "teams.captaincy.decide", "moderation.reports.read",
 		"moderation.reports.resolve",
 		"moderation.restrictions.apply", "results.reports.annul"}
 	var got []string

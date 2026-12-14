@@ -25,6 +25,7 @@ import (
 	"wf/backend/internal/platform/peer"
 	"wf/backend/internal/platform/ratelimit"
 	playershttp "wf/backend/internal/players/httpapi"
+	teamshttp "wf/backend/internal/teams/httpapi"
 )
 
 // Options — зависимости публичного API; cmd/api собирает их из конфига.
@@ -47,6 +48,9 @@ type Options struct {
 	// Pitches — ручки pitches (pitcheshttp.New на pitches.New с тем же geo, что Geo, и media процесса); нулевое значение
 	// — 501 на каждую операцию
 	Pitches pitcheshttp.Handler
+	// Teams — ручки teams; нулевое значение — 501 на каждую операцию (план teams 1, Task 2: pendingTeams1 до Task 9,
+	// pendingTeams2 до плана teams-2)
+	Teams teamshttp.Handler
 	// WellKnown — файлы /.well-known до веба (identityhttp.WellKnown, R14 плана I-2); nil — каталога нет (404)
 	WellKnown http.Handler
 	// Media — dev-пути хранилища fs вне контракта (media/httpdev, спека media §6.3): POST /_blob/in со своим пределом
@@ -121,10 +125,10 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 		timeout = defaultRequestTimeout
 	}
 	requestErr := httpx.RequestErrorHandler(log)
-	// identity — o.Identity, players — o.Players, pitches — o.Pitches; нереализованные операции — 501 (pendingOps в
-	// тестах nostub)
+	// identity — o.Identity, players — o.Players, pitches — o.Pitches, teams — o.Teams; нереализованные операции — 501
+	// (pendingOps, pendingTeams1, pendingTeams2 в тестах nostub)
 	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, playersHandler: o.Players,
-		pitchesHandler: o.Pitches, versions: o.AppVersions}
+		pitchesHandler: o.Pitches, teamsHandler: o.Teams, versions: o.AppVersions}
 	// RequestInfo — User-Agent запроса в ctx операций identity (strict-сервер его не передаёт)
 	strict := oapi.NewStrictHandlerWithOptions(srv, []oapi.StrictMiddlewareFunc{identityhttp.RequestInfo}, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErr,

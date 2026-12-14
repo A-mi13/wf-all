@@ -557,7 +557,9 @@ GeoCountry:
       type: integer
       minimum: 1
       maximum: 120
-      description: Возраст совершеннолетия, полных лет — с него капитанство и покупки; не меньше min_signup_age
+      description: >-
+        Возраст совершеннолетия, полных лет — с него покупки; капитанство — с min_signup_age (спека teams §14); не
+        меньше min_signup_age
       example: 18
     is_enabled:
       type: boolean

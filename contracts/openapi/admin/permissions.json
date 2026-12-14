@@ -197,6 +197,21 @@
       "mutating": false
     },
     {
+      "key": "teams.teams.read",
+      "draft": false,
+      "mutating": false
+    },
+    {
+      "key": "teams.teams.moderate",
+      "draft": false,
+      "mutating": true
+    },
+    {
+      "key": "teams.captaincy.decide",
+      "draft": false,
+      "mutating": true
+    },
+    {
       "key": "moderation.reports.read",
       "draft": true,
       "mutating": false

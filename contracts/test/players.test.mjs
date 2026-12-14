@@ -193,7 +193,7 @@ test('public PlayerVisibilityUpdate: public, consent_version 1–32, public_fiel
   ]);
 });
 
-test('public карточки: гостевая без user_id, город обнуляемый, access — own|related|public', () => {
+test('public карточки: гостевая без user_id, город обнуляемый, access — own|related|public|core (план teams 1, R5)', () => {
   const card = pub.components.schemas.PlayerCard;
   const guest = pub.components.schemas.PublicPlayerCard;
   assert.ok(card.required.includes('user_id'));
@@ -207,6 +207,7 @@ test('public карточки: гостевая без user_id, город об�
     assert.equal(s.properties.birth_date, undefined);
   }
   assert.deepEqual([...pub.components.schemas.PlayerCardAccess.enum].sort(), [
+    'core',
     'own',
     'public',
     'related',

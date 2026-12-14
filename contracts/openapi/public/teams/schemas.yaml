@@ -1,0 +1,1505 @@
+# Схемы модуля teams публичного контракта (спека teams §3.2–§3.14, §4, §6.1; план teams 1, R4, R6, R12, R13, R21).
+# Каждая регистрируется в components.schemas корня (../root.yaml). Перечисления открытые (x-extensible-enum): клиент
+# показывает незнакомое значение общим текстом. Возраст и дата рождения людей не приходят никогда — только признаки
+# (fits_age, organizer, no_longer_eligible, причины TeamJoinIneligibility). MatchFormat — общий, в корне.
+
+# --- Перечисления ---
+TeamColor:
+  type: string
+  description: >-
+    Цвет формы из закрытого списка (R12): white — белый, black — чёрный, red — красный, blue — синий, navy — тёмно-синий,
+    sky — голубой, green — зелёный, yellow — жёлтый, orange — оранжевый, purple — фиолетовый, maroon — бордовый, grey —
+    серый. Оттенок для экрана выбирает клиент
+  enum: [white, black, red, blue, navy, sky, green, yellow, orange, purple, maroon, grey]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamColorWhite
+    - TeamColorBlack
+    - TeamColorRed
+    - TeamColorBlue
+    - TeamColorNavy
+    - TeamColorSky
+    - TeamColorGreen
+    - TeamColorYellow
+    - TeamColorOrange
+    - TeamColorPurple
+    - TeamColorMaroon
+    - TeamColorGrey
+TeamStatus:
+  type: string
+  description: >-
+    Статус команды (§4): active — работает; paused — на паузе (pause_reason: состав и история на месте, новых людей
+    нет); archived — распущена (конечный, archive_reason), видна бывшим членам и по прямой ссылке
+  enum: [active, paused, archived]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamStatusActive, TeamStatusPaused, TeamStatusArchived]
+TeamPauseReason:
+  type: string
+  description: >-
+    Причина паузы (§3.11): captain_banned — капитан заблокирован; captain_deleted — капитан удалил аккаунт или в
+    периоде удаления; captain_permit_revoked — у капитана нет живого допуска в городе команды или действует
+    ограничение капитана; captain_away — капитан сам поставил паузу при смене города
+  enum: [captain_banned, captain_deleted, captain_permit_revoked, captain_away]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamPauseCaptainBanned
+    - TeamPauseCaptainDeleted
+    - TeamPauseCaptainPermitRevoked
+    - TeamPauseCaptainAway
+TeamArchiveReason:
+  type: string
+  description: >-
+    Почему команда распущена (§3.13): disbanded — капитан распустил; moderator — модератор отправил в архив;
+    abandoned — капитана нет и других активных членов нет (П9)
+  enum: [disbanded, moderator, abandoned]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamArchiveDisbanded, TeamArchiveModerator, TeamArchiveAbandoned]
+TeamRole:
+  type: string
+  description: 'Роль в команде: captain — капитан; vice — вице-капитан (один); member — игрок состава'
+  enum: [captain, vice, member]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamRoleCaptain, TeamRoleVice, TeamRoleMember]
+TeamMemberStatus:
+  type: string
+  description: >-
+    Статус членства (§4): active — в составе; left — вышел сам или ушёл с командой (leave_reason); removed — удалён
+    капитаном или вице
+  enum: [active, left, removed]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamMemberActive, TeamMemberLeft, TeamMemberRemoved]
+TeamInviteMode:
+  type: string
+  description: >-
+    Режим ссылки-приглашения (Р1): request — по ссылке подаётся заявка, капитан или вице одобряет; direct — сразу в
+    состав
+  enum: [request, direct]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamInviteModeRequest, TeamInviteModeDirect]
+TeamJoinPath:
+  type: string
+  description: >-
+    Как игрок попал в состав: link — по ссылке сразу в состав; request — его заявку приняли; invite — принял
+    приглашение; create — создал команду
+  enum: [link, request, invite, create]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamJoinPathLink, TeamJoinPathRequest, TeamJoinPathInvite, TeamJoinPathCreate]
+TeamJoinIneligibility:
+  type: string
+  description: >-
+    Почему вступить нельзя (поле reasons у 409 teams.join_ineligible, R13): profile_incomplete — не заполнен профиль
+    (основная позиция); too_young — младше нижнего порога команды; too_old — старше верхнего; age_unknown — возраст
+    неизвестен (нет города), а у команды есть пороги; account_restricted — аккаунт заблокирован или в периоде
+    удаления. Полный состав — не причина, а отдельный код teams.roster_full
+  enum: [profile_incomplete, too_young, too_old, age_unknown, account_restricted]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamIneligibleProfileIncomplete
+    - TeamIneligibleTooYoung
+    - TeamIneligibleTooOld
+    - TeamIneligibleAgeUnknown
+    - TeamIneligibleAccountRestricted
+TeamLeaveReason:
+  type: string
+  description: >-
+    Причина конца членства (R13): self — вышел сам; removed — удалён (код — в истории капитана); team_disbanded —
+    капитан распустил команду; team_archived — модератор отправил команду в архив; account_deleted — аккаунт удалён;
+    team_abandoned — команда ушла в архив без капитана (план teams-2)
+  enum: [self, removed, team_disbanded, team_archived, account_deleted, team_abandoned]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamLeaveSelf
+    - TeamLeaveRemoved
+    - TeamLeaveTeamDisbanded
+    - TeamLeaveTeamArchived
+    - TeamLeaveAccountDeleted
+    - TeamLeaveTeamAbandoned
+TeamRemoveReason:
+  type: string
+  description: >-
+    Почему капитан или вице удаляет игрока (R13): inactive — не ходит на игры; conduct — поведение; roster_change —
+    перестановка состава; other — другое. Комментариев нет — только код (Р38)
+  enum: [inactive, conduct, roster_change, other]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamRemoveInactive, TeamRemoveConduct, TeamRemoveRosterChange, TeamRemoveOther]
+TeamDeclineReason:
+  type: string
+  description: >-
+    Почему капитан или вице отклонил заявку (R13): roster_full — состав набран; not_a_fit — не подходит команде;
+    other — другое. Комментариев нет — только код (Р38)
+  enum: [roster_full, not_a_fit, other]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamDeclineRosterFull, TeamDeclineNotAFit, TeamDeclineOther]
+TeamModerationReason:
+  type: string
+  description: >-
+    Причина решения модератора о команде (R13): offensive — оскорбительный текст; personal_data — персональные данные
+    в названии или описании; advertising — реклама; impersonation — выдаёт себя за другую команду или организацию;
+    inactive — команда заброшена; other — другое
+  enum: [offensive, personal_data, advertising, impersonation, inactive, other]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamModerationOffensive
+    - TeamModerationPersonalData
+    - TeamModerationAdvertising
+    - TeamModerationImpersonation
+    - TeamModerationInactive
+    - TeamModerationOther
+TeamRequestStatus:
+  type: string
+  description: >-
+    Статус заявки или приглашения (§4): pending — открыто; accepted — принято (игрок в составе); declined — отклонено;
+    withdrawn — игрок отозвал заявку; cancelled — капитан или вице отменил приглашение, или команда распущена; expired —
+    истёк срок (открытое с прошедшим expires_at приходит expired, R3)
+  enum: [pending, accepted, declined, withdrawn, cancelled, expired]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamRequestPending
+    - TeamRequestAccepted
+    - TeamRequestDeclined
+    - TeamRequestWithdrawn
+    - TeamRequestCancelled
+    - TeamRequestExpired
+TeamRequestSource:
+  type: string
+  description: 'Откуда заявка: request — игрок подал с карточки команды; link — по ссылке-приглашению в режиме request'
+  enum: [request, link]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamRequestSourceRequest, TeamRequestSourceLink]
+TeamJoinOutcomeKind:
+  type: string
+  description: >-
+    Исход вступления (Р55): invitation — приглашение (создано или уже открыто); request — заявка (создана или уже
+    открыта); member — игрок сразу в составе
+  enum: [invitation, request, member]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamJoinOutcomeInvitation, TeamJoinOutcomeRequest, TeamJoinOutcomeMember]
+CaptaincyTransferStatus:
+  type: string
+  description: >-
+    Статус передачи капитанства (§4, план teams-2): pending — ждёт принимающего; accepted — роль перешла; declined —
+    принимающий отказался; cancelled — капитан отменил; expired — истёк срок 7 дней; awaiting_permit — принята, ждёт
+    решения по заявке в капитаны; failed — условия не выполнены при завершении (failure_code); rejected — заявку в
+    капитаны отклонили
+  enum: [pending, accepted, declined, cancelled, expired, awaiting_permit, failed, rejected]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - CaptaincyTransferPending
+    - CaptaincyTransferAccepted
+    - CaptaincyTransferDeclined
+    - CaptaincyTransferCancelled
+    - CaptaincyTransferExpired
+    - CaptaincyTransferAwaitingPermit
+    - CaptaincyTransferFailed
+    - CaptaincyTransferRejected
+TeamCaptaincyClaimBasis:
+  type: string
+  description: >-
+    Основание запроса «капитан пропал» (§3.12): captain_inactive — капитан не заходил больше 60 дней; team_paused —
+    команда на паузе из-за блокировки, удаления или отзыва допуска капитана
+  enum: [captain_inactive, team_paused]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamClaimBasisCaptainInactive, TeamClaimBasisTeamPaused]
+TeamCaptaincyClaimStatus:
+  type: string
+  description: >-
+    Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача);
+    rejected — отклонён; withdrawn — заявитель отозвал
+  enum: [pending, approved, rejected, withdrawn]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamClaimPending
+    - TeamClaimApproved
+    - TeamClaimRejected
+    - TeamClaimWithdrawn
+TeamCaptaincyClaimReason:
+  type: string
+  description: >-
+    Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает;
+    captain_inactive — капитан давно не появлялся; team_stalled — команда стоит, игр нет; other — другое
+  enum: [captain_unreachable, captain_inactive, team_stalled, other]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - TeamClaimReasonCaptainUnreachable
+    - TeamClaimReasonCaptainInactive
+    - TeamClaimReasonTeamStalled
+    - TeamClaimReasonOther
+TeamCaptaincyChoice:
+  type: string
+  description: >-
+    Ответ капитана о команде при смене города (§3.14, Р36): stay_remote — остаюсь капитаном издалека; transfer_to_vice —
+    капитаном станет вице; pause — команда на паузу captain_away
+  enum: [stay_remote, transfer_to_vice, pause]
+  x-extensible-enum: true
+  x-enum-varnames: [TeamChoiceStayRemote, TeamChoiceTransferToVice, TeamChoicePause]
+
+# --- Части ---
+TeamCity:
+  type: object
+  description: Город команды — id, адрес в вебе и название на языке страны города
+  required: [id, slug, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id города
+      example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+    slug:
+      type: string
+      description: Адрес города в вебе
+      example: stavropol
+    name:
+      type: string
+      description: Название города на языке страны
+      example: Ставрополь
+TeamColors:
+  type: object
+  description: Два цвета формы из закрытого списка TeamColor; одинаковые — 422 validation.failed (правило conflict)
+  required: [primary, secondary]
+  additionalProperties: false
+  properties:
+    primary:
+      $ref: '../root.yaml#/components/schemas/TeamColor'
+    secondary:
+      $ref: '../root.yaml#/components/schemas/TeamColor'
+TeamCaptainConsent:
+  type: object
+  description: >-
+    Текст согласия на показ ника капитана (R6): текущая версия и ссылка на текст. Пустая версия — текста нет: выбор не
+    спрашивается, все капитаны скрыты
+  required: [current_version, url]
+  properties:
+    current_version:
+      type: string
+      description: Текущая версия текста; пустая строка — текста нет
+      example: '2026-12-09'
+    url:
+      type: string
+      format: uri
+      nullable: true
+      description: Ссылка на текст согласия (https); null — текста нет
+      example: https://wherefootball.example/legal/captain-visibility
+TeamCaptainVisibility:
+  type: object
+  description: >-
+    Выбор о показе ника капитана (П7): visible — показывать ли; text_version — версия текста согласия, которую видел
+    игрок (getTeamCaptainConsent)
+  required: [visible, text_version]
+  additionalProperties: false
+  properties:
+    visible:
+      type: boolean
+      description: true — ник виден в карточке; false — «Капитан скрыл профиль»
+      example: true
+    text_version:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Версия текста согласия, на которую дан ответ
+      example: '2026-12-09'
+TeamMemberView:
+  type: object
+  description: >-
+    Строка состава по роли смотрящего (§3.8, R21). Скрытый член (hidden: true) приходит только с ролью — без id, ника и
+    прочего. Позиция, номер и дата вступления — только капитану и вице
+  required: [hidden, role]
+  properties:
+    hidden:
+      type: boolean
+      description: >-
+        true — человек скрыт от вас: капитан без живого согласия или несовершеннолетний («Капитан скрыл профиль»)
+      example: false
+    user_id:
+      type: string
+      format: uuid
+      description: Id игрока — карточка getPlayerCard; нет у скрытого
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    nickname:
+      type: string
+      description: Ник игрока; нет у скрытого
+      example: kosta_10
+    role:
+      $ref: '../root.yaml#/components/schemas/TeamRole'
+    organizer:
+      type: boolean
+      description: >-
+        Только у строки капитана: true — капитан сам не проходит пороги команды, в карточке подпись «организатор» (Р45,
+        без возраста)
+      example: false
+    position:
+      type: string
+      nullable: true
+      description: Позиция в команде (значения PlayerPosition); null — не задана; только капитану и вице
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    shirt_number:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Номер на футболке; null — не задан; только капитану и вице
+      example: 10
+    joined_at:
+      type: string
+      format: date-time
+      description: Когда вступил; только капитану и вице
+      example: '2026-12-10T18:30:00Z'
+TeamMembers:
+  type: object
+  description: Состав команды по роли смотрящего (§3.8, R21); период удаления не виден и не считается (Р48)
+  required: [captain, members, hidden_count]
+  properties:
+    captain:
+      $ref: '../root.yaml#/components/schemas/TeamMemberView'
+    members:
+      type: array
+      description: Видимые вам члены состава, кроме капитана, по нику
+      items:
+        $ref: '../root.yaml#/components/schemas/TeamMemberView'
+    hidden_count:
+      type: integer
+      minimum: 0
+      description: Сколько ещё игроков в составе вам не видно («и ещё N игроков»)
+      example: 7
+TeamUserRef:
+  type: object
+  description: Игрок обращения — id и ник; видят капитан и вице команды
+  required: [user_id, nickname]
+  properties:
+    user_id:
+      type: string
+      format: uuid
+      description: Id игрока
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    nickname:
+      type: string
+      description: Ник игрока
+      example: kosta_10
+
+# --- Команда ---
+Team:
+  type: object
+  description: >-
+    Карточка команды (§3.2–§3.8). Поля капитана и вице (over_limit, thresholds_available_at) и капитана
+    (captain_visibility_needed, captain_consent, rename_available_at) остальным приходят false или null
+  required:
+    - id
+    - slug
+    - name
+    - display_name
+    - city
+    - primary_format
+    - roster_limit
+    - min_age
+    - max_age
+    - description
+    - colors
+    - status
+    - pause_reason
+    - archived_at
+    - archive_reason
+    - active_count
+    - recruiting
+    - over_limit
+    - captain
+    - my_role
+    - captain_visibility_needed
+    - captain_consent
+    - rename_available_at
+    - thresholds_available_at
+    - created_at
+    - version
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    slug:
+      type: string
+      description: Текущий адрес команды в вебе (/t/<slug>); прежние тоже открывают команду
+      example: stavropol-byki
+    name:
+      type: string
+      description: Название — как ввёл капитан
+      example: Быки
+    display_name:
+      type: string
+      description: Название с городом на языке страны (Р18); при переименовании города не меняется
+      example: Быки Ставрополь
+    city:
+      $ref: '../root.yaml#/components/schemas/TeamCity'
+    primary_format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    roster_limit:
+      type: integer
+      minimum: 5
+      maximum: 25
+      description: Лимит состава в пределах формата
+      example: 14
+    min_age:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Нижний возрастной порог игроков, полных лет; null — нет
+      example: 18
+    max_age:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Верхний возрастной порог игроков, полных лет; null — нет
+      example: null
+    description:
+      type: string
+      nullable: true
+      description: Описание команды — до 300 символов, одна строка; null — нет
+      example: Играем по средам на «Динамо», ищем вратаря
+    colors:
+      type: object
+      nullable: true
+      description: Цвета формы или null — не заданы
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamColors'
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamStatus'
+    pause_reason:
+      type: string
+      nullable: true
+      description: Причина паузы (значения TeamPauseReason); null — не на паузе
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamPauseReason'
+    archived_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда распущена; null — не распущена
+      example: null
+    archive_reason:
+      type: string
+      nullable: true
+      description: Почему распущена (значения TeamArchiveReason); null — не распущена
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamArchiveReason'
+    active_count:
+      type: integer
+      minimum: 0
+      description: Игроков в составе — активные, без периода удаления (R9)
+      example: 9
+    recruiting:
+      type: boolean
+      description: Есть свободные места до лимита
+      example: true
+    over_limit:
+      type: boolean
+      description: >-
+        Только капитану и вице: активных больше лимита (вернулся игрок после отмены удаления, R9) — новых принять
+        нельзя; остальным false
+      example: false
+    captain:
+      $ref: '../root.yaml#/components/schemas/TeamMemberView'
+    my_role:
+      type: string
+      nullable: true
+      description: Ваша роль в команде (значения TeamRole); null — вы не в составе
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamRole'
+    captain_visibility_needed:
+      type: boolean
+      description: >-
+        Только капитану: true — спросите выбор о показе ника снова (стал совершеннолетним, сменилась версия текста или
+        стал капитаном без согласия, Р43); остальным false
+      example: false
+    captain_consent:
+      type: object
+      nullable: true
+      description: >-
+        Только капитану: текущая версия и ссылка на текст согласия о показе ника (R6) — для экрана выбора; остальным
+        null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamCaptainConsent'
+    rename_available_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Только капитану — когда можно переименовать (раз в 90 дней); null — можно сейчас или вы не капитан
+      example: '2027-03-10T18:30:00Z'
+    thresholds_available_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: >-
+        Только капитану и вице — когда можно снова менять возрастные пороги (раз в сутки, Р46); null — можно сейчас или
+        вы не капитан и не вице
+      example: null
+    created_at:
+      type: string
+      format: date-time
+      description: Когда создана
+      example: '2026-12-10T18:30:00Z'
+    version:
+      type: integer
+      format: int64
+      description: Версия карточки — для правок (409 teams.version_conflict, если устарела)
+      example: 3
+TeamSummary:
+  type: object
+  description: Команда в списке — карточка без капитана, описания и вашей роли
+  required:
+    - id
+    - slug
+    - name
+    - display_name
+    - city
+    - primary_format
+    - roster_limit
+    - min_age
+    - max_age
+    - colors
+    - status
+    - pause_reason
+    - archived_at
+    - archive_reason
+    - active_count
+    - recruiting
+    - over_limit
+    - captain_visibility_needed
+    - captain_consent
+    - rename_available_at
+    - thresholds_available_at
+    - created_at
+    - version
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    slug:
+      type: string
+      description: Текущий адрес команды в вебе
+      example: stavropol-byki
+    name:
+      type: string
+      description: Название
+      example: Быки
+    display_name:
+      type: string
+      description: Название с городом
+      example: Быки Ставрополь
+    city:
+      $ref: '../root.yaml#/components/schemas/TeamCity'
+    primary_format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    roster_limit:
+      type: integer
+      minimum: 5
+      maximum: 25
+      description: Лимит состава
+      example: 14
+    min_age:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Нижний возрастной порог; null — нет
+      example: 18
+    max_age:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Верхний возрастной порог; null — нет
+      example: null
+    colors:
+      type: object
+      nullable: true
+      description: Цвета формы или null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamColors'
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamStatus'
+    pause_reason:
+      type: string
+      nullable: true
+      description: Причина паузы (значения TeamPauseReason); null — не на паузе
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamPauseReason'
+    archived_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда распущена; null — не распущена
+      example: null
+    archive_reason:
+      type: string
+      nullable: true
+      description: Почему распущена (значения TeamArchiveReason); null — не распущена
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamArchiveReason'
+    active_count:
+      type: integer
+      minimum: 0
+      description: Игроков в составе (R9)
+      example: 9
+    recruiting:
+      type: boolean
+      description: Есть свободные места до лимита
+      example: true
+    over_limit:
+      type: boolean
+      description: Только капитану и вице — активных больше лимита; остальным false
+      example: false
+    captain_visibility_needed:
+      type: boolean
+      description: Только капитану — спросить выбор о показе ника снова; остальным false
+      example: false
+    captain_consent:
+      type: object
+      nullable: true
+      description: Только капитану — текст согласия о показе ника (R6); остальным null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamCaptainConsent'
+    rename_available_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Только капитану — когда можно переименовать; иначе null
+      example: null
+    thresholds_available_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Только капитану и вице — когда можно снова менять пороги; иначе null
+      example: null
+    created_at:
+      type: string
+      format: date-time
+      description: Когда создана
+      example: '2026-12-10T18:30:00Z'
+    version:
+      type: integer
+      format: int64
+      description: Версия карточки
+      example: 3
+TeamSummaryList:
+  type: object
+  description: Список команд без страниц
+  required: [items]
+  properties:
+    items:
+      type: array
+      description: Команды по названию
+      items:
+        $ref: '../root.yaml#/components/schemas/TeamSummary'
+TeamSummaryPage:
+  type: object
+  description: Страница команд
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: Команды страницы
+      items:
+        $ref: '../root.yaml#/components/schemas/TeamSummary'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы; null — страниц больше нет
+      example: eyJ2IjoxLCJrIjpbItCR0YvQutC4Il19
+TeamPreview:
+  type: object
+  description: Превью команды гостю по коду ссылки (§3.4) — без людей
+  required: [name, display_name, city_name, primary_format, active_count, min_age, max_age]
+  properties:
+    name:
+      type: string
+      description: Название
+      example: Быки
+    display_name:
+      type: string
+      description: Название с городом
+      example: Быки Ставрополь
+    city_name:
+      type: string
+      description: Название города на языке страны
+      example: Ставрополь
+    primary_format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    active_count:
+      type: integer
+      minimum: 0
+      description: Игроков в составе
+      example: 9
+    min_age:
+      type: integer
+      nullable: true
+      description: Нижний возрастной порог; null — нет
+      example: 18
+    max_age:
+      type: integer
+      nullable: true
+      description: Верхний возрастной порог; null — нет
+      example: null
+
+# --- Тела команды ---
+TeamCreate:
+  type: object
+  description: >-
+    Новая команда (§3.2, §3.3). Город — ваш текущий. captain_visibility — выбор о показе ника: у взрослого обязателен,
+    если текст согласия есть (сервер проверяет, R6); у несовершеннолетнего игнорируется
+  required: [name, primary_format, roster_limit]
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 40
+      description: >-
+        Название — 2–40 символов как ввели; недопустимый текст — 422 validation.failed по body.name (правило content);
+        занято в городе — 409 teams.name_taken
+      example: Быки
+    primary_format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    roster_limit:
+      type: integer
+      minimum: 5
+      maximum: 25
+      description: Лимит состава в пределах формата; вне — 409 teams.roster_limit_invalid
+      example: 14
+    min_age:
+      type: integer
+      minimum: 1
+      maximum: 99
+      description: Нижний порог игроков; не ниже min_signup_age страны города (иначе 422 по body.min_age, правило range)
+      example: 18
+    max_age:
+      type: integer
+      minimum: 1
+      maximum: 99
+      description: Верхний порог игроков; не меньше min_age
+      example: 45
+    description:
+      type: string
+      maxLength: 300
+      description: >-
+        Описание — до 300 символов, одна строка; перевод строки и управляющие символы — правило format, недопустимый
+        текст — правило content (422 по body.description)
+      example: Играем по средам на «Динамо», ищем вратаря
+    colors:
+      $ref: '../root.yaml#/components/schemas/TeamColors'
+    captain_visibility:
+      $ref: '../root.yaml#/components/schemas/TeamCaptainVisibility'
+TeamUpdate:
+  type: object
+  description: >-
+    Правка команды (R4): все поля обязательны, null — очистить необязательное; название — renameTeam. Правила полей —
+    как у TeamCreate
+  required: [version, primary_format, roster_limit, min_age, max_age, description, colors]
+  additionalProperties: false
+  properties:
+    version:
+      type: integer
+      format: int64
+      description: Версия карточки из чтения
+      example: 3
+    primary_format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    roster_limit:
+      type: integer
+      minimum: 5
+      maximum: 25
+      description: Лимит состава в пределах формата и не ниже числа активных
+      example: 16
+    min_age:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Нижний порог; null — снять
+      example: 18
+    max_age:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Верхний порог; null — снять
+      example: null
+    description:
+      type: string
+      nullable: true
+      maxLength: 300
+      description: Описание; null — очистить
+      example: Играем по средам и субботам
+    colors:
+      type: object
+      nullable: true
+      description: Цвета формы; null — очистить
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamColors'
+TeamUpdateResult:
+  type: object
+  description: Итог правки — карточка и кто перестал подходить по новым порогам
+  required: [team, no_longer_eligible]
+  properties:
+    team:
+      $ref: '../root.yaml#/components/schemas/Team'
+    no_longer_eligible:
+      type: array
+      description: >-
+        Id членов состава, которые больше не проходят пороги (только признак, без возраста); капитан и вице не входят
+        (П6); пусто — все подходят или пороги не менялись
+      items:
+        type: string
+        format: uuid
+      example: ['0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90']
+TeamRename:
+  type: object
+  description: Новое название (капитан, раз в 90 дней)
+  required: [name, version]
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 40
+      description: Новое название — 2–40 символов
+      example: Быки-2
+    version:
+      type: integer
+      format: int64
+      description: Версия карточки из чтения
+      example: 3
+TeamDisband:
+  type: object
+  description: Роспуск команды с подтверждением названием
+  required: [version, confirm_name]
+  additionalProperties: false
+  properties:
+    version:
+      type: integer
+      format: int64
+      description: Версия карточки из чтения
+      example: 3
+    confirm_name:
+      type: string
+      minLength: 1
+      maxLength: 40
+      description: Текущее название команды; не совпало — 422 validation.failed по body.confirm_name (правило mismatch)
+      example: Быки
+TeamCaptainVisibilityInput:
+  type: object
+  description: >-
+    Выбор капитана о показе ника (R6): visible: true — с текущей версией текста; visible: false — версия, которую видел
+    игрок (необязательна)
+  required: [visible]
+  additionalProperties: false
+  properties:
+    visible:
+      type: boolean
+      description: true — показывать ник; false — скрыть
+      example: true
+    text_version:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Версия текста согласия из getTeamCaptainConsent; обязательна при visible true
+      example: '2026-12-09'
+TeamMemberUpdate:
+  type: object
+  description: Позиция и номер игрока в команде (R4) — оба поля, null — снять
+  required: [position, shirt_number]
+  additionalProperties: false
+  properties:
+    position:
+      type: string
+      nullable: true
+      description: Позиция (значения PlayerPosition); null — снять
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/PlayerPosition'
+    shirt_number:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 99
+      description: Номер 1–99, уникален среди активных; null — снять
+      example: 10
+TeamMemberRemove:
+  type: object
+  description: Причина удаления игрока
+  required: [reason_code]
+  additionalProperties: false
+  properties:
+    reason_code:
+      $ref: '../root.yaml#/components/schemas/TeamRemoveReason'
+TeamViceInput:
+  type: object
+  description: Назначение, смена или снятие вице-капитана
+  required: [user_id, version]
+  additionalProperties: false
+  properties:
+    user_id:
+      type: string
+      format: uuid
+      nullable: true
+      description: Id активного члена (не капитана); null — снять вице
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    version:
+      type: integer
+      format: int64
+      description: Версия карточки из чтения
+      example: 3
+
+# --- Ссылка-приглашение ---
+TeamInviteLinkCreate:
+  type: object
+  description: Режим новой ссылки
+  required: [mode]
+  additionalProperties: false
+  properties:
+    mode:
+      $ref: '../root.yaml#/components/schemas/TeamInviteMode'
+TeamInviteLink:
+  type: object
+  description: >-
+    Живая ссылка-приглашение с кодом (П8) — видят только капитан и вице. Код не сохраняется в ключах идемпотентности
+    (Р56)
+  required: [code, url, mode, created_at, expires_at]
+  properties:
+    code:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{22}$'
+      description: Код — 22 знака base64url (128 бит случайных)
+      example: Qm9vdHN0cmFwLWNvZGUtMQ
+    url:
+      type: string
+      format: uri
+      nullable: true
+      description: Готовая ссылка для чата (/t/<slug>?invite=<код>); null — адрес веба не настроен, соберите сами
+      example: https://wherefootball.example/t/stavropol-byki?invite=Qm9vdHN0cmFwLWNvZGUtMQ
+    mode:
+      $ref: '../root.yaml#/components/schemas/TeamInviteMode'
+    created_at:
+      type: string
+      format: date-time
+      description: Когда выпущена
+      example: '2026-12-10T18:30:00Z'
+    expires_at:
+      type: string
+      format: date-time
+      description: Когда истечёт (30 дней от выпуска)
+      example: '2027-01-09T18:30:00Z'
+TeamInvitePreview:
+  type: object
+  description: Превью по коду ссылки — команда без людей и режим
+  required: [team, mode, valid]
+  properties:
+    team:
+      $ref: '../root.yaml#/components/schemas/TeamPreview'
+    mode:
+      $ref: '../root.yaml#/components/schemas/TeamInviteMode'
+    valid:
+      type: boolean
+      description: Код действует — в ответе 200 всегда true (недействительный код — 404 teams.invite_invalid)
+      example: true
+TeamJoinByInvite:
+  type: object
+  description: Вступление по коду ссылки
+  required: [code]
+  additionalProperties: false
+  properties:
+    code:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{22}$'
+      description: Код ссылки — 22 знака base64url; другая форма — 400 validation.failed по body.code
+      example: Qm9vdHN0cmFwLWNvZGUtMQ
+    message:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: >-
+        Сообщение капитану к заявке (режим request) — до 200 символов, одна строка; содержимое не проверяется; в режиме
+        direct игнорируется
+      example: Играл в защите за «Факел», свободен по средам
+TeamInvitationCreate:
+  type: object
+  description: Приглашение по точному нику
+  required: [nickname]
+  additionalProperties: false
+  properties:
+    nickname:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: >-
+        Точный ник игрока; поиска по части нет (Р3). Пусто или длиннее 64 — 400 validation.failed; ника нет — 404
+        teams.player_not_found
+      example: kosta_10
+TeamJoinRequestCreate:
+  type: object
+  description: Заявка в команду с необязательным сообщением
+  additionalProperties: false
+  properties:
+    message:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Сообщение капитану — до 200 символов, одна строка; содержимое не проверяется (Р23)
+      example: Играл в защите за «Факел», свободен по средам
+TeamJoinRequestDecline:
+  type: object
+  description: Причина отказа по заявке
+  required: [reason_code]
+  additionalProperties: false
+  properties:
+    reason_code:
+      $ref: '../root.yaml#/components/schemas/TeamDeclineReason'
+
+# --- Обращения и членство ---
+TeamInvitation:
+  type: object
+  description: Приглашение по нику (§3.5)
+  required: [id, team, user, status, created_at, expires_at, decided_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id приглашения
+      example: 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+    team:
+      $ref: '../root.yaml#/components/schemas/TeamSummary'
+    user:
+      type: object
+      nullable: true
+      description: Приглашённый — капитану и вице; приглашённому самому — null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamUserRef'
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamRequestStatus'
+    created_at:
+      type: string
+      format: date-time
+      description: Когда создано
+      example: '2026-12-10T18:30:00Z'
+    expires_at:
+      type: string
+      format: date-time
+      description: Когда истечёт (14 дней)
+      example: '2026-12-24T18:30:00Z'
+    decided_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда закрыто (принято, отклонено, отменено); null — открыто или истекло
+      example: null
+TeamJoinRequest:
+  type: object
+  description: Заявка игрока в команду (§3.6)
+  required:
+    - id
+    - team
+    - user
+    - source
+    - message
+    - fits_age
+    - status
+    - decline_reason
+    - created_at
+    - expires_at
+    - decided_at
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id заявки
+      example: 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+    team:
+      $ref: '../root.yaml#/components/schemas/TeamSummary'
+    user:
+      type: object
+      nullable: true
+      description: Заявитель — капитану и вице; самому заявителю — null
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamUserRef'
+    source:
+      $ref: '../root.yaml#/components/schemas/TeamRequestSource'
+    message:
+      type: string
+      nullable: true
+      description: Сообщение капитану; null — без сообщения
+      example: Играл в защите за «Факел», свободен по средам
+    fits_age:
+      type: boolean
+      nullable: true
+      description: >-
+        Только капитану и вице и только у заявки с source request: проходит ли заявитель пороги сейчас (без возраста,
+        Р27); иначе null
+      example: true
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamRequestStatus'
+    decline_reason:
+      type: string
+      nullable: true
+      description: Причина отказа (значения TeamDeclineReason); null — не отклонена
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamDeclineReason'
+    created_at:
+      type: string
+      format: date-time
+      description: Когда подана
+      example: '2026-12-10T18:30:00Z'
+    expires_at:
+      type: string
+      format: date-time
+      description: Когда истечёт (30 дней)
+      example: '2027-01-09T18:30:00Z'
+    decided_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда закрыта; null — открыта или истекла
+      example: null
+TeamMembership:
+  type: object
+  description: Членство игрока в команде
+  required: [team_id, user_id, role, status, joined_at, left_at, leave_reason]
+  properties:
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    user_id:
+      type: string
+      format: uuid
+      description: Id игрока
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    role:
+      $ref: '../root.yaml#/components/schemas/TeamRole'
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamMemberStatus'
+    joined_at:
+      type: string
+      format: date-time
+      description: Когда вступил
+      example: '2026-12-10T18:30:00Z'
+    left_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда ушёл; null — в составе
+      example: null
+    leave_reason:
+      type: string
+      nullable: true
+      description: Причина ухода (значения TeamLeaveReason); null — в составе
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamLeaveReason'
+TeamJoinOutcome:
+  type: object
+  description: >-
+    Исход вступления (Р55): по outcome приходит ровно одно из invitation, request, membership (R11 — одна схема с
+    необязательными полями, не oneOf). 201 — создано обращение; 200 — членство или уже открытое обращение
+  required: [outcome]
+  properties:
+    outcome:
+      $ref: '../root.yaml#/components/schemas/TeamJoinOutcomeKind'
+    invitation:
+      $ref: '../root.yaml#/components/schemas/TeamInvitation'
+    request:
+      $ref: '../root.yaml#/components/schemas/TeamJoinRequest'
+    membership:
+      $ref: '../root.yaml#/components/schemas/TeamMembership'
+TeamHistoryItem:
+  type: object
+  description: Членство в истории игрока
+  required: [team, role, status, joined_at, left_at, leave_reason]
+  properties:
+    team:
+      $ref: '../root.yaml#/components/schemas/TeamSummary'
+    role:
+      $ref: '../root.yaml#/components/schemas/TeamRole'
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamMemberStatus'
+    joined_at:
+      type: string
+      format: date-time
+      description: Когда вступил
+      example: '2026-12-10T18:30:00Z'
+    left_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда ушёл; null — в составе
+      example: null
+    leave_reason:
+      type: string
+      nullable: true
+      description: Причина ухода (значения TeamLeaveReason); null — в составе
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamLeaveReason'
+TeamHistoryPage:
+  type: object
+  description: Страница истории членств
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: Членства, новые первыми
+      items:
+        $ref: '../root.yaml#/components/schemas/TeamHistoryItem'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы; null — страниц больше нет
+      example: eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+TeamInvitationPage:
+  type: object
+  description: Страница приглашений
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: Приглашения, новые первыми
+      items:
+        $ref: '../root.yaml#/components/schemas/TeamInvitation'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы; null — страниц больше нет
+      example: eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+TeamJoinRequestPage:
+  type: object
+  description: Страница заявок
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: Заявки, новые первыми
+      items:
+        $ref: '../root.yaml#/components/schemas/TeamJoinRequest'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы; null — страниц больше нет
+      example: eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+
+# --- Часть 2 (план teams-2): капитанство ---
+CaptaincyTransfer:
+  type: object
+  description: Передача капитанства (§3.10, план teams-2)
+  required:
+    [
+      id,
+      team_id,
+      from_user_id,
+      to_user_id,
+      status,
+      failure_code,
+      expires_at,
+      created_at,
+      decided_at,
+    ]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id передачи
+      example: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    from_user_id:
+      type: string
+      format: uuid
+      description: Прежний капитан — инициатор
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    to_user_id:
+      type: string
+      format: uuid
+      description: Принимающий — активный член состава
+      example: 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+    status:
+      $ref: '../root.yaml#/components/schemas/CaptaincyTransferStatus'
+    failure_code:
+      type: string
+      nullable: true
+      description: >-
+        Почему передача failed — машинный код (application_withdrawn — заявку в капитаны отозвали; not_member,
+        captain_elsewhere_in_city, banned — условия при завершении); список открытый; null — не failed
+      example: null
+    expires_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Срок открытой передачи (7 дней); null — awaiting_permit (ждёт решения по заявке) или закрыта
+      example: '2026-12-17T18:30:00Z'
+    created_at:
+      type: string
+      format: date-time
+      description: Когда начата
+      example: '2026-12-10T18:30:00Z'
+    decided_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда закрыта; null — открыта
+      example: null
+CaptaincyTransferStart:
+  type: object
+  description: Кому передать капитанство
+  required: [to_user_id]
+  additionalProperties: false
+  properties:
+    to_user_id:
+      type: string
+      format: uuid
+      description: Id активного члена состава
+      example: 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+CaptaincyTransferAccept:
+  type: object
+  description: Принятие капитанства с выбором о показе ника (Р43)
+  additionalProperties: false
+  properties:
+    captain_visibility:
+      $ref: '../root.yaml#/components/schemas/TeamCaptainVisibility'
+TeamCaptaincyClaim:
+  type: object
+  description: Запрос «капитан пропал» (§3.12, план teams-2)
+  required: [id, team_id, basis, reason_code, status, created_at, decided_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id запроса
+      example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    basis:
+      $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimBasis'
+    reason_code:
+      $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimReason'
+    status:
+      $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimStatus'
+    created_at:
+      type: string
+      format: date-time
+      description: Когда подан
+      example: '2026-12-10T18:30:00Z'
+    decided_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: Когда решён или отозван; null — открыт
+      example: null
+TeamCaptaincyClaimCreate:
+  type: object
+  description: Запрос «капитан пропал» с причиной и выбором о показе ника (Р43)
+  required: [reason_code]
+  additionalProperties: false
+  properties:
+    reason_code:
+      $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimReason'
+    captain_visibility:
+      $ref: '../root.yaml#/components/schemas/TeamCaptainVisibility'
+TeamCaptaincy:
+  type: object
+  description: Открытая передача и открытый запрос «капитан пропал» команды
+  required: [transfer, claim]
+  properties:
+    transfer:
+      type: object
+      nullable: true
+      description: Открытая передача (pending или awaiting_permit); null — нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/CaptaincyTransfer'
+    claim:
+      type: object
+      nullable: true
+      description: Открытый запрос «капитан пропал»; null — нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaim'
+CityChangeVice:
+  type: object
+  description: Вице команды при смене города капитаном
+  required: [user_id, available]
+  properties:
+    user_id:
+      type: string
+      format: uuid
+      description: Id вице-капитана
+      example: 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+    available:
+      type: boolean
+      description: Может ли вице стать капитаном (функция Р53) — доступен ли ответ transfer_to_vice
+      example: true
+CityChangeTeam:
+  type: object
+  description: Команда, где вы капитан в текущем городе
+  required: [team_id, name, vice]
+  properties:
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    name:
+      type: string
+      description: Название команды
+      example: Быки
+    vice:
+      type: object
+      nullable: true
+      description: Вице команды; null — вице нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/CityChangeVice'
+CityChangePreview:
+  type: object
+  description: Что нужно ответить по командам при смене города (§3.14)
+  required: [captain_of, choices_required]
+  properties:
+    captain_of:
+      type: array
+      description: Команды, где вы капитан в текущем городе
+      items:
+        $ref: '../root.yaml#/components/schemas/CityChangeTeam'
+    choices_required:
+      type: boolean
+      description: true — changeMyCity потребует ответ на каждую команду из captain_of
+      example: true
+CityChangeChoice:
+  type: object
+  description: Ответ по одной команде
+  required: [team_id, choice]
+  additionalProperties: false
+  properties:
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды из previewCityChange
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    choice:
+      $ref: '../root.yaml#/components/schemas/TeamCaptaincyChoice'
+CityChangeInput:
+  type: object
+  description: Новый город и ответы по командам, где вы капитан
+  required: [city_id, captaincy_choices]
+  additionalProperties: false
+  properties:
+    city_id:
+      type: string
+      format: uuid
+      description: Id нового города
+      example: 7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d
+    captaincy_choices:
+      type: array
+      maxItems: 50
+      description: Ответ на каждую команду из previewCityChange; команд нет — пустой список
+      items:
+        $ref: '../root.yaml#/components/schemas/CityChangeChoice'

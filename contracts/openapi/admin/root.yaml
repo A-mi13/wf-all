@@ -97,6 +97,10 @@ tags:
     description: >-
       Справочник полей в админке — очередь новых полей, правок, новых фото и жалоб на фото; карточка поля с автором,
       флагами и похожими; публикация, отклонение, правка, закрытие, слияние дублей вдвоём; решения по фото
+  - name: teams
+    description: >-
+      Команды в админке — таблица с поиском и фильтрами, карточка с составом и историей адресов, очистка описания,
+      принудительное переименование и архив с причиной; часть 2 — запросы «капитан пропал» (план teams-2)
   - name: platform
     description: >-
       Механизмы платформы админки — журнал действий, подтверждения вдвоём, версии нативного
@@ -286,6 +290,22 @@ paths:
     $ref: './pitches/paths.yaml#/pitch-photo-reports'
   /v1/pitches/{pitchId}/photos/{photoId}/reports/dismiss:
     $ref: './pitches/paths.yaml#/pitch-photo-reports-dismiss'
+  /v1/teams:
+    $ref: './teams/paths.yaml#/teams'
+  /v1/teams/{teamId}:
+    $ref: './teams/paths.yaml#/team'
+  /v1/teams/{teamId}/clear-description:
+    $ref: './teams/paths.yaml#/team-clear-description'
+  /v1/teams/{teamId}/force-rename:
+    $ref: './teams/paths.yaml#/team-force-rename'
+  /v1/teams/{teamId}/archive:
+    $ref: './teams/paths.yaml#/team-archive'
+  /v1/captaincy-claims:
+    $ref: './teams/paths.yaml#/captaincy-claims'
+  /v1/captaincy-claims/{claimId}/approve:
+    $ref: './teams/paths.yaml#/captaincy-claim-approve'
+  /v1/captaincy-claims/{claimId}/reject:
+    $ref: './teams/paths.yaml#/captaincy-claim-reject'
 components:
   securitySchemes:
     session:
@@ -449,6 +469,24 @@ components:
         type: string
         format: uuid
       example: 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      description: Id команды
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    TeamCaptaincyClaimId:
+      name: claimId
+      in: path
+      required: true
+      description: Id запроса «капитан пропал»
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
     Cursor:
       name: cursor
       in: query
@@ -1077,3 +1115,56 @@ components:
       $ref: './pitches/schemas.yaml#/PitchPhotoReviewRequest'
     PitchPhotoReportsDismissRequest:
       $ref: './pitches/schemas.yaml#/PitchPhotoReportsDismissRequest'
+    # teams
+    TeamColor:
+      $ref: './teams/schemas.yaml#/TeamColor'
+    TeamStatus:
+      $ref: './teams/schemas.yaml#/TeamStatus'
+    TeamPauseReason:
+      $ref: './teams/schemas.yaml#/TeamPauseReason'
+    TeamArchiveReason:
+      $ref: './teams/schemas.yaml#/TeamArchiveReason'
+    TeamRole:
+      $ref: './teams/schemas.yaml#/TeamRole'
+    TeamModerationReason:
+      $ref: './teams/schemas.yaml#/TeamModerationReason'
+    TeamCaptaincyClaimBasis:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimBasis'
+    TeamCaptaincyClaimStatus:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimStatus'
+    TeamCaptaincyClaimReason:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimReason'
+    TeamCity:
+      $ref: './teams/schemas.yaml#/TeamCity'
+    TeamColors:
+      $ref: './teams/schemas.yaml#/TeamColors'
+    TeamCaptaincyClaimRejectReason:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimRejectReason'
+    AdminTeamCaptain:
+      $ref: './teams/schemas.yaml#/AdminTeamCaptain'
+    AdminTeamMember:
+      $ref: './teams/schemas.yaml#/AdminTeamMember'
+    AdminTeamSlug:
+      $ref: './teams/schemas.yaml#/AdminTeamSlug'
+    AdminTeam:
+      $ref: './teams/schemas.yaml#/AdminTeam'
+    AdminTeamSummaryCaptain:
+      $ref: './teams/schemas.yaml#/AdminTeamSummaryCaptain'
+    AdminTeamSummary:
+      $ref: './teams/schemas.yaml#/AdminTeamSummary'
+    AdminTeamPage:
+      $ref: './teams/schemas.yaml#/AdminTeamPage'
+    AdminTeamClearDescription:
+      $ref: './teams/schemas.yaml#/AdminTeamClearDescription'
+    AdminTeamForceRename:
+      $ref: './teams/schemas.yaml#/AdminTeamForceRename'
+    AdminTeamArchive:
+      $ref: './teams/schemas.yaml#/AdminTeamArchive'
+    AdminCaptaincyClaimant:
+      $ref: './teams/schemas.yaml#/AdminCaptaincyClaimant'
+    AdminCaptaincyClaim:
+      $ref: './teams/schemas.yaml#/AdminCaptaincyClaim'
+    AdminCaptaincyClaimPage:
+      $ref: './teams/schemas.yaml#/AdminCaptaincyClaimPage'
+    AdminCaptaincyClaimReject:
+      $ref: './teams/schemas.yaml#/AdminCaptaincyClaimReject'

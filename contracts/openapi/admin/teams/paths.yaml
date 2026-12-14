@@ -1,0 +1,342 @@
+# Операции модуля teams контракта admin (спека teams §7.2): список и карточка команды, очистка описания,
+# принудительное переименование и архив (часть 1); запросы «капитан пропал» и решения по ним (часть 2, план teams-2: до
+# реализации — 501 http.not_implemented, первая строка описания — «Ещё не построено»). Тег teams — реализует
+# internal/teams/admin (встроен в internal/httpapi/admin.Server). Город команды не в пути: скоуп модератора (право
+# scoped) проверяет сценарий — команда чужого города — 404 teams.not_found. Решения требуют версию команды
+# (409 teams.version_conflict — «Данные устарели», перечитать).
+
+teams:
+  get:
+    operationId: listTeams
+    tags: [teams]
+    x-permission: teams.teams.read
+    x-error-codes: [validation.failed]
+    summary: Команды
+    description: |
+      Таблица раздела «Команды»: поиск по названию, фильтры города и статуса, по названию, у тёзок — по id. Модератору —
+      только его города (чужой город фильтра — пустая страница).
+
+      Коды ошибок: 400 `validation.failed` по `query.q` — `q` пуст после нормализации; по `query.cursor` — курсор
+      негодный.
+    parameters:
+      - name: city_id
+        in: query
+        required: false
+        description: Только команды этого города; без параметра — все доступные вам города
+        schema:
+          type: string
+          format: uuid
+        example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+      - name: q
+        in: query
+        required: false
+        description: >-
+          Подстрока названия без учёта регистра, ё/е и латинских двойников кириллицы; пустая после нормализации — 400
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+        example: быки
+      - name: status
+        in: query
+        required: false
+        description: Только команды с этим статусом; без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/TeamStatus'
+        example: active
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница команд
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminTeamPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team:
+  get:
+    operationId: getTeam
+    tags: [teams]
+    x-permission: teams.teams.read
+    x-error-codes: [teams.not_found]
+    summary: Карточка команды
+    description: |
+      Карточка команды для сотрудника (§7.2, §7.3): поля, капитан, весь состав с никами (в том числе скрытые и в
+      периоде удаления — с пометкой `hidden`), позиции и номера — без возраста; история адресов (`slug_history`,
+      R16), открытые заявки и приглашения — числом, есть ли живая ссылка, `can_moderate` — можно ли действовать.
+
+      Коды ошибок: 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+    responses:
+      '200':
+        description: Карточка команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminTeam'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-clear-description:
+  post:
+    operationId: clearTeamDescription
+    tags: [teams]
+    x-permission: teams.teams.moderate
+    x-error-codes: [teams.not_found, teams.self_action, teams.version_conflict, validation.failed]
+    summary: Очистить описание команды
+    description: |
+      Модератор своего города стирает описание команды с кодом причины (Р8, §7.2). Событие `teams.updated`
+      (`source: moderator`), запись в журнал действий — код причины и версия, без текста (Р38). Ответ — карточка.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+      - 409 `teams.self_action` — ваша связанная учётка игрока — активный член этой команды (U5): решит другой
+        сотрудник.
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения: перечитайте карточку.
+      - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `TeamModerationReason`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Причина и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/AdminTeamClearDescription'
+    responses:
+      '200':
+        description: Карточка без описания
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminTeam'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-force-rename:
+  post:
+    operationId: forceRenameTeam
+    tags: [teams]
+    x-permission: teams.teams.moderate
+    x-error-codes:
+      - teams.not_found
+      - teams.self_action
+      - teams.version_conflict
+      - teams.name_taken
+      - validation.failed
+    summary: Переименовать команду принудительно
+    description: |
+      Модератор своего города переименовывает команду с кодом причины (Р8, R16): лимит 90 дней к модератору не
+      применяется, но ставит отметку переименования — капитан не вернёт название сразу. Прежний адрес остаётся в
+      истории и открывает команду. Событие `teams.renamed` (`source: moderator`), в журнале — код причины и версия,
+      без названий (Р38). Ответ — карточка.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+      - 409 `teams.self_action` — ваша связанная учётка игрока — активный член этой команды (U5).
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+      - 409 `teams.name_taken` — такое название уже есть в городе.
+      - 422 `validation.failed` по `body.name` — длина 2–40 (`length`) или недопустимый текст (`content`); 400 — причина
+        вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Новое название, причина и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/AdminTeamForceRename'
+    responses:
+      '200':
+        description: Карточка с новым названием
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminTeam'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-archive:
+  post:
+    operationId: archiveTeam
+    tags: [teams]
+    x-permission: teams.teams.moderate
+    x-error-codes: [teams.not_found, teams.self_action, teams.version_conflict, validation.failed]
+    summary: Отправить команду в архив
+    description: |
+      Модератор своего города распускает команду с кодом причины (П9, §3.13): `archived`, `archive_reason: moderator`,
+      открытые заявки, приглашения и ссылка закрываются, активные члены выходят с причиной `team_archived`. Уже в
+      архиве — `200` с текущей карточкой. Событие `teams.disbanded`, в журнале — код причины и версия. Ответ —
+      карточка.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+      - 409 `teams.self_action` — ваша связанная учётка игрока — активный член этой команды (U5).
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+      - 400 `validation.failed` по `body.reason_code` — причина вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Причина и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/AdminTeamArchive'
+    responses:
+      '200':
+        description: Карточка команды в архиве
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminTeam'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+# --- Часть 2 (план teams-2): запросы «капитан пропал» ---
+
+captaincy-claims:
+  get:
+    operationId: listCaptaincyClaims
+    tags: [teams]
+    x-permission: teams.teams.read
+    x-error-codes: [validation.failed]
+    summary: Запросы капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал», старые первыми. Модератору — только его города.
+
+      Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный.
+    parameters:
+      - name: city_id
+        in: query
+        required: false
+        description: Только запросы команд этого города; без параметра — все доступные вам города
+        schema:
+          type: string
+          format: uuid
+        example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+      - name: status
+        in: query
+        required: false
+        description: Только запросы с этим статусом; без параметра — открытые (pending)
+        schema:
+          $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimStatus'
+        example: pending
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница запросов
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminCaptaincyClaimPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+captaincy-claim-approve:
+  post:
+    operationId: approveCaptaincyClaim
+    tags: [teams]
+    x-permission: teams.captaincy.decide
+    x-error-codes: [teams.not_found, teams.request_closed, teams.self_action, teams.transfer_exists]
+    summary: Одобрить запрос капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
+      станет, только подтвердив её в приложении. Ответ — запрос `approved`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — запроса нет или команда в чужом для модератора городе.
+      - 409 `teams.request_closed` — запрос уже решён или отозван.
+      - 409 `teams.self_action` — ваша связанная учётка игрока — член этой команды (U5).
+      - 409 `teams.transfer_exists` — у команды уже есть открытая передача.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamCaptaincyClaimId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    responses:
+      '200':
+        description: Запрос одобрен
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminCaptaincyClaim'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+captaincy-claim-reject:
+  post:
+    operationId: rejectCaptaincyClaim
+    tags: [teams]
+    x-permission: teams.captaincy.decide
+    x-error-codes: [teams.not_found, teams.request_closed, teams.self_action, validation.failed]
+    summary: Отклонить запрос капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — запроса нет или команда в чужом для модератора городе.
+      - 409 `teams.request_closed` — запрос уже решён или отозван.
+      - 409 `teams.self_action` — ваша связанная учётка игрока — член этой команды (U5).
+      - 400 `validation.failed` по `body.reason_code` — причина вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamCaptaincyClaimId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Причина отказа
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/AdminCaptaincyClaimReject'
+    responses:
+      '200':
+        description: Запрос отклонён
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminCaptaincyClaim'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

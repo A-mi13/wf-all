@@ -2244,6 +2244,223 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Команды
+         * @description Таблица раздела «Команды»: поиск по названию, фильтры города и статуса, по названию, у тёзок — по id. Модератору —
+         *     только его города (чужой город фильтра — пустая страница).
+         *
+         *     Коды ошибок: 400 `validation.failed` по `query.q` — `q` пуст после нормализации; по `query.cursor` — курсор
+         *     негодный.
+         */
+        get: operations["listTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Карточка команды
+         * @description Карточка команды для сотрудника (§7.2, §7.3): поля, капитан, весь состав с никами (в том числе скрытые и в
+         *     периоде удаления — с пометкой `hidden`), позиции и номера — без возраста; история адресов (`slug_history`,
+         *     R16), открытые заявки и приглашения — числом, есть ли живая ссылка, `can_moderate` — можно ли действовать.
+         *
+         *     Коды ошибок: 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+         */
+        get: operations["getTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/clear-description": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Очистить описание команды
+         * @description Модератор своего города стирает описание команды с кодом причины (Р8, §7.2). Событие `teams.updated`
+         *     (`source: moderator`), запись в журнал действий — код причины и версия, без текста (Р38). Ответ — карточка.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+         *     - 409 `teams.self_action` — ваша связанная учётка игрока — активный член этой команды (U5): решит другой
+         *       сотрудник.
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения: перечитайте карточку.
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `TeamModerationReason`.
+         */
+        post: operations["clearTeamDescription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/force-rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Переименовать команду принудительно
+         * @description Модератор своего города переименовывает команду с кодом причины (Р8, R16): лимит 90 дней к модератору не
+         *     применяется, но ставит отметку переименования — капитан не вернёт название сразу. Прежний адрес остаётся в
+         *     истории и открывает команду. Событие `teams.renamed` (`source: moderator`), в журнале — код причины и версия,
+         *     без названий (Р38). Ответ — карточка.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+         *     - 409 `teams.self_action` — ваша связанная учётка игрока — активный член этой команды (U5).
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+         *     - 409 `teams.name_taken` — такое название уже есть в городе.
+         *     - 422 `validation.failed` по `body.name` — длина 2–40 (`length`) или недопустимый текст (`content`); 400 — причина
+         *       вне перечисления.
+         */
+        post: operations["forceRenameTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить команду в архив
+         * @description Модератор своего города распускает команду с кодом причины (П9, §3.13): `archived`, `archive_reason: moderator`,
+         *     открытые заявки, приглашения и ссылка закрываются, активные члены выходят с причиной `team_archived`. Уже в
+         *     архиве — `200` с текущей карточкой. Событие `teams.disbanded`, в журнале — код причины и версия. Ответ —
+         *     карточка.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
+         *     - 409 `teams.self_action` — ваша связанная учётка игрока — активный член этой команды (U5).
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления.
+         */
+        post: operations["archiveTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/captaincy-claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Запросы капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал», старые первыми. Модератору — только его города.
+         *
+         *     Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный.
+         */
+        get: operations["listCaptaincyClaims"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/captaincy-claims/{claimId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Одобрить запрос капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
+         *     станет, только подтвердив её в приложении. Ответ — запрос `approved`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — запроса нет или команда в чужом для модератора городе.
+         *     - 409 `teams.request_closed` — запрос уже решён или отозван.
+         *     - 409 `teams.self_action` — ваша связанная учётка игрока — член этой команды (U5).
+         *     - 409 `teams.transfer_exists` — у команды уже есть открытая передача.
+         */
+        post: operations["approveCaptaincyClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/captaincy-claims/{claimId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отклонить запрос капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — запроса нет или команда в чужом для модератора городе.
+         *     - 409 `teams.request_closed` — запрос уже решён или отозван.
+         *     - 409 `teams.self_action` — ваша связанная учётка игрока — член этой команды (U5).
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления.
+         */
+        post: operations["rejectCaptaincyClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3283,7 +3500,7 @@ export interface components {
              */
             min_signup_age: number;
             /**
-             * @description Возраст совершеннолетия, полных лет — с него капитанство и покупки; не меньше min_signup_age
+             * @description Возраст совершеннолетия, полных лет — с него покупки; капитанство — с min_signup_age (спека teams §14); не меньше min_signup_age
              * @example 18
              */
             age_of_majority: number;
@@ -5516,6 +5733,424 @@ export interface components {
              */
             reported_until: string;
         };
+        /**
+         * @description Цвет формы из закрытого списка (R12): white — белый, black — чёрный, red — красный, blue — синий, navy — тёмно-синий, sky — голубой, green — зелёный, yellow — жёлтый, orange — оранжевый, purple — фиолетовый, maroon — бордовый, grey — серый. Оттенок для экрана выбирает клиент
+         * @enum {string}
+         */
+        TeamColor: "white" | "black" | "red" | "blue" | "navy" | "sky" | "green" | "yellow" | "orange" | "purple" | "maroon" | "grey";
+        /**
+         * @description Статус команды (§4): active — работает; paused — на паузе (pause_reason: состав и история на месте, новых людей нет); archived — распущена (конечный, archive_reason), видна бывшим членам и по прямой ссылке
+         * @enum {string}
+         */
+        TeamStatus: "active" | "paused" | "archived";
+        /**
+         * @description Причина паузы (§3.11): captain_banned — капитан заблокирован; captain_deleted — капитан удалил аккаунт или в периоде удаления; captain_permit_revoked — у капитана нет живого допуска в городе команды или действует ограничение капитана; captain_away — капитан сам поставил паузу при смене города
+         * @enum {string}
+         */
+        TeamPauseReason: "captain_banned" | "captain_deleted" | "captain_permit_revoked" | "captain_away";
+        /**
+         * @description Почему команда распущена (§3.13): disbanded — капитан распустил; moderator — модератор отправил в архив; abandoned — капитана нет и других активных членов нет (П9)
+         * @enum {string}
+         */
+        TeamArchiveReason: "disbanded" | "moderator" | "abandoned";
+        /**
+         * @description Роль в команде: captain — капитан; vice — вице-капитан (один); member — игрок состава
+         * @enum {string}
+         */
+        TeamRole: "captain" | "vice" | "member";
+        /**
+         * @description Причина решения модератора о команде (R13): offensive — оскорбительный текст; personal_data — персональные данные в названии или описании; advertising — реклама; impersonation — выдаёт себя за другую команду или организацию; inactive — команда заброшена; other — другое
+         * @enum {string}
+         */
+        TeamModerationReason: "offensive" | "personal_data" | "advertising" | "impersonation" | "inactive" | "other";
+        /**
+         * @description Основание запроса «капитан пропал» (§3.12): captain_inactive — капитан не заходил больше 60 дней; team_paused — команда на паузе из-за блокировки, удаления или отзыва допуска капитана
+         * @enum {string}
+         */
+        TeamCaptaincyClaimBasis: "captain_inactive" | "team_paused";
+        /**
+         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — заявитель отозвал
+         * @enum {string}
+         */
+        TeamCaptaincyClaimStatus: "pending" | "approved" | "rejected" | "withdrawn";
+        /**
+         * @description Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает; captain_inactive — капитан давно не появлялся; team_stalled — команда стоит, игр нет; other — другое
+         * @enum {string}
+         */
+        TeamCaptaincyClaimReason: "captain_unreachable" | "captain_inactive" | "team_stalled" | "other";
+        /** @description Город команды — id, адрес в вебе и название на языке страны города */
+        TeamCity: {
+            /**
+             * Format: uuid
+             * @description Id города
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            id: string;
+            /**
+             * @description Адрес города в вебе
+             * @example stavropol
+             */
+            slug: string;
+            /**
+             * @description Название города на языке страны
+             * @example Ставрополь
+             */
+            name: string;
+        };
+        /** @description Два цвета формы из закрытого списка TeamColor; одинаковые — 422 validation.failed (правило conflict) */
+        TeamColors: {
+            primary: components["schemas"]["TeamColor"];
+            secondary: components["schemas"]["TeamColor"];
+        };
+        /**
+         * @description Почему модератор отклонил запрос «капитан пропал»: captain_active — капитан на связи и ведёт команду; not_eligible — заявитель не может принять команду; insufficient_info — мало сведений; other — другое
+         * @enum {string}
+         */
+        TeamCaptaincyClaimRejectReason: "captain_active" | "not_eligible" | "insufficient_info" | "other";
+        /** @description Капитан команды для сотрудника — id, ник и признак удалённой учётки («надгробие», Р39) */
+        AdminTeamCaptain: {
+            /**
+             * Format: uuid
+             * @description Id учётки капитана
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            /**
+             * @description Ник капитана (у удалённой учётки — псевдоним)
+             * @example kosta_10
+             */
+            nickname: string;
+            /**
+             * @description true — учётка капитана удалена
+             * @example false
+             */
+            deleted: boolean;
+        };
+        /** @description Строка состава для сотрудника — весь активный состав с никами, без возраста */
+        AdminTeamMember: {
+            /**
+             * Format: uuid
+             * @description Id игрока
+             * @example 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+             */
+            user_id: string;
+            /**
+             * @description Ник игрока
+             * @example dima_gk
+             */
+            nickname: string;
+            role: components["schemas"]["TeamRole"];
+            /** @description Позиция в команде (значения PlayerPosition); null — не задана */
+            position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /**
+             * @description Номер на футболке; null — не задан
+             * @example 1
+             */
+            shirt_number: number | null;
+            /**
+             * Format: date-time
+             * @description Когда вступил
+             * @example 2026-12-10T18:30:00Z
+             */
+            joined_at: string;
+            /**
+             * @description true — игрок в периоде удаления аккаунта (игрокам не виден и не считается в составе, Р48)
+             * @example false
+             */
+            hidden: boolean;
+        };
+        /** @description Адрес команды из истории (R16) — прежние названия не хранятся, только адреса */
+        AdminTeamSlug: {
+            /**
+             * @description Адрес в вебе
+             * @example stavropol-byki
+             */
+            slug: string;
+            /**
+             * Format: date-time
+             * @description Когда адрес появился (создание или переименование)
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+        };
+        /** @description Карточка команды для сотрудника (§7.2, §7.3) */
+        AdminTeam: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            id: string;
+            /**
+             * @description Текущий адрес команды в вебе
+             * @example stavropol-byki
+             */
+            slug: string;
+            /**
+             * @description Название
+             * @example Быки
+             */
+            name: string;
+            /**
+             * @description Название с городом
+             * @example Быки Ставрополь
+             */
+            display_name: string;
+            city: components["schemas"]["TeamCity"];
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Лимит состава
+             * @example 14
+             */
+            roster_limit: number;
+            /**
+             * @description Нижний возрастной порог игроков; null — нет
+             * @example 18
+             */
+            min_age: number | null;
+            /**
+             * @description Верхний возрастной порог игроков; null — нет
+             * @example null
+             */
+            max_age: number | null;
+            /**
+             * @description Описание команды; null — нет или очищено
+             * @example Играем по средам на «Динамо», ищем вратаря
+             */
+            description: string | null;
+            /** @description Цвета формы или null */
+            colors: components["schemas"]["TeamColors"] | null;
+            status: components["schemas"]["TeamStatus"];
+            /** @description Причина паузы (значения TeamPauseReason); null — не на паузе */
+            pause_reason: (string & components["schemas"]["TeamPauseReason"]) | null;
+            /**
+             * Format: date-time
+             * @description Когда распущена; null — не распущена
+             * @example null
+             */
+            archived_at: string | null;
+            /** @description Почему распущена (значения TeamArchiveReason); null — не распущена */
+            archive_reason: (string & components["schemas"]["TeamArchiveReason"]) | null;
+            /**
+             * @description Игроков в составе — активные без периода удаления (R9)
+             * @example 9
+             */
+            active_count: number;
+            /**
+             * @description Есть свободные места до лимита
+             * @example true
+             */
+            recruiting: boolean;
+            captain: components["schemas"]["AdminTeamCaptain"];
+            /** @description Весь активный состав, включая капитана, по нику */
+            members: components["schemas"]["AdminTeamMember"][];
+            /** @description Все адреса команды, включая текущий, новые первыми (R16) */
+            slug_history: components["schemas"]["AdminTeamSlug"][];
+            /**
+             * @description Открытых заявок в команду
+             * @example 2
+             */
+            open_requests: number;
+            /**
+             * @description Открытых приглашений по нику
+             * @example 1
+             */
+            open_invitations: number;
+            /**
+             * @description Есть живая ссылка-приглашение (код сотруднику не показывается)
+             * @example true
+             */
+            link_active: boolean;
+            /**
+             * @description Есть ли у вас право действовать над этой командой (teams.teams.moderate в её городе) — показывать ли кнопки; решает всё равно сервер
+             * @example true
+             */
+            can_moderate: boolean;
+            /**
+             * Format: date-time
+             * @description Когда создана
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Версия команды — для решений (409 teams.version_conflict, если устарела)
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Капитан в строке таблицы — ник и признак удалённой учётки */
+        AdminTeamSummaryCaptain: {
+            /**
+             * @description Ник капитана (у удалённой учётки — псевдоним)
+             * @example kosta_10
+             */
+            nickname: string;
+            /**
+             * @description true — учётка капитана удалена
+             * @example false
+             */
+            deleted: boolean;
+        };
+        /** @description Команда в таблице раздела «Команды» */
+        AdminTeamSummary: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            id: string;
+            /**
+             * @description Название
+             * @example Быки
+             */
+            name: string;
+            /**
+             * @description Название с городом
+             * @example Быки Ставрополь
+             */
+            display_name: string;
+            /**
+             * Format: uuid
+             * @description Id города команды
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            city_id: string;
+            /**
+             * @description Название города на языке страны
+             * @example Ставрополь
+             */
+            city_name: string;
+            status: components["schemas"]["TeamStatus"];
+            captain: components["schemas"]["AdminTeamSummaryCaptain"];
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Игроков в составе (R9)
+             * @example 9
+             */
+            active_count: number;
+        };
+        /** @description Страница команд */
+        AdminTeamPage: {
+            /** @description Команды по названию */
+            items: components["schemas"]["AdminTeamSummary"][];
+            /**
+             * @description Курсор следующей страницы; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbItCR0YvQutC4Il19
+             */
+            next_cursor: string | null;
+        };
+        /** @description Очистка описания команды модератором */
+        AdminTeamClearDescription: {
+            reason_code: components["schemas"]["TeamModerationReason"];
+            /**
+             * Format: int64
+             * @description Версия команды из карточки
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Принудительное переименование команды модератором (без лимита 90 дней) */
+        AdminTeamForceRename: {
+            /**
+             * @description Новое название — 2–40 символов
+             * @example Команда 1
+             */
+            name: string;
+            reason_code: components["schemas"]["TeamModerationReason"];
+            /**
+             * Format: int64
+             * @description Версия команды из карточки
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Архив команды модератором (П9) */
+        AdminTeamArchive: {
+            reason_code: components["schemas"]["TeamModerationReason"];
+            /**
+             * Format: int64
+             * @description Версия команды из карточки
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Заявитель запроса «капитан пропал» */
+        AdminCaptaincyClaimant: {
+            /**
+             * Format: uuid
+             * @description Id заявителя
+             * @example 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+             */
+            user_id: string;
+            /**
+             * @description Ник заявителя
+             * @example dima_gk
+             */
+            nickname: string;
+            role: components["schemas"]["TeamRole"];
+        };
+        /** @description Запрос «капитан пропал» для модератора (§3.12, §7.3) */
+        AdminCaptaincyClaim: {
+            /**
+             * Format: uuid
+             * @description Id запроса
+             * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+            /**
+             * @description Название команды с городом
+             * @example Быки Ставрополь
+             */
+            team_name: string;
+            /**
+             * Format: uuid
+             * @description Id города команды
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            city_id: string;
+            claimant: components["schemas"]["AdminCaptaincyClaimant"];
+            basis: components["schemas"]["TeamCaptaincyClaimBasis"];
+            reason_code: components["schemas"]["TeamCaptaincyClaimReason"];
+            status: components["schemas"]["TeamCaptaincyClaimStatus"];
+            /**
+             * Format: date-time
+             * @description Когда подан
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Когда решён или отозван; null — открыт
+             * @example null
+             */
+            decided_at: string | null;
+            /**
+             * @description Подпись решившего сотрудника; null — не решён
+             * @example Ольга В. (модератор)
+             */
+            decided_by_label: string | null;
+        };
+        /** @description Страница запросов «капитан пропал» */
+        AdminCaptaincyClaimPage: {
+            /** @description Запросы, старые первыми */
+            items: components["schemas"]["AdminCaptaincyClaim"][];
+            /**
+             * @description Курсор следующей страницы; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+             */
+            next_cursor: string | null;
+        };
+        /** @description Отказ по запросу «капитан пропал» */
+        AdminCaptaincyClaimReject: {
+            reason_code: components["schemas"]["TeamCaptaincyClaimRejectReason"];
+        };
     };
     responses: {
         /** @description Ошибка в формате RFC 9457 */
@@ -5614,6 +6249,16 @@ export interface components {
          * @example 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
          */
         PitchProposalId: string;
+        /**
+         * @description Id команды
+         * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+         */
+        TeamId: string;
+        /**
+         * @description Id запроса «капитан пропал»
+         * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+         */
+        TeamCaptaincyClaimId: string;
         /**
          * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
          * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0
@@ -8947,6 +9592,340 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPitch"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeams: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только команды этого города; без параметра — все доступные вам города
+                 * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                 */
+                city_id?: string;
+                /**
+                 * @description Подстрока названия без учёта регистра, ё/е и латинских двойников кириллицы; пустая после нормализации — 400
+                 * @example быки
+                 */
+                q?: string;
+                /**
+                 * @description Только команды с этим статусом; без параметра — все
+                 * @example active
+                 */
+                status?: components["schemas"]["TeamStatus"];
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница команд */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTeamPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTeam"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearTeamDescription: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTeamClearDescription"];
+            };
+        };
+        responses: {
+            /** @description Карточка без описания */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTeam"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    forceRenameTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Новое название, причина и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTeamForceRename"];
+            };
+        };
+        responses: {
+            /** @description Карточка с новым названием */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTeam"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    archiveTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTeamArchive"];
+            };
+        };
+        responses: {
+            /** @description Карточка команды в архиве */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTeam"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCaptaincyClaims: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только запросы команд этого города; без параметра — все доступные вам города
+                 * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                 */
+                city_id?: string;
+                /**
+                 * @description Только запросы с этим статусом; без параметра — открытые (pending)
+                 * @example pending
+                 */
+                status?: components["schemas"]["TeamCaptaincyClaimStatus"];
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница запросов */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCaptaincyClaimPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    approveCaptaincyClaim: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id запроса «капитан пропал»
+                 * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+                 */
+                claimId: components["parameters"]["TeamCaptaincyClaimId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Запрос одобрен */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCaptaincyClaim"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rejectCaptaincyClaim: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id запроса «капитан пропал»
+                 * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+                 */
+                claimId: components["parameters"]["TeamCaptaincyClaimId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина отказа */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminCaptaincyClaimReject"];
+            };
+        };
+        responses: {
+            /** @description Запрос отклонён */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCaptaincyClaim"];
                 };
             };
             default: components["responses"]["Problem"];

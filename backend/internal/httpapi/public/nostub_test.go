@@ -107,6 +107,56 @@ var opsBase = map[string]opRequest{
 	"attachPitchPhoto":          {http.MethodPost, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos", `{"upload_id":"019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42"}`},
 	"deletePitchPhoto":          {http.MethodDelete, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos/019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42", ``},
 	"reportPitchPhoto":          {http.MethodPost, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/photos/019a8f2e-4c1d-7b3a-9e21-5f0c8d7a6b42/reports", `{"reason_code":"people","comment":"На фото мой ребёнок"}`},
+	// teams — команды, состав, обращения (часть 1) и капитанство (часть 2) — план teams 1, Task 2; тела — примеры контракта
+	"createTeam":                 {http.MethodPost, "/v1/teams", `{"name":"Быки","primary_format":"6x6","roster_limit":14,"min_age":18,"description":"Играем по средам на «Динамо»","colors":{"primary":"red","secondary":"white"},"captain_visibility":{"visible":true,"text_version":"2026-12-09"}}`},
+	"getTeam":                    {http.MethodGet, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10", ``},
+	"getTeamBySlug":              {http.MethodGet, "/v1/teams/by-slug/stavropol-byki", ``},
+	"getTeamCaptainConsent":      {http.MethodGet, "/v1/teams/captain-consent", ``},
+	"updateTeam":                 {http.MethodPut, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10", `{"version":3,"primary_format":"6x6","roster_limit":14,"min_age":18,"max_age":null,"description":null,"colors":null}`},
+	"renameTeam":                 {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/rename", `{"name":"Быки-2","version":3}`},
+	"disbandTeam":                {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/disband", `{"version":3,"confirm_name":"Быки"}`},
+	"listCityTeams":              {http.MethodGet, "/v1/cities/3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47/teams?format=6x6&fits_my_age=true&recruiting=true&limit=20", ``},
+	"listMyTeams":                {http.MethodGet, "/v1/me/teams", ``},
+	"listMyTeamHistory":          {http.MethodGet, "/v1/me/team-history?limit=20", ``},
+	"getTeamMembers":             {http.MethodGet, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/members", ``},
+	"setTeamCaptainVisibility":   {http.MethodPut, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/captain-visibility", `{"visible":true,"text_version":"2026-12-09"}`},
+	"updateTeamMember":           {http.MethodPut, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/members/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90", `{"position":"MID","shirt_number":10}`},
+	"removeTeamMember":           {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/members/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90/remove", `{"reason_code":"inactive"}`},
+	"leaveTeam":                  {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/leave", ``},
+	"setTeamViceCaptain":         {http.MethodPut, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/vice-captain", `{"user_id":"0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90","version":3}`},
+	"issueTeamInviteLink":        {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/invite-link", `{"mode":"request"}`},
+	"getTeamInviteLink":          {http.MethodGet, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/invite-link", ``},
+	"revokeTeamInviteLink":       {http.MethodDelete, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/invite-link", ``},
+	"previewTeamInvite":          {http.MethodGet, "/v1/team-invites/preview", ``},
+	"joinTeamByInvite":           {http.MethodPost, "/v1/team-invites/join", `{"code":"Qm9vdHN0cmFwLWNvZGUtMQ","message":"Играл в защите за «Факел»"}`},
+	"inviteToTeam":               {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/invitations", `{"nickname":"kosta_10"}`},
+	"listTeamInvitations":        {http.MethodGet, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/invitations?status=pending&limit=20", ``},
+	"cancelTeamInvitation":       {http.MethodPost, "/v1/team-invitations/0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21/cancel", ``},
+	"listMyTeamInvitations":      {http.MethodGet, "/v1/me/team-invitations?status=pending", ``},
+	"acceptTeamInvitation":       {http.MethodPost, "/v1/team-invitations/0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21/accept", ``},
+	"declineTeamInvitation":      {http.MethodPost, "/v1/team-invitations/0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21/decline", ``},
+	"requestToJoinTeam":          {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/join-requests", `{"message":"Свободен по средам"}`},
+	"listTeamJoinRequests":       {http.MethodGet, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/join-requests?status=pending", ``},
+	"acceptTeamJoinRequest":      {http.MethodPost, "/v1/team-join-requests/0193c3e7-9d40-7f63-be50-7b8c9d0e1f32/accept", ``},
+	"declineTeamJoinRequest":     {http.MethodPost, "/v1/team-join-requests/0193c3e7-9d40-7f63-be50-7b8c9d0e1f32/decline", `{"reason_code":"roster_full"}`},
+	"listMyTeamJoinRequests":     {http.MethodGet, "/v1/me/team-join-requests", ``},
+	"withdrawTeamJoinRequest":    {http.MethodPost, "/v1/team-join-requests/0193c3e7-9d40-7f63-be50-7b8c9d0e1f32/withdraw", ``},
+	"startCaptaincyTransfer":     {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/captaincy-transfers", `{"to_user_id":"0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90"}`},
+	"cancelCaptaincyTransfer":    {http.MethodPost, "/v1/captaincy-transfers/0193c3e8-ae51-7074-8f61-8c9d0e1f2a43/cancel", ``},
+	"acceptCaptaincyTransfer":    {http.MethodPost, "/v1/captaincy-transfers/0193c3e8-ae51-7074-8f61-8c9d0e1f2a43/accept", `{"captain_visibility":{"visible":false,"text_version":"2026-12-09"}}`},
+	"declineCaptaincyTransfer":   {http.MethodPost, "/v1/captaincy-transfers/0193c3e8-ae51-7074-8f61-8c9d0e1f2a43/decline", ``},
+	"getTeamCaptaincy":           {http.MethodGet, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/captaincy", ``},
+	"claimTeamCaptaincy":         {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/captaincy-claims", `{"reason_code":"captain_unreachable"}`},
+	"withdrawTeamCaptaincyClaim": {http.MethodPost, "/v1/team-captaincy-claims/0193c3e9-bf62-7185-9072-9d0e1f2a3b54/withdraw", ``},
+	"resumeTeam":                 {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/resume", ``},
+	"previewCityChange":          {http.MethodGet, "/v1/me/city-change-preview?city_id=7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d", ``},
+	"changeMyCity":               {http.MethodPatch, "/v1/me/city", `{"city_id":"7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d","captaincy_choices":[{"team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10","choice":"pause"}]}`},
+}
+
+// opsHeaders — заголовки запроса сверх общих (пары имя, значение): код ссылки превью — только заголовком (Р56), без него
+// валидатор отвечает 400 до хендлера.
+var opsHeaders = map[string][]string{
+	"previewTeamInvite": {"X-WF-Invite-Code", "Qm9vdHN0cmFwLWNvZGUtMQ"},
 }
 
 // providerJWT — выдуманный id_token провайдера (форма JWT, подпись — слово signature).
@@ -149,7 +199,7 @@ var pendingOpsAtFreeze = []string{
 }
 
 // Страж «без заглушек» (план I-1, R2): собранный public.Server (подделки geo, версий и сессий) на каждой операции
-// контракта: операция из pendingOps — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
+// контракта: операция из pendingOps, pendingTeams1 или pendingTeams2 (план teams 1, R1) — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
 // списка — не 501 и не 401 (запрос дошёл до хендлера). Операции с замком идут с access-токеном живой подделанной
 // сессии, мутации — с новым Idempotency-Key.
 func TestNoStubOperations(t *testing.T) {
@@ -181,6 +231,8 @@ func TestNoStubOperations(t *testing.T) {
 		}
 		return strings.Compare(opID(a), opID(b))
 	})
+	// временные списки заглушек: identity I-3 и teams — часть 1 до Task 9, часть 2 до плана teams-2 (план teams 1, R1)
+	pending := slices.Concat(pendingOps, pendingTeams1, pendingTeams2)
 	n := 0
 	{
 		for _, op := range ops {
@@ -201,18 +253,22 @@ func TestNoStubOperations(t *testing.T) {
 			if req.method != http.MethodGet {
 				r.Header.Set("Idempotency-Key", uuid.NewString())
 			}
+			hdr := opsHeaders[id]
+			for i := 0; i+1 < len(hdr); i += 2 {
+				r.Header.Set(hdr[i], hdr[i+1])
+			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, r)
 			body := rec.Body.String()
 			stub := rec.Code == http.StatusNotImplemented || strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`)
 			switch {
-			case slices.Contains(pendingOps, id):
+			case slices.Contains(pending, id):
 				if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+					t.Errorf("%s: в pendingOps, pendingTeams1 или pendingTeams2, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
 				}
 			case stub:
-				t.Errorf("%s: заглушка вне pendingOps — %d %s", id, rec.Code, body)
+				t.Errorf("%s: заглушка вне pendingOps, pendingTeams1 и pendingTeams2 — %d %s", id, rec.Code, body)
 			// 401 хендлера (identity.refresh_invalid, отозванная сессия под замком) — честный ответ; не дошёл — 401 края:
 			// WWW-Authenticate ставят только auth.Middleware и валидатор, хендлеры — нет
 			case rec.Code == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") != "":
@@ -261,6 +317,96 @@ func TestPendingOpsExpire(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("проба стража:\n%v\nждали:\n%v", got, want)
 	}
+}
+
+// Срок временных списков teams (план teams 1, R1): (а) каждое имя pendingTeams1 и pendingTeams2 есть в контракте; (б) у
+// операции тег teams; (в) список ⊆ своего замороженного множества; (г) списки не пересекаются; (д) замороженные
+// множества по алфавиту, их SHA-256 = константы, их имена есть в контракте. Проба на подставных списках ловит каждое
+// нарушение — страж не вакуумен и после опустошения списков.
+func TestPendingTeamsExpire(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists := []teamsPending{
+		{"pendingTeams1", pendingTeams1, pendingTeams1AtFreeze},
+		{"pendingTeams2", pendingTeams2, pendingTeams2AtFreeze},
+	}
+	for _, v := range teamsPendingViolations(spec, lists...) {
+		t.Error(v)
+	}
+	for _, c := range []struct {
+		name, sha string
+		frozen    []string
+	}{
+		{"pendingTeams1AtFreeze", pendingTeams1AtFreezeSHA256, pendingTeams1AtFreeze},
+		{"pendingTeams2AtFreeze", pendingTeams2AtFreezeSHA256, pendingTeams2AtFreeze},
+	} {
+		if !slices.IsSorted(c.frozen) {
+			t.Errorf("%s: не по алфавиту", c.name)
+		}
+		if got := frozenSHA256(c.frozen); got != c.sha {
+			t.Errorf("%s изменён (SHA-256 %s): замороженное множество правится только через контроллера плана teams "+
+				"вместе с константой SHA-256 (план teams 1, R1)", c.name, got)
+		}
+		for _, id := range c.frozen {
+			if !slices.Contains(opsIDs(spec), id) {
+				t.Errorf("%s: %s — нет в контракте", c.name, id)
+			}
+		}
+	}
+	// проба: нет в контракте, чужой тег, вне замороженного множества, имя в обоих списках — каждое ловится
+	got := teamsPendingViolations(spec,
+		teamsPending{"a", []string{"getNothing", "listCities", "createTeam", "getTeam"}, []string{"listCities", "createTeam", "getTeam"}},
+		teamsPending{"b", []string{"getTeam"}, []string{"getTeam"}})
+	want := []string{
+		"a: getNothing — нет в замороженном множестве",
+		"a: getNothing — нет в контракте",
+		"a: listCities — тег [geo], а в списках teams бывают только операции teams",
+		"getTeam — в двух списках (a, b)",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("проба стража:\n%v\nждали:\n%v", got, want)
+	}
+}
+
+// teamsPending — временный список заглушек teams и его замороженное множество.
+type teamsPending struct {
+	name        string
+	ops, frozen []string
+}
+
+// teamsPendingViolations — нарушения срока списков заглушек teams по алфавиту.
+func teamsPendingViolations(spec *openapi3.T, lists ...teamsPending) []string {
+	tags := map[string][]string{}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			tags[opID(op)] = op.Tags
+		}
+	}
+	var out []string
+	owner := map[string]string{}
+	for _, l := range lists {
+		for _, id := range l.ops {
+			tag, ok := tags[id]
+			switch {
+			case !ok:
+				out = append(out, l.name+": "+id+" — нет в контракте")
+			case !slices.Equal(tag, []string{"teams"}):
+				out = append(out, l.name+": "+id+" — тег ["+strings.Join(tag, ",")+"], а в списках teams бывают только операции teams")
+			}
+			if !slices.Contains(l.frozen, id) {
+				out = append(out, l.name+": "+id+" — нет в замороженном множестве")
+			}
+			if prev, ok := owner[id]; ok && prev != l.name {
+				out = append(out, id+" — в двух списках ("+prev+", "+l.name+")")
+			}
+			owner[id] = l.name
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // pendingViolations — нарушения срока списка заглушек по алфавиту.

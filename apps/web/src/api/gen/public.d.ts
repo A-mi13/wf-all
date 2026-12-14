@@ -2028,6 +2028,1148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Создать команду
+         * @description Капитан с живым допуском в своём текущем городе создаёт команду этого города (§3.2, Р16): город — текущий город
+         *     игрока, `slug` и `display_name` сервер строит сам, капитан сразу становится членом состава. Выбор о показе ника
+         *     капитана в карточке — `captain_visibility` равными кнопками «показывать / не показывать» (П7): взрослому —
+         *     обязателен, если текст согласия есть (`getTeamCaptainConsent`, `current_version` непуст); несовершеннолетнему
+         *     поле не передаётся — сервер его игнорирует, капитан скрыт всегда (R6). Ответ — карточка новой команды и
+         *     `Location`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 403 `teams.forbidden_role` — нет живого допуска капитана в вашем текущем городе или город не выбран (R19).
+         *     - 403 `identity.restricted` — действует ограничение капитана.
+         *     - 409 `teams.captain_elsewhere_in_city` — вы уже капитан неархивной команды этого города.
+         *     - 409 `teams.name_taken` — команда с таким названием уже есть в городе (без учёта регистра, ё/е и латинских
+         *       двойников кириллицы).
+         *     - 409 `teams.roster_limit_invalid` — лимит состава вне пределов формата (5x5 — 5–12, 6x6 — 6–14, 7x7 — 7–16,
+         *       8x8 — 8–18, 9x9 — 9–20, 11x11 — 11–25).
+         *     - 409 `teams.feature_disabled` — команды в вашем городе выключены (флаг `teams`, R7).
+         *     - 422 `teams.consent_outdated` — `captain_visibility.visible: true` с версией текста, которая уже не текущая:
+         *       перечитайте `getTeamCaptainConsent` и спросите снова.
+         *     - 422 `validation.failed` по полю `body.<поле>` — правило поля: название (`length`, `content`), описание
+         *       (`length`, `format`, `content`), пороги (`range`: `min_age` ниже `min_signup_age` страны, `min_age` больше
+         *       `max_age`), цвета (`conflict` — два одинаковых), нет `captain_visibility` у взрослого при непустой версии
+         *       текста (`required`); 400 `validation.failed` — неизвестное поле, значение вне перечисления.
+         */
+        post: operations["createTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/captain-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Текст согласия на показ ника капитана
+         * @description Текущая версия текста согласия на показ ника капитана в карточке команды и ссылка на сам текст (R6) — перед
+         *     экраном создания команды, принятия передачи и запроса «капитан пропал». `current_version` пуст — текста нет:
+         *     выбор не показывайте и `captain_visibility` не передавайте (все капитаны скрыты, «Капитан скрыл профиль»).
+         *     Текст называет подпись «организатор» (Р45). Своих ошибок нет.
+         */
+        get: operations["getTeamCaptainConsent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Карточка команды по адресу
+         * @description Карточка команды по `slug` — для ссылок вида `/t/<slug>`. Прежний `slug` (после переименования) тоже открывает
+         *     команду: в теле — текущий `slug`, клиент заменяет адрес (Р19, Р57). Видимость — как у `getTeam`.
+         *
+         *     Коды ошибок: 404 `teams.not_found` — команды с таким адресом нет или она вам не видна.
+         */
+        get: operations["getTeamBySlug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Карточка команды
+         * @description Карточка команды для любого вошедшего из любого города (§3.8, Р6). Посторонний видит название, формат, город,
+         *     число игроков, пороги, описание и капитана — ник, только если капитан взрослый и дал живое согласие (Р43), иначе
+         *     `captain.hidden: true` («Капитан скрыл профиль»); `captain.organizer: true` — капитан вне порогов команды (Р45).
+         *     Члену — `my_role`; капитану и вице — `over_limit`, `thresholds_available_at`; капитану —
+         *     `captain_visibility_needed`, `captain_consent`, `rename_available_at` (остальным эти поля — `false` или `null`).
+         *     Распущенную команду (`archived`) видят бывшие члены и все по прямой ссылке. Права — на каждый запрос.
+         *
+         *     Коды ошибок: 404 `teams.not_found` — команды нет или она вам не видна — один ответ без различий.
+         */
+        get: operations["getTeam"];
+        /**
+         * Изменить команду
+         * @description Капитан или вице правит формат, лимит состава, возрастные пороги, описание и цвета (§3.3, R4): тело — все поля
+         *     сразу, `null` — очистить необязательное. Название — `renameTeam`. Смена формата пересчитывает допустимый лимит;
+         *     лимит не ниже числа активных игроков (Р22, R9). Изменение порогов никого не выкидывает: ответ несёт
+         *     `no_longer_eligible` — id членов, которые перестали подходить (только признак, без возраста; капитан и вице в
+         *     список не входят, П6). Ответ — карточка после правки.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения: перечитайте карточку.
+         *     - 409 `teams.roster_limit_invalid` — лимит вне пределов формата или ниже числа активных игроков.
+         *     - 409 `teams.thresholds_too_soon` — пороги уже меняли за последние сутки (Р46); поле `available_at` ошибки —
+         *       когда можно снова.
+         *     - 409 `teams.team_not_active` — команда распущена или на паузе без капитана (Р60).
+         *     - 422 `validation.failed` по полю `body.<поле>` — правило поля (как у `createTeam`); 400 `validation.failed` —
+         *       нет обязательного поля, неизвестное поле.
+         */
+        put: operations["updateTeam"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Переименовать команду
+         * @description Только капитан, не чаще раза в 90 дней (Р19). Сервер пересчитывает `display_name` и `slug`; прежний `slug`
+         *     остаётся в истории и открывает команду навсегда (Р57). Когда можно снова — `rename_available_at` карточки.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан этой команды.
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+         *     - 409 `teams.name_taken` — такое название уже есть в городе.
+         *     - 409 `teams.rename_too_soon` — прошло меньше 90 дней с прошлого переименования; поле `available_at` ошибки —
+         *       когда можно снова.
+         *     - 409 `teams.team_not_active` — команда распущена или на паузе без капитана.
+         *     - 422 `validation.failed` по `body.name` — длина 2–40 (`length`) или недопустимый текст (`content`).
+         */
+        post: operations["renameTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/disband": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Распустить команду
+         * @description Только капитан, необратимо (§3.13, Р32): команда `archived` (`archive_reason: disbanded`), открытые заявки,
+         *     приглашения и ссылка закрываются, активные члены выходят с причиной `team_disbanded`. История и `slug`
+         *     остаются, название и место капитана в городе освобождаются. `confirm_name` — текущее название (защита от
+         *     промаха). Ответ — карточка распущенной команды.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан этой команды.
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+         *     - 409 `teams.team_not_active` — команда уже распущена.
+         *     - 422 `validation.failed` по `body.confirm_name` (правило `mismatch`) — не совпало с текущим названием (R19).
+         */
+        post: operations["disbandTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cities/{cityId}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Команды города
+         * @description Команды города — `active` и `paused` (пауза — с пометкой статусом), без распущенных; порядок — по названию, у
+         *     тёзок — по id (§3.8, Р7). Фильтры складываются (И). Город, которого нет или чья страна выключена, — пустая
+         *     страница: своего кода «город не найден» у команд нет (R19).
+         *
+         *     Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный или от другого списка.
+         */
+        get: operations["listCityTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Мои команды
+         * @description Команды, где вы сейчас активный член (в том числе капитан и вице), по названию. Игрок состоит в немногих командах
+         *     — список без страниц. Своих ошибок нет.
+         */
+        get: operations["listMyTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/team-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Моя история в командах
+         * @description Все ваши членства — текущие и прошлые, с датами, ролью и причиной ухода; новые первыми (§3.7). Чужая история —
+         *     позже, в статистике игрока. Негодный курсор — 400 `validation.failed` по `query.cursor`.
+         */
+        get: operations["listMyTeamHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Состав команды
+         * @description Состав по роли смотрящего (§3.8, R21): посторонний — капитан (как в карточке) и члены, открывшие карточку всем
+         *     (ник, роль), прочие — числом `hidden_count`; член — весь активный состав (ник, роль); капитан и вице — плюс
+         *     позиция, номер и дата вступления. Человек в периоде удаления аккаунта не виден никому и не считается (Р48, R9).
+         *     Скрытый член приходит без `user_id` и ника.
+         *
+         *     Коды ошибок: 404 `teams.not_found` — команды нет или она вам не видна.
+         */
+        get: operations["getTeamMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/captain-visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Показывать ли мой ник капитана
+         * @description Капитан даёт согласие на показ ника в карточке или отзывает его (П7, Р43, R6): `visible: true` — с текущей
+         *     `text_version` из `getTeamCaptainConsent`; `visible: false` — сразу «Капитан скрыл профиль». Каждое изменение —
+         *     строка журнала согласий. Текста нет (`current_version` пуст) или капитан несовершеннолетний — `200` без записи
+         *     (капитан скрыт всегда). Ответ — карточка команды (`captain_visibility_needed` после этого — `false`).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан этой команды.
+         *     - 422 `teams.consent_outdated` — `visible: true` с версией, которая уже не текущая: перечитайте текст.
+         *     - 409 `teams.team_not_active` — команда распущена.
+         *     - 422 `validation.failed` по `body.text_version` (правило `required`) — нет версии при `visible: true`.
+         */
+        put: operations["setTeamCaptainVisibility"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Позиция и номер игрока в команде
+         * @description Капитан или вице задаёт позицию и номер на футболке члену состава (Р12, R4): тело — оба поля, `null` — снять.
+         *     Номер — 1–99, уникален среди активных. Без версии: при одновременной правке капитаном и вице побеждает последняя
+         *     запись (R4). Ответ — строка состава с позицией и номером.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет, она вам не видна или игрок не активный член.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 409 `teams.shirt_number_taken` — этот номер уже у другого игрока команды.
+         *     - 409 `teams.team_not_active` — команда распущена.
+         *     - 400 `validation.failed` — номер вне 1–99, позиция вне перечисления, нет поля.
+         */
+        put: operations["updateTeamMember"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/members/{userId}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Удалить игрока из состава
+         * @description Капитан или вице удаляет члена с кодом причины (§3.7, Р5): членство `removed`, строка остаётся в истории. Вице не
+         *     удаляет капитана и себя; капитан удаляет любого, кроме себя (уйти капитан может только передачей или роспуском).
+         *     Удалённый вице перестаёт быть вице. Ответ без тела.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет, она вам не видна или игрок не активный член.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице, вице удаляет капитана или себя, капитан — себя.
+         *     - 409 `teams.team_not_active` — команда распущена.
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `TeamRemoveReason`.
+         */
+        post: operations["removeTeamMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выйти из команды
+         * @description Член состава уходит сам (§3.7): членство `left` с причиной `self`, строка остаётся в истории; вице перестаёт
+         *     быть вице. Выйти можно и из команды на паузе. Ответ без тела.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет, она вам не видна или вы не активный член.
+         *     - 409 `teams.captain_cannot_leave` — капитан не выходит: передайте капитанство или распустите команду.
+         */
+        post: operations["leaveTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/vice-captain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Назначить или снять вице-капитана
+         * @description Только капитан, одна операция назначает, меняет и снимает (§3.9, Р30): `user_id` — активный член, не капитан;
+         *     `null` — вице больше нет. Пороги возраста к вице не применяются (П6). Ответ — карточка команды.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет, она вам не видна или кандидат не активный член.
+         *     - 403 `teams.forbidden_role` — вы не капитан этой команды.
+         *     - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+         *     - 409 `teams.team_not_active` — команда распущена.
+         *     - 422 `validation.failed` по `body.user_id` (правило `conflict`) — капитан не может быть вице.
+         */
+        put: operations["setTeamViceCaptain"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/invite-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Текущая ссылка-приглашение
+         * @description Капитан или вице видит живую ссылку с кодом в любой момент (П8): код хранится зашифрованным и показывается
+         *     снова, перевыпуск — только по желанию (`issueTeamInviteLink`).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 404 `teams.invite_invalid` — живой ссылки нет (не выпускали, отозвана, истекла): выпустите новую.
+         */
+        get: operations["getTeamInviteLink"];
+        put?: never;
+        /**
+         * Выпустить ссылку-приглашение
+         * @description Капитан или вице выпускает ссылку-приглашение (§3.4, Р1, Р2): живая ссылка у команды одна — выпуск гасит прежнюю
+         *     (её код больше не действует), срок — 30 дней. `mode: request` — по ссылке подаётся заявка (капитан одобряет),
+         *     `direct` — сразу в состав. Ссылка не обходит правил вступления (лимит, возраст, пауза, ограничения).
+         *     Ответ несёт код — он не сохраняется в ключах идемпотентности (Р56): повтор с тем же `Idempotency-Key` после
+         *     обрыва — 409 idempotency.replay_unavailable, тогда перечитайте ссылку `getTeamInviteLink`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 409 `teams.team_not_active` — команда на паузе или распущена: новых людей нет (R10).
+         *     - 400 `validation.failed` по `body.mode` — режим вне перечисления.
+         */
+        post: operations["issueTeamInviteLink"];
+        /**
+         * Отозвать ссылку-приглашение
+         * @description Капитан или вице гасит живую ссылку: её код больше не действует. Живой ссылки нет — тоже `204`. Ответ без тела.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         */
+        delete: operations["revokeTeamInviteLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-invites/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Превью команды по коду ссылки
+         * @description Анонимно — для веба `/t/<slug>?invite=<код>` и экрана приложения до входа (§3.4, §7.4, Р28): название, город,
+         *     формат, число игроков и пороги — без людей. Код — только в заголовке `X-WF-Invite-Code`, не в пути и не в query
+         *     (журналы доступа, Р56). Лимит частоты по адресу — против перебора кодов.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.invite_invalid` — код недействителен: нет такого, отозван, истёк, погашен перевыпуском, команда не
+         *       `active` или код неверной формы — один ответ для всех случаев.
+         *     - 400 `validation.failed` по `header.X-WF-Invite-Code` — заголовка нет или он длиннее 64 знаков.
+         */
+        get: operations["previewTeamInvite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-invites/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Вступить по ссылке-приглашению
+         * @description Вошедший игрок вступает по коду ссылки (§3.4): код — в теле. Проверки вступления — одни для всех путей (§3.7):
+         *     профиль заполнен, возраст в порогах, нет бана и периода удаления. Режим `request` — заявка капитану (`201`,
+         *     `outcome: request`, источник `link`); `direct` — сразу в состав (`200`, `outcome: member`). Открытое приглашение
+         *     этой команды вам — принимается им (`200`, `outcome: member`, Р55). Уже в составе — `200` с текущим членством.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.invite_invalid` — код недействителен (как у `previewTeamInvite`).
+         *     - 409 `teams.join_ineligible` — вступить нельзя; поле `reasons` ошибки — причины из `TeamJoinIneligibility`
+         *       (`profile_incomplete`, `too_young`, `too_old`, `age_unknown`, `account_restricted`), без возраста.
+         *     - 409 `teams.roster_full` — состав полон (режим `direct` или принятие приглашения).
+         *     - 409 `teams.request_cooldown` — ваша заявка в эту команду отклонена меньше 7 дней назад; поле `available_at`
+         *       ошибки — когда можно снова.
+         *     - 409 `teams.feature_disabled` — команды в городе команды выключены (R7).
+         *     - 422 `validation.failed` по `body.message` (правило `format`) — перевод строки или управляющие символы.
+         */
+        post: operations["joinTeamByInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Приглашения команды
+         * @description Капитан или вице видит приглашения команды всех статусов, новые первыми; просроченное открытое приходит
+         *     `expired` (R3). Ник приглашённого — в `user`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 400 `validation.failed` по `query.cursor` — курсор негодный.
+         */
+        get: operations["listTeamInvitations"];
+        put?: never;
+        /**
+         * Пригласить игрока по нику
+         * @description Капитан или вице приглашает игрока по точному нику (§3.5, Р3, Р24): поиска по части нет. При создании возраст и
+         *     профиль не проверяются (Р46: иначе ответ выдал бы возраст) — проверка при принятии, отказ видит сам игрок. Срок
+         *     — 14 дней. Ответ: `201`, `outcome: invitation` — приглашение создано; `200`, `outcome: invitation` — открытое
+         *     приглашение этому игроку уже есть; у игрока открытая заявка в эту команду — приглашение принимает её с проверками
+         *     вступления (`200`, `outcome: member`, Р55).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 404 `teams.player_not_found` — ника нет, ник прежний (в карантине), игрок заблокирован, удалён или в периоде
+         *       удаления — один ответ (Р3, Р58).
+         *     - 409 `teams.already_member` — игрок уже в составе.
+         *     - 409 `teams.invite_cooldown` — игрок отклонил приглашение меньше 7 дней назад; поле `available_at` ошибки —
+         *       когда можно снова.
+         *     - 409 `teams.team_not_active` — команда на паузе или распущена.
+         *     - 409 `teams.join_ineligible`, `teams.roster_full` — только при принятии открытой заявки (Р55); поле `reasons`.
+         *     - 409 `teams.feature_disabled` — команды в городе выключены (R7).
+         *     - 400 `validation.failed` по `body.nickname` — пусто или длиннее 64.
+         */
+        post: operations["inviteToTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-invitations/{invitationId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отменить приглашение
+         * @description Капитан или вице отменяет открытое приглашение (`cancelled`). Ответ — приглашение после отмены.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — приглашения нет или оно не вашей команды.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице команды приглашения.
+         *     - 409 `teams.request_closed` — приглашение уже принято, отклонено, отменено или истекло.
+         */
+        post: operations["cancelTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/team-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Мои приглашения в команды
+         * @description Приглашения вам всех статусов, новые первыми; просроченное открытое приходит `expired` (R3). Негодный курсор —
+         *     400 `validation.failed` по `query.cursor`.
+         */
+        get: operations["listMyTeamInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Принять приглашение
+         * @description Приглашённый принимает открытое приглашение с проверками вступления (§3.7): команда активна или на паузе (Р44,
+         *     R10), профиль заполнен, возраст в порогах, есть место. Повтор «принять» уже принятого — `200` с текущим
+         *     членством (Б-04). Ответ — членство.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — приглашения нет или оно не вам.
+         *     - 409 `teams.request_closed` — приглашение отменено, отклонено или истекло.
+         *     - 409 `teams.join_ineligible` — вступить нельзя; поле `reasons` ошибки — причины `TeamJoinIneligibility`
+         *       (видите только вы, без возраста).
+         *     - 409 `teams.roster_full` — состав полон.
+         *     - 409 `teams.feature_disabled` — команды в городе команды выключены (R7).
+         */
+        post: operations["acceptTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-invitations/{invitationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отклонить приглашение
+         * @description Приглашённый отклоняет открытое приглашение (`declined`); повторно пригласить его можно через 7 дней. Ответ —
+         *     приглашение после отказа.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — приглашения нет или оно не вам.
+         *     - 409 `teams.request_closed` — приглашение уже принято, отменено, отклонено или истекло.
+         */
+        post: operations["declineTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Заявки в команду
+         * @description Капитан или вице видит заявки всех статусов, новые первыми; просроченная открытая приходит `expired` (R3). У
+         *     заявки, поданной самим игроком, — признак `fits_age` (без возраста) и ссылка на его карточку «по делу» через
+         *     `getPlayerCard` по `user.user_id` (Р27).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+         *     - 400 `validation.failed` по `query.cursor` — курсор негодный.
+         */
+        get: operations["listTeamJoinRequests"];
+        put?: never;
+        /**
+         * Подать заявку в команду
+         * @description Игрок просится в команду с карточки (§3.6, Р23) с необязательным сообщением капитану; проверки вступления — как
+         *     у всех путей (§3.7). Срок заявки — 30 дней, открытая на пару одна. Ответ: `201`, `outcome: request` — заявка
+         *     создана; `200`, `outcome: request` — ваша открытая заявка уже есть; открытое приглашение этой команды вам —
+         *     заявка принимает его (`200`, `outcome: member`, Р55).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 409 `teams.join_ineligible` — вступить нельзя; поле `reasons` ошибки — причины `TeamJoinIneligibility`.
+         *     - 409 `teams.already_member` — вы уже в составе.
+         *     - 409 `teams.request_cooldown` — ваша заявка отклонена меньше 7 дней назад; поле `available_at` ошибки — когда
+         *       можно снова.
+         *     - 409 `teams.team_not_active` — команда на паузе или распущена: новых людей нет (R10).
+         *     - 409 `teams.roster_full` — состав полон (только при принятии приглашения, Р55).
+         *     - 409 `teams.feature_disabled` — команды в городе выключены (R7).
+         *     - 422 `validation.failed` по `body.message` (правило `format`) — перевод строки или управляющие символы.
+         */
+        post: operations["requestToJoinTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-join-requests/{requestId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Принять заявку
+         * @description Капитан или вице принимает открытую заявку с проверками вступления заново (§3.6, §3.7): команда активна или на
+         *     паузе (Р44, R10), есть место. Повтор «принять» уже принятой — `200` с текущим членством (Б-04, §8). Ответ —
+         *     членство игрока.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — заявки нет или она не в вашу команду.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице команды заявки.
+         *     - 409 `teams.request_closed` — заявка отозвана, отклонена или истекла (Б-04).
+         *     - 409 `teams.join_ineligible` — игрок больше не проходит условия; поле `reasons` ошибки — причины
+         *       `TeamJoinIneligibility`, без возраста.
+         *     - 409 `teams.roster_full` — состав полон.
+         *     - 409 `teams.feature_disabled` — команды в городе выключены (R7).
+         */
+        post: operations["acceptTeamJoinRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-join-requests/{requestId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отклонить заявку
+         * @description Капитан или вице отклоняет открытую заявку с кодом причины (`declined`); повторно подать её игрок сможет через 7
+         *     дней. Комментариев нет — только код (Р38). Ответ — заявка после отказа.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — заявки нет или она не в вашу команду.
+         *     - 403 `teams.forbidden_role` — вы не капитан и не вице команды заявки.
+         *     - 409 `teams.request_closed` — заявка уже принята, отозвана, отклонена или истекла.
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `TeamDeclineReason`.
+         */
+        post: operations["declineTeamJoinRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/team-join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Мои заявки в команды
+         * @description Ваши заявки всех статусов, новые первыми; просроченная открытая приходит `expired` (R3), у отклонённой — код
+         *     причины. Негодный курсор — 400 `validation.failed` по `query.cursor`.
+         */
+        get: operations["listMyTeamJoinRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-join-requests/{requestId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отозвать заявку
+         * @description Игрок отзывает свою открытую заявку (`withdrawn`). Ответ — заявка после отзыва.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — заявки нет или она не ваша.
+         *     - 409 `teams.request_closed` — заявка уже принята, отклонена, отозвана или истекла.
+         */
+        post: operations["withdrawTeamJoinRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/captaincy-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Начать передачу капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Капитан предлагает капитанство активному члену состава (§3.10, Р33): открытая передача на команду одна, срок — 7
+         *     дней, отменяет инициатор. Команда работает с прежним капитаном до подтверждения. Ответ — передача `pending`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет, она вам не видна или принимающий не активный член.
+         *     - 403 `teams.forbidden_role` — вы не капитан этой команды.
+         *     - 409 `teams.transfer_exists` — открытая передача уже есть.
+         *     - 409 `teams.team_not_active` — команда распущена.
+         *     - 422 `validation.failed` по `body.to_user_id` (правило `conflict`) — передать самому себе нельзя.
+         */
+        post: operations["startCaptaincyTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/captaincy-transfers/{transferId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отменить передачу капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Капитан отменяет открытую передачу — `pending` или `awaiting_permit` (Р51: пометка заявки в капитаны снимается).
+         *     Ответ — передача `cancelled`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — передачи нет или она не вашей команды.
+         *     - 403 `teams.forbidden_role` — вы не инициатор передачи.
+         *     - 409 `teams.transfer_closed` — передача уже завершена, отклонена, отменена или истекла.
+         */
+        post: operations["cancelCaptaincyTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/captaincy-transfers/{transferId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Принять капитанство
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Принимающий подтверждает передачу (§3.10, П3, Р53): может стать капитаном (живой допуск в городе команды, не
+         *     капитан другой неархивной команды там, не заблокирован) — роль переходит сразу (`accepted`); допуска нет —
+         *     передача `awaiting_permit` и заявка в капитаны в городе команды с пометкой «принимает команду» (Р42), команду
+         *     до решения ведёт прежний капитан. Выбор о показе ника — `captain_visibility` в теле (Р43, как у `createTeam`).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — передачи нет или она не вам.
+         *     - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена.
+         *     - 409 `teams.handover_ineligible` — заявку в капитаны подать нельзя; поля ошибки `reasons` (значения
+         *       `CaptainIneligibility` identity) и `available_at` (Р54).
+         *     - 422 `teams.consent_outdated` — версия текста согласия устарела.
+         *     - 422 `validation.failed` по `body.captain_visibility` (правило `required`) — нет выбора у взрослого при
+         *       непустой версии текста.
+         */
+        post: operations["acceptCaptaincyTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/captaincy-transfers/{transferId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отказаться от капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Принимающий отказывается от открытой передачи (`declined`). Ответ — передача после отказа.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — передачи нет или она не вам.
+         *     - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена.
+         */
+        post: operations["declineCaptaincyTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/captaincy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Капитанство команды
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Открытая передача (в том числе `awaiting_permit`) и открытый запрос «капитан пропал» команды — для членов
+         *     состава (§6.2, §10.5). Нет открытых — `null` в поле.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не член состава.
+         */
+        get: operations["getTeamCaptaincy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/captaincy-claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Запросить капитанство («капитан пропал»)
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Вице (или любой активный член, если вице нет) просит модератора города передать ему капитанство (§3.12, Р35):
+         *     команда на паузе `captain_banned`, `captain_deleted` или `captain_permit_revoked` (основание `team_paused`) или
+         *     капитан не заходил больше 60 дней (основание `captain_inactive`). Открытый запрос на команду один. Одобрение
+         *     создаёт передачу `pending` заявителю (Р52). Выбор о показе ника — `captain_visibility` (Р43).
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не активный член или вице есть, а вы не вице.
+         *     - 409 `teams.claim_not_allowed` — основания нет; поле `available_at` ошибки — с точностью до суток (Р59).
+         *     - 409 `teams.claim_exists` — открытый запрос уже есть.
+         *     - 422 `teams.consent_outdated` — версия текста согласия устарела.
+         *     - 400 `validation.failed` по `body.reason_code` — причина вне перечисления.
+         */
+        post: operations["claimTeamCaptaincy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-captaincy-claims/{claimId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отозвать запрос капитанства
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Заявитель отзывает свой открытый запрос «капитан пропал» (`withdrawn`). Ответ — запрос после отзыва.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — запроса нет или он не ваш.
+         *     - 409 `teams.request_closed` — запрос уже одобрен, отклонён или отозван.
+         */
+        post: operations["withdrawTeamCaptaincyClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Снять паузу команды
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Капитан снимает паузу, которую выбрал сам при смене города (`captain_away`, §3.11, Р44). Статус пересчитывается
+         *     из текущих фактов (Р49): другая причина паузы остаётся — команда остаётся `paused` с ней; без паузы — `200` с
+         *     текущим состоянием. Ответ — карточка команды.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 403 `teams.forbidden_role` — вы не капитан этой команды.
+         *     - 409 `teams.team_not_active` — команда распущена.
+         */
+        post: operations["resumeTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/city-change-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Что будет с командами при смене города
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Перед сменой города (§3.14, Р36): команды, где вы капитан в текущем городе, и для каждой — есть ли вице и может
+         *     ли он стать капитаном (`vice.available`, функция Р53). `choices_required: true` — `changeMyCity` потребует ответ
+         *     на каждую такую команду. Тот же город — пустой список.
+         *
+         *     Коды ошибок: 422 `validation.failed` по `query.city_id` — города нет или его страна выключена.
+         */
+        get: operations["previewCityChange"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/city": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Сменить свой город
+         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
+         *
+         *     Игрок меняет свой город (§3.14, спека бэкенда §4.3): на каждую команду, где он капитан в текущем городе, — ответ
+         *     `stay_remote` (ничего), `transfer_to_vice` (вице становится капитаном; вице без живого согласия показан скрытым,
+         *     Р43) или `pause` (команда на паузе `captain_away`). Вице и рядовой член не спрашиваются. Открытая заявка в
+         *     капитаны прежнего города отзывается. Ответ — аккаунт `Me` с новым городом.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 409 `teams.city_change_needs_choices` — ответов не на все команды: перечитайте `previewCityChange`.
+         *     - 409 `teams.choice_unavailable` — `transfer_to_vice`, а вице нет или он не может стать капитаном.
+         *     - 422 `validation.failed` по `body.city_id` — города нет или его страна выключена.
+         */
+        patch: operations["changeMyCity"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2263,7 +3405,7 @@ export interface components {
              */
             min_signup_age: number;
             /**
-             * @description Возраст совершеннолетия, полных лет — с него капитанство и покупки
+             * @description Возраст совершеннолетия, полных лет — с него покупки; капитанство — с min_signup_age страны (спека teams §14)
              * @example 18
              */
             age_of_majority: number;
@@ -3833,10 +4975,10 @@ export interface components {
          */
         PublicField: "display_name" | "preferred_foot" | "height_cm" | "shirt_number" | "favourite_club" | "motto" | "preferred_times" | "age";
         /**
-         * @description Почему виден этот набор полей: own — своя карточка (всё, возраст всегда); related — «по делу» (общая команда или матч: все заполненные поля, возраст — при show_age); public — игрок показывает карточку всем (ядро и поля из public_fields)
+         * @description Почему виден этот набор полей: own — своя карточка (всё, возраст всегда); related — «по делу» (общая команда или матч: все заполненные поля, возраст — при show_age); public — игрок показывает карточку всем (ядро и поля из public_fields); core — только ядро (ник, позиции, уровень) без необязательных полей и возраста: взрослый, связанный с несовершеннолетним только через команду (капитан, вице, соигрок), — спека teams П10, план teams 1 R5
          * @enum {string}
          */
-        PlayerCardAccess: "own" | "related" | "public";
+        PlayerCardAccess: "own" | "related" | "public" | "core";
         /** @description Город игрока — id, адрес в вебе и название на языке из Accept-Language */
         PlayerCity: {
             /**
@@ -4649,6 +5791,1030 @@ export interface components {
              */
             status: "received";
         };
+        /**
+         * @description Цвет формы из закрытого списка (R12): white — белый, black — чёрный, red — красный, blue — синий, navy — тёмно-синий, sky — голубой, green — зелёный, yellow — жёлтый, orange — оранжевый, purple — фиолетовый, maroon — бордовый, grey — серый. Оттенок для экрана выбирает клиент
+         * @enum {string}
+         */
+        TeamColor: "white" | "black" | "red" | "blue" | "navy" | "sky" | "green" | "yellow" | "orange" | "purple" | "maroon" | "grey";
+        /**
+         * @description Статус команды (§4): active — работает; paused — на паузе (pause_reason: состав и история на месте, новых людей нет); archived — распущена (конечный, archive_reason), видна бывшим членам и по прямой ссылке
+         * @enum {string}
+         */
+        TeamStatus: "active" | "paused" | "archived";
+        /**
+         * @description Причина паузы (§3.11): captain_banned — капитан заблокирован; captain_deleted — капитан удалил аккаунт или в периоде удаления; captain_permit_revoked — у капитана нет живого допуска в городе команды или действует ограничение капитана; captain_away — капитан сам поставил паузу при смене города
+         * @enum {string}
+         */
+        TeamPauseReason: "captain_banned" | "captain_deleted" | "captain_permit_revoked" | "captain_away";
+        /**
+         * @description Почему команда распущена (§3.13): disbanded — капитан распустил; moderator — модератор отправил в архив; abandoned — капитана нет и других активных членов нет (П9)
+         * @enum {string}
+         */
+        TeamArchiveReason: "disbanded" | "moderator" | "abandoned";
+        /**
+         * @description Роль в команде: captain — капитан; vice — вице-капитан (один); member — игрок состава
+         * @enum {string}
+         */
+        TeamRole: "captain" | "vice" | "member";
+        /**
+         * @description Статус членства (§4): active — в составе; left — вышел сам или ушёл с командой (leave_reason); removed — удалён капитаном или вице
+         * @enum {string}
+         */
+        TeamMemberStatus: "active" | "left" | "removed";
+        /**
+         * @description Режим ссылки-приглашения (Р1): request — по ссылке подаётся заявка, капитан или вице одобряет; direct — сразу в состав
+         * @enum {string}
+         */
+        TeamInviteMode: "request" | "direct";
+        /**
+         * @description Как игрок попал в состав: link — по ссылке сразу в состав; request — его заявку приняли; invite — принял приглашение; create — создал команду
+         * @enum {string}
+         */
+        TeamJoinPath: "link" | "request" | "invite" | "create";
+        /**
+         * @description Почему вступить нельзя (поле reasons у 409 teams.join_ineligible, R13): profile_incomplete — не заполнен профиль (основная позиция); too_young — младше нижнего порога команды; too_old — старше верхнего; age_unknown — возраст неизвестен (нет города), а у команды есть пороги; account_restricted — аккаунт заблокирован или в периоде удаления. Полный состав — не причина, а отдельный код teams.roster_full
+         * @enum {string}
+         */
+        TeamJoinIneligibility: "profile_incomplete" | "too_young" | "too_old" | "age_unknown" | "account_restricted";
+        /**
+         * @description Причина конца членства (R13): self — вышел сам; removed — удалён (код — в истории капитана); team_disbanded — капитан распустил команду; team_archived — модератор отправил команду в архив; account_deleted — аккаунт удалён; team_abandoned — команда ушла в архив без капитана (план teams-2)
+         * @enum {string}
+         */
+        TeamLeaveReason: "self" | "removed" | "team_disbanded" | "team_archived" | "account_deleted" | "team_abandoned";
+        /**
+         * @description Почему капитан или вице удаляет игрока (R13): inactive — не ходит на игры; conduct — поведение; roster_change — перестановка состава; other — другое. Комментариев нет — только код (Р38)
+         * @enum {string}
+         */
+        TeamRemoveReason: "inactive" | "conduct" | "roster_change" | "other";
+        /**
+         * @description Почему капитан или вице отклонил заявку (R13): roster_full — состав набран; not_a_fit — не подходит команде; other — другое. Комментариев нет — только код (Р38)
+         * @enum {string}
+         */
+        TeamDeclineReason: "roster_full" | "not_a_fit" | "other";
+        /**
+         * @description Причина решения модератора о команде (R13): offensive — оскорбительный текст; personal_data — персональные данные в названии или описании; advertising — реклама; impersonation — выдаёт себя за другую команду или организацию; inactive — команда заброшена; other — другое
+         * @enum {string}
+         */
+        TeamModerationReason: "offensive" | "personal_data" | "advertising" | "impersonation" | "inactive" | "other";
+        /**
+         * @description Статус заявки или приглашения (§4): pending — открыто; accepted — принято (игрок в составе); declined — отклонено; withdrawn — игрок отозвал заявку; cancelled — капитан или вице отменил приглашение, или команда распущена; expired — истёк срок (открытое с прошедшим expires_at приходит expired, R3)
+         * @enum {string}
+         */
+        TeamRequestStatus: "pending" | "accepted" | "declined" | "withdrawn" | "cancelled" | "expired";
+        /**
+         * @description Откуда заявка: request — игрок подал с карточки команды; link — по ссылке-приглашению в режиме request
+         * @enum {string}
+         */
+        TeamRequestSource: "request" | "link";
+        /**
+         * @description Исход вступления (Р55): invitation — приглашение (создано или уже открыто); request — заявка (создана или уже открыта); member — игрок сразу в составе
+         * @enum {string}
+         */
+        TeamJoinOutcomeKind: "invitation" | "request" | "member";
+        /**
+         * @description Статус передачи капитанства (§4, план teams-2): pending — ждёт принимающего; accepted — роль перешла; declined — принимающий отказался; cancelled — капитан отменил; expired — истёк срок 7 дней; awaiting_permit — принята, ждёт решения по заявке в капитаны; failed — условия не выполнены при завершении (failure_code); rejected — заявку в капитаны отклонили
+         * @enum {string}
+         */
+        CaptaincyTransferStatus: "pending" | "accepted" | "declined" | "cancelled" | "expired" | "awaiting_permit" | "failed" | "rejected";
+        /**
+         * @description Основание запроса «капитан пропал» (§3.12): captain_inactive — капитан не заходил больше 60 дней; team_paused — команда на паузе из-за блокировки, удаления или отзыва допуска капитана
+         * @enum {string}
+         */
+        TeamCaptaincyClaimBasis: "captain_inactive" | "team_paused";
+        /**
+         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — заявитель отозвал
+         * @enum {string}
+         */
+        TeamCaptaincyClaimStatus: "pending" | "approved" | "rejected" | "withdrawn";
+        /**
+         * @description Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает; captain_inactive — капитан давно не появлялся; team_stalled — команда стоит, игр нет; other — другое
+         * @enum {string}
+         */
+        TeamCaptaincyClaimReason: "captain_unreachable" | "captain_inactive" | "team_stalled" | "other";
+        /**
+         * @description Ответ капитана о команде при смене города (§3.14, Р36): stay_remote — остаюсь капитаном издалека; transfer_to_vice — капитаном станет вице; pause — команда на паузу captain_away
+         * @enum {string}
+         */
+        TeamCaptaincyChoice: "stay_remote" | "transfer_to_vice" | "pause";
+        /** @description Город команды — id, адрес в вебе и название на языке страны города */
+        TeamCity: {
+            /**
+             * Format: uuid
+             * @description Id города
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            id: string;
+            /**
+             * @description Адрес города в вебе
+             * @example stavropol
+             */
+            slug: string;
+            /**
+             * @description Название города на языке страны
+             * @example Ставрополь
+             */
+            name: string;
+        };
+        /** @description Два цвета формы из закрытого списка TeamColor; одинаковые — 422 validation.failed (правило conflict) */
+        TeamColors: {
+            primary: components["schemas"]["TeamColor"];
+            secondary: components["schemas"]["TeamColor"];
+        };
+        /** @description Текст согласия на показ ника капитана (R6): текущая версия и ссылка на текст. Пустая версия — текста нет: выбор не спрашивается, все капитаны скрыты */
+        TeamCaptainConsent: {
+            /**
+             * @description Текущая версия текста; пустая строка — текста нет
+             * @example 2026-12-09
+             */
+            current_version: string;
+            /**
+             * Format: uri
+             * @description Ссылка на текст согласия (https); null — текста нет
+             * @example https://wherefootball.example/legal/captain-visibility
+             */
+            url: string | null;
+        };
+        /** @description Выбор о показе ника капитана (П7): visible — показывать ли; text_version — версия текста согласия, которую видел игрок (getTeamCaptainConsent) */
+        TeamCaptainVisibility: {
+            /**
+             * @description true — ник виден в карточке; false — «Капитан скрыл профиль»
+             * @example true
+             */
+            visible: boolean;
+            /**
+             * @description Версия текста согласия, на которую дан ответ
+             * @example 2026-12-09
+             */
+            text_version: string;
+        };
+        /** @description Строка состава по роли смотрящего (§3.8, R21). Скрытый член (hidden: true) приходит только с ролью — без id, ника и прочего. Позиция, номер и дата вступления — только капитану и вице */
+        TeamMemberView: {
+            /**
+             * @description true — человек скрыт от вас: капитан без живого согласия или несовершеннолетний («Капитан скрыл профиль»)
+             * @example false
+             */
+            hidden: boolean;
+            /**
+             * Format: uuid
+             * @description Id игрока — карточка getPlayerCard; нет у скрытого
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id?: string;
+            /**
+             * @description Ник игрока; нет у скрытого
+             * @example kosta_10
+             */
+            nickname?: string;
+            role: components["schemas"]["TeamRole"];
+            /**
+             * @description Только у строки капитана: true — капитан сам не проходит пороги команды, в карточке подпись «организатор» (Р45, без возраста)
+             * @example false
+             */
+            organizer?: boolean;
+            /** @description Позиция в команде (значения PlayerPosition); null — не задана; только капитану и вице */
+            position?: (string & components["schemas"]["PlayerPosition"]) | null;
+            /**
+             * @description Номер на футболке; null — не задан; только капитану и вице
+             * @example 10
+             */
+            shirt_number?: number | null;
+            /**
+             * Format: date-time
+             * @description Когда вступил; только капитану и вице
+             * @example 2026-12-10T18:30:00Z
+             */
+            joined_at?: string;
+        };
+        /** @description Состав команды по роли смотрящего (§3.8, R21); период удаления не виден и не считается (Р48) */
+        TeamMembers: {
+            captain: components["schemas"]["TeamMemberView"];
+            /** @description Видимые вам члены состава, кроме капитана, по нику */
+            members: components["schemas"]["TeamMemberView"][];
+            /**
+             * @description Сколько ещё игроков в составе вам не видно («и ещё N игроков»)
+             * @example 7
+             */
+            hidden_count: number;
+        };
+        /** @description Игрок обращения — id и ник; видят капитан и вице команды */
+        TeamUserRef: {
+            /**
+             * Format: uuid
+             * @description Id игрока
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            /**
+             * @description Ник игрока
+             * @example kosta_10
+             */
+            nickname: string;
+        };
+        /** @description Карточка команды (§3.2–§3.8). Поля капитана и вице (over_limit, thresholds_available_at) и капитана (captain_visibility_needed, captain_consent, rename_available_at) остальным приходят false или null */
+        Team: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            id: string;
+            /**
+             * @description Текущий адрес команды в вебе (/t/<slug>); прежние тоже открывают команду
+             * @example stavropol-byki
+             */
+            slug: string;
+            /**
+             * @description Название — как ввёл капитан
+             * @example Быки
+             */
+            name: string;
+            /**
+             * @description Название с городом на языке страны (Р18); при переименовании города не меняется
+             * @example Быки Ставрополь
+             */
+            display_name: string;
+            city: components["schemas"]["TeamCity"];
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Лимит состава в пределах формата
+             * @example 14
+             */
+            roster_limit: number;
+            /**
+             * @description Нижний возрастной порог игроков, полных лет; null — нет
+             * @example 18
+             */
+            min_age: number | null;
+            /**
+             * @description Верхний возрастной порог игроков, полных лет; null — нет
+             * @example null
+             */
+            max_age: number | null;
+            /**
+             * @description Описание команды — до 300 символов, одна строка; null — нет
+             * @example Играем по средам на «Динамо», ищем вратаря
+             */
+            description: string | null;
+            /** @description Цвета формы или null — не заданы */
+            colors: components["schemas"]["TeamColors"] | null;
+            status: components["schemas"]["TeamStatus"];
+            /** @description Причина паузы (значения TeamPauseReason); null — не на паузе */
+            pause_reason: (string & components["schemas"]["TeamPauseReason"]) | null;
+            /**
+             * Format: date-time
+             * @description Когда распущена; null — не распущена
+             * @example null
+             */
+            archived_at: string | null;
+            /** @description Почему распущена (значения TeamArchiveReason); null — не распущена */
+            archive_reason: (string & components["schemas"]["TeamArchiveReason"]) | null;
+            /**
+             * @description Игроков в составе — активные, без периода удаления (R9)
+             * @example 9
+             */
+            active_count: number;
+            /**
+             * @description Есть свободные места до лимита
+             * @example true
+             */
+            recruiting: boolean;
+            /**
+             * @description Только капитану и вице: активных больше лимита (вернулся игрок после отмены удаления, R9) — новых принять нельзя; остальным false
+             * @example false
+             */
+            over_limit: boolean;
+            captain: components["schemas"]["TeamMemberView"];
+            /** @description Ваша роль в команде (значения TeamRole); null — вы не в составе */
+            my_role: (string & components["schemas"]["TeamRole"]) | null;
+            /**
+             * @description Только капитану: true — спросите выбор о показе ника снова (стал совершеннолетним, сменилась версия текста или стал капитаном без согласия, Р43); остальным false
+             * @example false
+             */
+            captain_visibility_needed: boolean;
+            /** @description Только капитану: текущая версия и ссылка на текст согласия о показе ника (R6) — для экрана выбора; остальным null */
+            captain_consent: components["schemas"]["TeamCaptainConsent"] | null;
+            /**
+             * Format: date-time
+             * @description Только капитану — когда можно переименовать (раз в 90 дней); null — можно сейчас или вы не капитан
+             * @example 2027-03-10T18:30:00Z
+             */
+            rename_available_at: string | null;
+            /**
+             * Format: date-time
+             * @description Только капитану и вице — когда можно снова менять возрастные пороги (раз в сутки, Р46); null — можно сейчас или вы не капитан и не вице
+             * @example null
+             */
+            thresholds_available_at: string | null;
+            /**
+             * Format: date-time
+             * @description Когда создана
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Версия карточки — для правок (409 teams.version_conflict, если устарела)
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Команда в списке — карточка без капитана, описания и вашей роли */
+        TeamSummary: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            id: string;
+            /**
+             * @description Текущий адрес команды в вебе
+             * @example stavropol-byki
+             */
+            slug: string;
+            /**
+             * @description Название
+             * @example Быки
+             */
+            name: string;
+            /**
+             * @description Название с городом
+             * @example Быки Ставрополь
+             */
+            display_name: string;
+            city: components["schemas"]["TeamCity"];
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Лимит состава
+             * @example 14
+             */
+            roster_limit: number;
+            /**
+             * @description Нижний возрастной порог; null — нет
+             * @example 18
+             */
+            min_age: number | null;
+            /**
+             * @description Верхний возрастной порог; null — нет
+             * @example null
+             */
+            max_age: number | null;
+            /** @description Цвета формы или null */
+            colors: components["schemas"]["TeamColors"] | null;
+            status: components["schemas"]["TeamStatus"];
+            /** @description Причина паузы (значения TeamPauseReason); null — не на паузе */
+            pause_reason: (string & components["schemas"]["TeamPauseReason"]) | null;
+            /**
+             * Format: date-time
+             * @description Когда распущена; null — не распущена
+             * @example null
+             */
+            archived_at: string | null;
+            /** @description Почему распущена (значения TeamArchiveReason); null — не распущена */
+            archive_reason: (string & components["schemas"]["TeamArchiveReason"]) | null;
+            /**
+             * @description Игроков в составе (R9)
+             * @example 9
+             */
+            active_count: number;
+            /**
+             * @description Есть свободные места до лимита
+             * @example true
+             */
+            recruiting: boolean;
+            /**
+             * @description Только капитану и вице — активных больше лимита; остальным false
+             * @example false
+             */
+            over_limit: boolean;
+            /**
+             * @description Только капитану — спросить выбор о показе ника снова; остальным false
+             * @example false
+             */
+            captain_visibility_needed: boolean;
+            /** @description Только капитану — текст согласия о показе ника (R6); остальным null */
+            captain_consent: components["schemas"]["TeamCaptainConsent"] | null;
+            /**
+             * Format: date-time
+             * @description Только капитану — когда можно переименовать; иначе null
+             * @example null
+             */
+            rename_available_at: string | null;
+            /**
+             * Format: date-time
+             * @description Только капитану и вице — когда можно снова менять пороги; иначе null
+             * @example null
+             */
+            thresholds_available_at: string | null;
+            /**
+             * Format: date-time
+             * @description Когда создана
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Версия карточки
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Список команд без страниц */
+        TeamSummaryList: {
+            /** @description Команды по названию */
+            items: components["schemas"]["TeamSummary"][];
+        };
+        /** @description Страница команд */
+        TeamSummaryPage: {
+            /** @description Команды страницы */
+            items: components["schemas"]["TeamSummary"][];
+            /**
+             * @description Курсор следующей страницы; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbItCR0YvQutC4Il19
+             */
+            next_cursor: string | null;
+        };
+        /** @description Превью команды гостю по коду ссылки (§3.4) — без людей */
+        TeamPreview: {
+            /**
+             * @description Название
+             * @example Быки
+             */
+            name: string;
+            /**
+             * @description Название с городом
+             * @example Быки Ставрополь
+             */
+            display_name: string;
+            /**
+             * @description Название города на языке страны
+             * @example Ставрополь
+             */
+            city_name: string;
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Игроков в составе
+             * @example 9
+             */
+            active_count: number;
+            /**
+             * @description Нижний возрастной порог; null — нет
+             * @example 18
+             */
+            min_age: number | null;
+            /**
+             * @description Верхний возрастной порог; null — нет
+             * @example null
+             */
+            max_age: number | null;
+        };
+        /** @description Новая команда (§3.2, §3.3). Город — ваш текущий. captain_visibility — выбор о показе ника: у взрослого обязателен, если текст согласия есть (сервер проверяет, R6); у несовершеннолетнего игнорируется */
+        TeamCreate: {
+            /**
+             * @description Название — 2–40 символов как ввели; недопустимый текст — 422 validation.failed по body.name (правило content); занято в городе — 409 teams.name_taken
+             * @example Быки
+             */
+            name: string;
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Лимит состава в пределах формата; вне — 409 teams.roster_limit_invalid
+             * @example 14
+             */
+            roster_limit: number;
+            /**
+             * @description Нижний порог игроков; не ниже min_signup_age страны города (иначе 422 по body.min_age, правило range)
+             * @example 18
+             */
+            min_age?: number;
+            /**
+             * @description Верхний порог игроков; не меньше min_age
+             * @example 45
+             */
+            max_age?: number;
+            /**
+             * @description Описание — до 300 символов, одна строка; перевод строки и управляющие символы — правило format, недопустимый текст — правило content (422 по body.description)
+             * @example Играем по средам на «Динамо», ищем вратаря
+             */
+            description?: string;
+            colors?: components["schemas"]["TeamColors"];
+            captain_visibility?: components["schemas"]["TeamCaptainVisibility"];
+        };
+        /** @description Правка команды (R4): все поля обязательны, null — очистить необязательное; название — renameTeam. Правила полей — как у TeamCreate */
+        TeamUpdate: {
+            /**
+             * Format: int64
+             * @description Версия карточки из чтения
+             * @example 3
+             */
+            version: number;
+            primary_format: components["schemas"]["MatchFormat"];
+            /**
+             * @description Лимит состава в пределах формата и не ниже числа активных
+             * @example 16
+             */
+            roster_limit: number;
+            /**
+             * @description Нижний порог; null — снять
+             * @example 18
+             */
+            min_age: number | null;
+            /**
+             * @description Верхний порог; null — снять
+             * @example null
+             */
+            max_age: number | null;
+            /**
+             * @description Описание; null — очистить
+             * @example Играем по средам и субботам
+             */
+            description: string | null;
+            /** @description Цвета формы; null — очистить */
+            colors: components["schemas"]["TeamColors"] | null;
+        };
+        /** @description Итог правки — карточка и кто перестал подходить по новым порогам */
+        TeamUpdateResult: {
+            team: components["schemas"]["Team"];
+            /**
+             * @description Id членов состава, которые больше не проходят пороги (только признак, без возраста); капитан и вице не входят (П6); пусто — все подходят или пороги не менялись
+             * @example [
+             *       "0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90"
+             *     ]
+             */
+            no_longer_eligible: string[];
+        };
+        /** @description Новое название (капитан, раз в 90 дней) */
+        TeamRename: {
+            /**
+             * @description Новое название — 2–40 символов
+             * @example Быки-2
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Версия карточки из чтения
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Роспуск команды с подтверждением названием */
+        TeamDisband: {
+            /**
+             * Format: int64
+             * @description Версия карточки из чтения
+             * @example 3
+             */
+            version: number;
+            /**
+             * @description Текущее название команды; не совпало — 422 validation.failed по body.confirm_name (правило mismatch)
+             * @example Быки
+             */
+            confirm_name: string;
+        };
+        /** @description Выбор капитана о показе ника (R6): visible: true — с текущей версией текста; visible: false — версия, которую видел игрок (необязательна) */
+        TeamCaptainVisibilityInput: {
+            /**
+             * @description true — показывать ник; false — скрыть
+             * @example true
+             */
+            visible: boolean;
+            /**
+             * @description Версия текста согласия из getTeamCaptainConsent; обязательна при visible true
+             * @example 2026-12-09
+             */
+            text_version?: string;
+        };
+        /** @description Позиция и номер игрока в команде (R4) — оба поля, null — снять */
+        TeamMemberUpdate: {
+            /** @description Позиция (значения PlayerPosition); null — снять */
+            position: (string & components["schemas"]["PlayerPosition"]) | null;
+            /**
+             * @description Номер 1–99, уникален среди активных; null — снять
+             * @example 10
+             */
+            shirt_number: number | null;
+        };
+        /** @description Причина удаления игрока */
+        TeamMemberRemove: {
+            reason_code: components["schemas"]["TeamRemoveReason"];
+        };
+        /** @description Назначение, смена или снятие вице-капитана */
+        TeamViceInput: {
+            /**
+             * Format: uuid
+             * @description Id активного члена (не капитана); null — снять вице
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string | null;
+            /**
+             * Format: int64
+             * @description Версия карточки из чтения
+             * @example 3
+             */
+            version: number;
+        };
+        /** @description Режим новой ссылки */
+        TeamInviteLinkCreate: {
+            mode: components["schemas"]["TeamInviteMode"];
+        };
+        /** @description Живая ссылка-приглашение с кодом (П8) — видят только капитан и вице. Код не сохраняется в ключах идемпотентности (Р56) */
+        TeamInviteLink: {
+            /**
+             * @description Код — 22 знака base64url (128 бит случайных)
+             * @example Qm9vdHN0cmFwLWNvZGUtMQ
+             */
+            code: string;
+            /**
+             * Format: uri
+             * @description Готовая ссылка для чата (/t/<slug>?invite=<код>); null — адрес веба не настроен, соберите сами
+             * @example https://wherefootball.example/t/stavropol-byki?invite=Qm9vdHN0cmFwLWNvZGUtMQ
+             */
+            url: string | null;
+            mode: components["schemas"]["TeamInviteMode"];
+            /**
+             * Format: date-time
+             * @description Когда выпущена
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Когда истечёт (30 дней от выпуска)
+             * @example 2027-01-09T18:30:00Z
+             */
+            expires_at: string;
+        };
+        /** @description Превью по коду ссылки — команда без людей и режим */
+        TeamInvitePreview: {
+            team: components["schemas"]["TeamPreview"];
+            mode: components["schemas"]["TeamInviteMode"];
+            /**
+             * @description Код действует — в ответе 200 всегда true (недействительный код — 404 teams.invite_invalid)
+             * @example true
+             */
+            valid: boolean;
+        };
+        /** @description Вступление по коду ссылки */
+        TeamJoinByInvite: {
+            /**
+             * @description Код ссылки — 22 знака base64url; другая форма — 400 validation.failed по body.code
+             * @example Qm9vdHN0cmFwLWNvZGUtMQ
+             */
+            code: string;
+            /**
+             * @description Сообщение капитану к заявке (режим request) — до 200 символов, одна строка; содержимое не проверяется; в режиме direct игнорируется
+             * @example Играл в защите за «Факел», свободен по средам
+             */
+            message?: string;
+        };
+        /** @description Приглашение по точному нику */
+        TeamInvitationCreate: {
+            /**
+             * @description Точный ник игрока; поиска по части нет (Р3). Пусто или длиннее 64 — 400 validation.failed; ника нет — 404 teams.player_not_found
+             * @example kosta_10
+             */
+            nickname: string;
+        };
+        /** @description Заявка в команду с необязательным сообщением */
+        TeamJoinRequestCreate: {
+            /**
+             * @description Сообщение капитану — до 200 символов, одна строка; содержимое не проверяется (Р23)
+             * @example Играл в защите за «Факел», свободен по средам
+             */
+            message?: string;
+        };
+        /** @description Причина отказа по заявке */
+        TeamJoinRequestDecline: {
+            reason_code: components["schemas"]["TeamDeclineReason"];
+        };
+        /** @description Приглашение по нику (§3.5) */
+        TeamInvitation: {
+            /**
+             * Format: uuid
+             * @description Id приглашения
+             * @example 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+             */
+            id: string;
+            team: components["schemas"]["TeamSummary"];
+            /** @description Приглашённый — капитану и вице; приглашённому самому — null */
+            user: components["schemas"]["TeamUserRef"] | null;
+            status: components["schemas"]["TeamRequestStatus"];
+            /**
+             * Format: date-time
+             * @description Когда создано
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Когда истечёт (14 дней)
+             * @example 2026-12-24T18:30:00Z
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Когда закрыто (принято, отклонено, отменено); null — открыто или истекло
+             * @example null
+             */
+            decided_at: string | null;
+        };
+        /** @description Заявка игрока в команду (§3.6) */
+        TeamJoinRequest: {
+            /**
+             * Format: uuid
+             * @description Id заявки
+             * @example 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+             */
+            id: string;
+            team: components["schemas"]["TeamSummary"];
+            /** @description Заявитель — капитану и вице; самому заявителю — null */
+            user: components["schemas"]["TeamUserRef"] | null;
+            source: components["schemas"]["TeamRequestSource"];
+            /**
+             * @description Сообщение капитану; null — без сообщения
+             * @example Играл в защите за «Факел», свободен по средам
+             */
+            message: string | null;
+            /**
+             * @description Только капитану и вице и только у заявки с source request: проходит ли заявитель пороги сейчас (без возраста, Р27); иначе null
+             * @example true
+             */
+            fits_age: boolean | null;
+            status: components["schemas"]["TeamRequestStatus"];
+            /** @description Причина отказа (значения TeamDeclineReason); null — не отклонена */
+            decline_reason: (string & components["schemas"]["TeamDeclineReason"]) | null;
+            /**
+             * Format: date-time
+             * @description Когда подана
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Когда истечёт (30 дней)
+             * @example 2027-01-09T18:30:00Z
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Когда закрыта; null — открыта или истекла
+             * @example null
+             */
+            decided_at: string | null;
+        };
+        /** @description Членство игрока в команде */
+        TeamMembership: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+            /**
+             * Format: uuid
+             * @description Id игрока
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            role: components["schemas"]["TeamRole"];
+            status: components["schemas"]["TeamMemberStatus"];
+            /**
+             * Format: date-time
+             * @description Когда вступил
+             * @example 2026-12-10T18:30:00Z
+             */
+            joined_at: string;
+            /**
+             * Format: date-time
+             * @description Когда ушёл; null — в составе
+             * @example null
+             */
+            left_at: string | null;
+            /** @description Причина ухода (значения TeamLeaveReason); null — в составе */
+            leave_reason: (string & components["schemas"]["TeamLeaveReason"]) | null;
+        };
+        /** @description Исход вступления (Р55): по outcome приходит ровно одно из invitation, request, membership (R11 — одна схема с необязательными полями, не oneOf). 201 — создано обращение; 200 — членство или уже открытое обращение */
+        TeamJoinOutcome: {
+            outcome: components["schemas"]["TeamJoinOutcomeKind"];
+            invitation?: components["schemas"]["TeamInvitation"];
+            request?: components["schemas"]["TeamJoinRequest"];
+            membership?: components["schemas"]["TeamMembership"];
+        };
+        /** @description Членство в истории игрока */
+        TeamHistoryItem: {
+            team: components["schemas"]["TeamSummary"];
+            role: components["schemas"]["TeamRole"];
+            status: components["schemas"]["TeamMemberStatus"];
+            /**
+             * Format: date-time
+             * @description Когда вступил
+             * @example 2026-12-10T18:30:00Z
+             */
+            joined_at: string;
+            /**
+             * Format: date-time
+             * @description Когда ушёл; null — в составе
+             * @example null
+             */
+            left_at: string | null;
+            /** @description Причина ухода (значения TeamLeaveReason); null — в составе */
+            leave_reason: (string & components["schemas"]["TeamLeaveReason"]) | null;
+        };
+        /** @description Страница истории членств */
+        TeamHistoryPage: {
+            /** @description Членства, новые первыми */
+            items: components["schemas"]["TeamHistoryItem"][];
+            /**
+             * @description Курсор следующей страницы; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+             */
+            next_cursor: string | null;
+        };
+        /** @description Страница приглашений */
+        TeamInvitationPage: {
+            /** @description Приглашения, новые первыми */
+            items: components["schemas"]["TeamInvitation"][];
+            /**
+             * @description Курсор следующей страницы; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+             */
+            next_cursor: string | null;
+        };
+        /** @description Страница заявок */
+        TeamJoinRequestPage: {
+            /** @description Заявки, новые первыми */
+            items: components["schemas"]["TeamJoinRequest"][];
+            /**
+             * @description Курсор следующей страницы; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTItMTBUMTg6MzA6MDBaIl19
+             */
+            next_cursor: string | null;
+        };
+        /** @description Передача капитанства (§3.10, план teams-2) */
+        CaptaincyTransfer: {
+            /**
+             * Format: uuid
+             * @description Id передачи
+             * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+            /**
+             * Format: uuid
+             * @description Прежний капитан — инициатор
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            from_user_id: string;
+            /**
+             * Format: uuid
+             * @description Принимающий — активный член состава
+             * @example 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+             */
+            to_user_id: string;
+            status: components["schemas"]["CaptaincyTransferStatus"];
+            /**
+             * @description Почему передача failed — машинный код (application_withdrawn — заявку в капитаны отозвали; not_member, captain_elsewhere_in_city, banned — условия при завершении); список открытый; null — не failed
+             * @example null
+             */
+            failure_code: string | null;
+            /**
+             * Format: date-time
+             * @description Срок открытой передачи (7 дней); null — awaiting_permit (ждёт решения по заявке) или закрыта
+             * @example 2026-12-17T18:30:00Z
+             */
+            expires_at: string | null;
+            /**
+             * Format: date-time
+             * @description Когда начата
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Когда закрыта; null — открыта
+             * @example null
+             */
+            decided_at: string | null;
+        };
+        /** @description Кому передать капитанство */
+        CaptaincyTransferStart: {
+            /**
+             * Format: uuid
+             * @description Id активного члена состава
+             * @example 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+             */
+            to_user_id: string;
+        };
+        /** @description Принятие капитанства с выбором о показе ника (Р43) */
+        CaptaincyTransferAccept: {
+            captain_visibility?: components["schemas"]["TeamCaptainVisibility"];
+        };
+        /** @description Запрос «капитан пропал» (§3.12, план teams-2) */
+        TeamCaptaincyClaim: {
+            /**
+             * Format: uuid
+             * @description Id запроса
+             * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+            basis: components["schemas"]["TeamCaptaincyClaimBasis"];
+            reason_code: components["schemas"]["TeamCaptaincyClaimReason"];
+            status: components["schemas"]["TeamCaptaincyClaimStatus"];
+            /**
+             * Format: date-time
+             * @description Когда подан
+             * @example 2026-12-10T18:30:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Когда решён или отозван; null — открыт
+             * @example null
+             */
+            decided_at: string | null;
+        };
+        /** @description Запрос «капитан пропал» с причиной и выбором о показе ника (Р43) */
+        TeamCaptaincyClaimCreate: {
+            reason_code: components["schemas"]["TeamCaptaincyClaimReason"];
+            captain_visibility?: components["schemas"]["TeamCaptainVisibility"];
+        };
+        /** @description Открытая передача и открытый запрос «капитан пропал» команды */
+        TeamCaptaincy: {
+            /** @description Открытая передача (pending или awaiting_permit); null — нет */
+            transfer: components["schemas"]["CaptaincyTransfer"] | null;
+            /** @description Открытый запрос «капитан пропал»; null — нет */
+            claim: components["schemas"]["TeamCaptaincyClaim"] | null;
+        };
+        /** @description Вице команды при смене города капитаном */
+        CityChangeVice: {
+            /**
+             * Format: uuid
+             * @description Id вице-капитана
+             * @example 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+             */
+            user_id: string;
+            /**
+             * @description Может ли вице стать капитаном (функция Р53) — доступен ли ответ transfer_to_vice
+             * @example true
+             */
+            available: boolean;
+        };
+        /** @description Команда, где вы капитан в текущем городе */
+        CityChangeTeam: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+            /**
+             * @description Название команды
+             * @example Быки
+             */
+            name: string;
+            /** @description Вице команды; null — вице нет */
+            vice: components["schemas"]["CityChangeVice"] | null;
+        };
+        /** @description Что нужно ответить по командам при смене города (§3.14) */
+        CityChangePreview: {
+            /** @description Команды, где вы капитан в текущем городе */
+            captain_of: components["schemas"]["CityChangeTeam"][];
+            /**
+             * @description true — changeMyCity потребует ответ на каждую команду из captain_of
+             * @example true
+             */
+            choices_required: boolean;
+        };
+        /** @description Ответ по одной команде */
+        CityChangeChoice: {
+            /**
+             * Format: uuid
+             * @description Id команды из previewCityChange
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+            choice: components["schemas"]["TeamCaptaincyChoice"];
+        };
+        /** @description Новый город и ответы по командам, где вы капитан */
+        CityChangeInput: {
+            /**
+             * Format: uuid
+             * @description Id нового города
+             * @example 7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d
+             */
+            city_id: string;
+            /** @description Ответ на каждую команду из previewCityChange; команд нет — пустой список */
+            captaincy_choices: components["schemas"]["CityChangeChoice"][];
+        };
     };
     responses: {
         /** @description Ошибка в формате RFC 9457 */
@@ -4717,6 +6883,41 @@ export interface components {
          * @example 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
          */
         PitchProposalId: string;
+        /**
+         * @description Id команды
+         * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+         */
+        TeamId: string;
+        /**
+         * @description Адрес команды в вебе — текущий или прежний slug
+         * @example stavropol-byki
+         */
+        TeamSlug: string;
+        /**
+         * @description Id игрока — члена состава команды
+         * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+         */
+        TeamUserId: string;
+        /**
+         * @description Id приглашения в команду
+         * @example 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+         */
+        TeamInvitationId: string;
+        /**
+         * @description Id заявки в команду
+         * @example 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+         */
+        TeamJoinRequestId: string;
+        /**
+         * @description Id передачи капитанства
+         * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+         */
+        CaptaincyTransferId: string;
+        /**
+         * @description Id запроса «капитан пропал»
+         * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+         */
+        TeamCaptaincyClaimId: string;
         /**
          * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
          * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
@@ -7206,6 +9407,1552 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PitchPhotoReportReceived"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Новая команда */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCreate"];
+            };
+        };
+        responses: {
+            /** @description Команда создана */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    /**
+                     * @description Адрес карточки новой команды
+                     * @example /v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                     */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamCaptainConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Версия и ссылка на текст согласия */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamCaptainConsent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamBySlug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Адрес команды в вебе — текущий или прежний slug
+                 * @example stavropol-byki
+                 */
+                slug: components["parameters"]["TeamSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка команды с текущим slug */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Все редактируемые поля команды и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamUpdate"];
+            };
+        };
+        responses: {
+            /** @description Карточка после правки и кто перестал подходить по порогам */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamUpdateResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Новое название и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamRename"];
+            };
+        };
+        responses: {
+            /** @description Карточка с новым названием и slug */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disbandTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Версия и подтверждение названием */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamDisband"];
+            };
+        };
+        responses: {
+            /** @description Карточка распущенной команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCityTeams: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только команды с этим основным форматом
+                 * @example 6x6
+                 */
+                format?: components["schemas"]["MatchFormat"];
+                /**
+                 * @description true — только команды, чьи пороги вы проходите (возраст неизвестен — только команды без порогов); без параметра или false — все
+                 * @example true
+                 */
+                fits_my_age?: boolean;
+                /**
+                 * @description true — только команды со свободными местами до лимита; без параметра или false — все
+                 * @example true
+                 */
+                recruiting?: boolean;
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Id города
+                 * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                 */
+                cityId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница команд города */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSummaryPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMyTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Мои текущие команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSummaryList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMyTeamHistory: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница истории членств */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamHistoryPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состав команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMembers"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTeamCaptainVisibility: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Выбор о показе ника */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCaptainVisibilityInput"];
+            };
+        };
+        responses: {
+            /** @description Карточка команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateTeamMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+                /**
+                 * @description Id игрока — члена состава команды
+                 * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+                 */
+                userId: components["parameters"]["TeamUserId"];
+            };
+            cookie?: never;
+        };
+        /** @description Позиция и номер */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMemberUpdate"];
+            };
+        };
+        responses: {
+            /** @description Строка состава после правки */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeTeamMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+                /**
+                 * @description Id игрока — члена состава команды
+                 * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+                 */
+                userId: components["parameters"]["TeamUserId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина удаления */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMemberRemove"];
+            };
+        };
+        responses: {
+            /** @description Игрок удалён из состава */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    leaveTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Вы вышли из команды */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTeamViceCaptain: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Новый вице или null и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamViceInput"];
+            };
+        };
+        responses: {
+            /** @description Карточка команды */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamInviteLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Живая ссылка с кодом */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInviteLink"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    issueTeamInviteLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Режим ссылки */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamInviteLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Новая ссылка с кодом */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInviteLink"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeTeamInviteLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ссылка отозвана */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewTeamInvite: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Код ссылки-приглашения — 22 знака base64url из параметра invite ссылки
+                 * @example Qm9vdHN0cmFwLWNvZGUtMQ
+                 */
+                "X-WF-Invite-Code": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Превью команды без людей */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitePreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinTeamByInvite: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Код ссылки и сообщение капитану */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamJoinByInvite"];
+            };
+        };
+        responses: {
+            /** @description Вы в составе (outcome member) */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinOutcome"];
+                };
+            };
+            /** @description Заявка капитану создана (outcome request) */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinOutcome"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamInvitations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только приглашения с этим статусом; без параметра — все
+                 * @example pending
+                 */
+                status?: components["schemas"]["TeamRequestStatus"];
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница приглашений */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    inviteToTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Ник приглашаемого */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamInvitationCreate"];
+            };
+        };
+        responses: {
+            /** @description Открытое приглашение уже есть или открытая заявка игрока принята */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinOutcome"];
+                };
+            };
+            /** @description Приглашение создано */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinOutcome"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelTeamInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id приглашения в команду
+                 * @example 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+                 */
+                invitationId: components["parameters"]["TeamInvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Приглашение отменено */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMyTeamInvitations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только приглашения с этим статусом; без параметра — все
+                 * @example pending
+                 */
+                status?: components["schemas"]["TeamRequestStatus"];
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница моих приглашений */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptTeamInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id приглашения в команду
+                 * @example 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+                 */
+                invitationId: components["parameters"]["TeamInvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Вы в составе */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMembership"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineTeamInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id приглашения в команду
+                 * @example 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+                 */
+                invitationId: components["parameters"]["TeamInvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Приглашение отклонено */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamJoinRequests: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только заявки с этим статусом; без параметра — все
+                 * @example pending
+                 */
+                status?: components["schemas"]["TeamRequestStatus"];
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница заявок */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinRequestPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    requestToJoinTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Сообщение капитану (может быть пустым объектом) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamJoinRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Открытая заявка уже есть или приглашение принято */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinOutcome"];
+                };
+            };
+            /** @description Заявка создана */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinOutcome"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptTeamJoinRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id заявки в команду
+                 * @example 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+                 */
+                requestId: components["parameters"]["TeamJoinRequestId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Игрок в составе */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMembership"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineTeamJoinRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id заявки в команду
+                 * @example 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+                 */
+                requestId: components["parameters"]["TeamJoinRequestId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина отказа */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamJoinRequestDecline"];
+            };
+        };
+        responses: {
+            /** @description Заявка отклонена */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinRequest"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMyTeamJoinRequests: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только заявки с этим статусом; без параметра — все
+                 * @example pending
+                 */
+                status?: components["schemas"]["TeamRequestStatus"];
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTEtMTNUMDk6MDA6MDBaIl19
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница моих заявок */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinRequestPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawTeamJoinRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id заявки в команду
+                 * @example 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+                 */
+                requestId: components["parameters"]["TeamJoinRequestId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Заявка отозвана */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoinRequest"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startCaptaincyTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Кому передать */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptaincyTransferStart"];
+            };
+        };
+        responses: {
+            /** @description Передача создана */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptaincyTransfer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelCaptaincyTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id передачи капитанства
+                 * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+                 */
+                transferId: components["parameters"]["CaptaincyTransferId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Передача отменена */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptaincyTransfer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptCaptaincyTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id передачи капитанства
+                 * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+                 */
+                transferId: components["parameters"]["CaptaincyTransferId"];
+            };
+            cookie?: never;
+        };
+        /** @description Выбор о показе ника (может быть пустым объектом) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptaincyTransferAccept"];
+            };
+        };
+        responses: {
+            /** @description Передача принята или ждёт допуска */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptaincyTransfer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineCaptaincyTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id передачи капитанства
+                 * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+                 */
+                transferId: components["parameters"]["CaptaincyTransferId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Передача отклонена */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptaincyTransfer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamCaptaincy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Открытая передача и запрос */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamCaptaincy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    claimTeamCaptaincy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина и выбор о показе ника */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCaptaincyClaimCreate"];
+            };
+        };
+        responses: {
+            /** @description Запрос отправлен модератору */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamCaptaincyClaim"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawTeamCaptaincyClaim: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id запроса «капитан пропал»
+                 * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+                 */
+                claimId: components["parameters"]["TeamCaptaincyClaimId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Запрос отозван */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamCaptaincyClaim"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    resumeTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /**
+                 * @description Id команды
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                teamId: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка команды после пересчёта статуса */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewCityChange: {
+        parameters: {
+            query: {
+                /**
+                 * @description Город, в который вы переезжаете
+                 * @example 7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d
+                 */
+                city_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Команды, которым нужен ответ */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CityChangePreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeMyCity: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Новый город и ответы по командам */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CityChangeInput"];
+            };
+        };
+        responses: {
+            /** @description Аккаунт с новым городом */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             default: components["responses"]["Problem"];
