@@ -51,3 +51,59 @@ paths:
   меняет); `admin` на `team_invite_links` — колоночные `SELECT (team_id, mode, created_at, expires_at, revoked_at)` и
   `UPDATE (revoked_at)` (код сотруднику не виден), `worker` её не видит; `captaincy_transfers` до плана 2 — только
   `SELECT`. Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем в `TestTeamsGrants`.
+
+## Команда (Task 5)
+
+- **Устройство.** Корень `teams` — `Service`, `Deps`, ошибки-значения (`service.go`), события (`events.go`),
+  `ParseConsent` (`consent.go`, `API_TEAMS_CAPTAIN_CONSENT`), порт `CrestEntitlement` и `NoCrest()`. Сценарии —
+  `internal/app` (корень не импортирует: сигнальные ошибки, `*domain.FieldError`, `*app.TooSoonError` → коды в
+  `clientError`; правило поля — `422 validation.failed` по `body.<поле>`, срок — `available_at`). SQL — `queries/` →
+  `internal/store/teamsdb` (элемент `teams` в `sqlc.yaml`, без общего `querier.go`). Посев и замки тестов —
+  `teamstest` (`SeedCity`, `SeedUser`, `SeedPermit`, `SeedRestriction`, `SeedProfile`, `SeedTeam`, `SeedMember`,
+  `SeedConsent`, `SeedRequest`, `SeedLink`, `SetStatus`, `Born`, `HoldTeam`, `WaitLockWaiters`).
+- **Форма сценария над командой.** До транзакции — город команды (`TeamCity` без замка) и `geo.City` (город не виден —
+  `404 teams.not_found`; у создания — `403 forbidden_role`). Затем одна `db.InTx`: `LockTeam` → `TeamState` → роль по
+  `captain_id`/`vice_captain_id` (не член — `403 forbidden_role`: команда видна всем) → статус → версия → правила →
+  запись `version + 1` → события в той же tx → карточка `ReadTeams` в той же tx. Порядок проверок у правки — роль,
+  статус, версия, поля (повтор роспуска на архивной — `team_not_active`, а не `version_conflict`).
+- **Создание.** Город — `identity_read_users.city_id`; флаг (`flags.NewStore(tx).Enabled`, R7), допуск
+  (`identity_read_captain_permits`), санкция (`identity_read_restrictions`), место капитана — под транзакцией; гонка
+  ловится индексами (`23505` `teams_city_name_key` → `name_taken`, `teams_one_per_captain_per_city` →
+  `captain_elsewhere_in_city`; `uniqueToCode`), не замком. slug — `claimSlug` (до 50 кандидатов; свой прежний slug при
+  переименовании назад занимается снова, без суффикса).
+- **Согласие капитана (R6, поправки 1, 5).** Строка журнала пишется, только если капитан взрослый
+  (`identity_read_users.adult`; возраст неизвестен — не взрослый) и текущая версия непуста; тогда версия обязательна
+  при любом `visible` (`422 required`: `body.captain_visibility` у создания, `body.text_version` у
+  `setTeamCaptainVisibility`), `visible: true` не текущей версии — `422 consent_outdated`, `visible: false` — с
+  присланной. Ник постороннему — только `domain.CaptainVisible` по последней строке пары и не в периоде удаления; член
+  видит капитана всегда (кроме периода удаления), сам капитан — себя. `organizer` — у строки капитана всегда, позиция,
+  номер и дата — капитану и вице и не у скрытого. Поля «только капитану» — роль по активному членству смотрящего (в
+  распущенной команде ролей нет ни у кого).
+- **Правка.** Описание чистит сервис (`CleanDescription`, пусто — `NULL`); лимит — `RosterLimitOK` по активным не
+  скрытым; пороги раз в сутки — `thresholds_changed_at` пишется только при их изменении; `no_longer_eligible` — только
+  при смене порогов, из активных не скрытых, без капитана и вице. Ничего не изменилось — без записи и события.
+- **События** — только id и коды: `created {team_id, city_id, captain_id}`, `updated {fields, source: team}`, `renamed
+  {source}`, `disbanded {archive_reason}`, `member_joined {user_id, path}`, `member_left {user_id, status, reason}`,
+  `vice_changed {from, to}`; golden — `testdata/*.golden.json` (`-update`, затем prettier).
+
+## Состав и видимость (Task 6)
+
+- **Состав (`Members`, R21, Р48).** Строки — `RosterMembers` (активные не скрытые, кроме капитана, по нику;
+  `is_public` — только `players_read_profiles`, своей копии условий нет). Посторонний (не активный член) — публичные
+  с ником, ролью и id, прочие — числом `HiddenCount`; член — все; капитан и вице — плюс `Details` (позиция, номер, дата
+  вступления; `false` — этих полей в ответе нет). Человек в периоде удаления не виден и не считается нигде; распущенная
+  команда — пустой состав, капитан — как в карточке.
+- **Правка члена, удаление, выход** — под замком команды (`LockTeam` → `team_members`). Цель — активный **не скрытый**
+  член (скрытого не видно никому — `404 not_found`); выход сам — любое активное членство. Номер — `23505
+  team_members_shirt_key` → `409 shirt_number_taken`; номер ушедшего свободен (индекс — по активным). Код причины
+  удаления (`TeamRemoveReason`) — только в событии `member_left {status: removed, reason}`: колонка `leave_reason`
+  хранит `removed` (CHECK). Ушёл или удалён вице — `setVice(nil)` в той же tx (`version + 1`, `vice_changed`), затем
+  `member_left` с новой версией. Распущенная — `409 team_not_active`; пауза — можно (Р60). Капитан неархивной команды
+  не выходит (`409 captain_cannot_leave`).
+- **Списки.** Запрос страницы отдаёт id и ключи курсора, карточки — `ReadTeams` одним запросом (порядок — по id
+  страницы). Город — `CityTeamPage`: `active` и `paused`, курсор `page.EncodeKeyset` (`teams.city(name_normalized,id)`,
+  `string, uuid`), `recruiting` — `active` и активных не скрытых меньше лимита, `fits_my_age` — тот же предикат, что
+  `domain.FitsAge` (возраст — `ViewerAge` из `identity_read_users`); невидимый город — пустая страница. «Мои» —
+  активные членства, кроме `archived`. История — все членства, курсор page v1 `(joined_at, id)`; роль в истории —
+  `captain`, если игрок капитан команды сейчас, `vice` — у активного вице, иначе `member` (прошлые роли не хранятся).
+  Команда в невидимом городе в списки не попадает (карточку без города не собрать).
