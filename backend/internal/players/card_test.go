@@ -161,6 +161,84 @@ func TestCardAccessMatrix(t *testing.T) {
 	}
 }
 
+// Уровни портов (спека teams §10.2, П10, план teams R5): порт отвечает уровнем, players берёт наибольший из портов и
+// public. core — только ядро, без необязательных полей и возраста (show_age включён); core и related той же пары —
+// related при любом порядке портов; core у публичного — public. Неизвестное значение и ошибка порта — сбой с именем
+// порта (500), не 404 и не повышение; скрытый — 404 до портов; никто не дал уровня — 404 (AccessNone наружу не уходит).
+func TestCardAccessLevels(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	viewer := e.user(t, "lvl_viewer")
+	full := playerstest.Profile{Primary: "MID", DisplayName: "Костя", Motto: "Вперёд", ShowAge: true}
+	pubProfile := full
+	pubProfile.Public, pubProfile.ConsentVersion, pubProfile.Fields = true, consentV, []string{"display_name", "age"}
+	mk := func(nick string, u playerstest.User, p playerstest.Profile) uuid.UUID {
+		u.Nickname, u.CityID = nick, e.city
+		uid := e.seedUser(t, u)
+		e.profile(t, uid, p)
+		return uid
+	}
+	private := mk("lvl_private", playerstest.User{}, full)
+	minor := mk("lvl_minor", playerstest.User{Birth: testNow.AddDate(-15, 0, 0)}, full)
+	public := mk("lvl_public", playerstest.User{}, pubProfile)
+	hidden := mk("lvl_hidden", playerstest.User{Status: "pending_deletion"}, full)
+	pubKeys := slices.Sorted(slices.Values(append([]string{"age_years", "display_name"}, coreKeys...)))
+
+	ok := func(name string, svc players.Service, player uuid.UUID, wantAccess string, wantKeys []string) {
+		t.Helper()
+		card, err := svc.Card(ctx, viewer, player, "ru")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			return
+		}
+		if card.Access != wantAccess || !reflect.DeepEqual(keys(t, card), wantKeys) {
+			t.Errorf("%s: access %q, ключи %v; ждали %q, %v", name, card.Access, keys(t, card), wantAccess, wantKeys)
+		}
+	}
+	ok("core", e.svc(withAccess(playerstest.CoreTo(viewer, private))), private, players.AccessCore, coreKeys)
+	ok("core несовершеннолетнего", e.svc(withAccess(playerstest.CoreTo(viewer, minor))), minor, "core", coreKeys)
+	ok("core, затем related", e.svc(withAccess(playerstest.CoreTo(viewer, private),
+		playerstest.RelatedTo(viewer, private))), private, players.AccessRelated, fullKeys)
+	ok("related, затем core", e.svc(withAccess(playerstest.RelatedTo(viewer, private),
+		playerstest.CoreTo(viewer, private))), private, "related", fullKeys)
+	ok("core у публичного", e.svc(withAccess(playerstest.CoreTo(viewer, public))), public, players.AccessPublic,
+		pubKeys)
+	ok("без портов — публичный", e.svc(), public, "public", pubKeys)
+
+	notFound := func(name string, svc players.Service, player uuid.UUID) {
+		t.Helper()
+		if _, err := svc.Card(ctx, viewer, player, "ru"); !errors.Is(err, players.ErrNotFound) {
+			t.Errorf("%s: %v, ждали ErrNotFound", name, err)
+		}
+	}
+	notFound("без портов — закрытый", e.svc(), private)
+	notFound("core чужой пары", e.svc(withAccess(playerstest.CoreTo(viewer, public))), private)
+	notFound("скрытый — до портов", e.svc(withAccess(playerstest.BadLevel("full"))), hidden)
+
+	// fail-closed: значение вне AccessNone | AccessCore | AccessRelated и ошибка порта — сбой с именем порта
+	boom := errors.New("teams недоступен")
+	for _, c := range []struct {
+		name string
+		svc  players.Service
+		port string
+	}{
+		{"BadLevel full", e.svc(withAccess(playerstest.BadLevel("full"))), "playerstest.bad_level"},
+		{"BadLevel own", e.svc(withAccess(playerstest.BadLevel(players.AccessOwn))), "playerstest.bad_level"},
+		{"BadLevel public", e.svc(withAccess(playerstest.BadLevel(players.AccessPublic))), "playerstest.bad_level"},
+		{"Failing", e.svc(withAccess(playerstest.FailingAccess(boom))), "playerstest.failing"},
+		{"related, затем Failing", e.svc(withAccess(playerstest.RelatedTo(viewer, public),
+			playerstest.FailingAccess(boom))), "playerstest.failing"},
+	} {
+		for _, player := range []uuid.UUID{private, public} {
+			_, err := c.svc.Card(ctx, viewer, player, "ru")
+			if err == nil || errors.Is(err, players.ErrNotFound) || !strings.Contains(err.Error(), c.port) {
+				t.Errorf("%s: %v, ждали сбой порта %s", c.name, err, c.port)
+			}
+		}
+	}
+}
+
 // Публичная карточка по нику: текущий (любая форма записи — via_old_nickname=false), прежний в карантине — карточка
 // текущего владельца с его ником и via_old_nickname=true; истёкший карантин, ник занятый другим (не публичным),
 // удалённый, скрытый, несовершеннолетний, выключенный флаг — один 404.

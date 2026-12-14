@@ -28,8 +28,11 @@ type (
 	VisibilityInput = app.VisibilityInput // Client: mobile | web (client_kind журнала согласий)
 )
 
-// Значения Card.Access (PlayerCardAccess).
+// Значения Card.Access (PlayerCardAccess) и ответа порта CardAccess (AccessNone, AccessCore, AccessRelated).
+// AccessNone наружу не уходит: карточки нет (404).
 const (
+	AccessNone    = app.AccessNone
+	AccessCore    = app.AccessCore
 	AccessOwn     = app.AccessOwn
 	AccessRelated = app.AccessRelated
 	AccessPublic  = app.AccessPublic
@@ -44,7 +47,8 @@ type Service interface {
 	UpdateMyProfile(ctx context.Context, userID uuid.UUID, p domain.Patch) (Profile, error)
 	// SetVisibility — показ всем и журнал согласий в одной db.InTx.
 	SetVisibility(ctx context.Context, userID uuid.UUID, v VisibilityInput) (Profile, error)
-	// Card — карточка для вошедшего: own, related (порты CardAccess), public; иначе ErrNotFound.
+	// Card — карточка для вошедшего: own; иначе наибольший из уровней портов CardAccess (core, related) и public;
+	// никто не дал уровня — ErrNotFound, сбой или неизвестный уровень порта — ошибка (500).
 	Card(ctx context.Context, viewerID, playerID uuid.UUID, locale string) (Card, error)
 	// PublicCard — карточка гостя по нику (старый ник из карантина — ViaOldNickname); иначе ErrNotFound.
 	PublicCard(ctx context.Context, nickname, locale string) (PublicCard, error)
@@ -57,7 +61,7 @@ type Deps struct {
 	Geo       geo.Service // город карточки (слой 0)
 	Consent   ConsentText
 	WebOrigin string // API_WEB_PUBLIC_ORIGIN: схема и хост без пути; пусто — share_url всегда null
-	// CardAccess — порты «по делу» (спека §10.1); до teams/matches — пустой срез (план R5)
+	// CardAccess — порты «по делу» (спека players §10.1, teams §10.2): отвечают уровнем доступа; пустой срез — без них
 	CardAccess []CardAccess
 }
 
