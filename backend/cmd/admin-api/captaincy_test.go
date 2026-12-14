@@ -15,12 +15,14 @@ import (
 
 	"wf/backend/internal/identity"
 	"wf/backend/internal/platform/testkit/dbtest"
+	"wf/backend/internal/teams/teamstest"
 )
 
 // Прод-сборка (без тега wf_e2e; спека players §10.2, план players R6): ровно RequiredCaptainChecks;
 // players.profile_complete — настоящая проверка (на транзакции тестовой базы под ролью admin: нет строки профиля —
-// profile_incomplete, основная позиция задана — выполнено), teams.city_captaincy — «недоступно» до teams (к базе не
-// обращается). Тестовые пакеты identitytest и playerstest в зависимостях бинарника отсутствуют.
+// profile_incomplete, основная позиция задана — выполнено), teams.city_captaincy — настоящая проверка teams (капитан
+// команды города — captain_elsewhere_in_city, без команды — выполнено). Тестовые пакеты identitytest, playerstest и
+// teamstest в зависимостях бинарника отсутствуют.
 func TestCaptainChecksProdBuild(t *testing.T) {
 	t.Parallel()
 	cs := captainChecks()
@@ -56,11 +58,29 @@ func TestCaptainChecksProdBuild(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-		default:
-			reason, ok, err := c.Check(ctx, nil, uuid.New(), uuid.New())
-			if err != nil || ok || reason != "checks_unavailable" {
-				t.Errorf("%s: %q %v %v — прод-сборка обходит правило капитанства", c.Name(), reason, ok, err)
+		case identity.CheckCityCaptaincy:
+			city, err := teamstest.SeedCity(ctx, pools.Owner, teamstest.City{Code: "CA", Enabled: true})
+			if err != nil {
+				t.Fatal(err)
 			}
+			if _, err := teamstest.SeedTeam(ctx, pools.Owner, teamstest.Team{CityID: city, CaptainID: done}); err != nil {
+				t.Fatal(err)
+			}
+			if err := pgx.BeginTxFunc(ctx, pools.As, pgx.TxOptions{}, func(tx pgx.Tx) error {
+				reason, ok, err := c.Check(ctx, tx, done, city)
+				if err != nil || ok || reason != "captain_elsewhere_in_city" {
+					t.Errorf("%s капитана команды города: %q %v %v — прод-сборка обходит правило", c.Name(), reason, ok, err)
+				}
+				reason, ok, err = c.Check(ctx, tx, bare, city)
+				if err != nil || !ok || reason != "" {
+					t.Errorf("%s без команды: %q %v %v", c.Name(), reason, ok, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Errorf("неизвестный порт %s", c.Name())
 		}
 	}
 	cmd := exec.CommandContext(ctx, "go", "list", "-deps", ".")
@@ -78,7 +98,8 @@ func TestCaptainChecksProdBuild(t *testing.T) {
 			t.Fatalf("go list не вернул %s — проверка вхолостую", want)
 		}
 	}
-	for _, bad := range []string{"wf/backend/internal/identity/identitytest", "wf/backend/internal/players/playerstest"} {
+	for _, bad := range []string{"wf/backend/internal/identity/identitytest", "wf/backend/internal/players/playerstest",
+		"wf/backend/internal/teams/teamstest"} {
 		if slices.Contains(deps, bad) {
 			t.Fatalf("прод-бинарник тянет %s", bad)
 		}

@@ -110,3 +110,52 @@ paths:
   Команда в невидимом городе в списки не попадает (карточку без города не собрать): у истории — фильтром в `MyHistory`
   (`geo_read_city_settings.country_enabled`), чтобы страница не пустела при живом курсоре; у «моих» — пропуском после
   geo (страниц нет). Пауза в «моих» и в списке города — со статусом `paused`.
+
+## Вступление (Task 7)
+
+- **Устройство.** Сценарии — `internal/app/{link,invite,request,join}.go`, SQL — `queries/{links,requests}.sql`;
+  перешифровка кодов — пакет `teams/rekey` (`Run(ctx, Deps{Pool, Ring, Log}, dryRun)`, команда `api teams rekey` —
+  Task 9). Посев — `teamstest.TestRing`, `SeedLinkCode` (настоящий код под кольцом), `SeedInvitation`, `SeedRequest`,
+  `InviteAAD`. Списки обращений принимают `status` (`""` — все; контракт — параметр `status`), курсор page v1
+  `(created_at, id)`.
+- **Одна функция условий (`joinLocked`, спека §3.7, §12)** — под уже взятым замком команды на всех путях (ссылка,
+  заявка, принятие приглашения и заявки, встречные обращения Р55): статус (`CanDecideOpen` у решения по открытому,
+  иначе `CanCreateRequest`; R10) → флаг (R7) → уже член → `domain.Ineligibility` (возраст на сегодня) → при вступлении
+  лимит по активным не скрытым (R9) → членство и `member_joined {path}`. Создание заявки — те же проверки без лимита.
+  Приглашение капитаном возраст и профиль **не** проверяет (Р46): ответ не должен быть оракулом возраста.
+- **Обращение по id** — `RequestRef` чтением без замка (команда) → `LockTeam` → `LockRequest` (§3.16; страж
+  `TestAcceptVsDisband`). Повтор «принять» уже принятого — текущее членство раньше лимита (Б-04). Адресат в бане или
+  периоде удаления капитану и вице не виден: нет в списках, `accept`/`decline`/`cancel` — `404 not_found` раньше условий
+  вступления; `account_restricted` получает только сам игрок о себе (поправка 2). Новое обращение пары — после
+  `ExpireStaleOfPair` (R3); повтор после отказа — 7 дней от `decided_at` последнего `declined` того же вида
+  (`TooSoonError` → `available_at`). Пустое сообщение — `NULL`; текста сообщения нет в событиях.
+- **Код ссылки (R18).** В базе — `code_hash` (sha256 кода) и `code_enc` (`Seal`, aad `app.LinkAAD` =
+  `teams.invite:<team_id>`), открытого кода нет нигде (база, события, журнал, тексты ошибок). Чтение под старым ключом
+  перешифровывает в своей `db.InTx` условным `ResealLink` (hash и ключ прочитанные): 0 строк — ссылку перевыпустили,
+  перечитать (`rekey` — `Skipped`); ключ ушёл из кольца — `404 invite_invalid` и запись журнала с `team_id`, `key_id`.
+  Недействительный код на превью — один `ErrInviteInvalid` на все случаи; вступление по ссылке на паузе —
+  `team_not_active`, распущенной — `invite_invalid`.
+- **События обращений** — `join_requested {request_id, user_id, source}`, `join_decided {decision, reason}`
+  (`accepted`, `declined` с кодом, `withdrawn`), `invited {invitation_id, user_id, invited_by}`, `invitation_decided
+  {decision}` (`accepted`, `declined`, `cancelled`); версия агрегата — текущая версия команды (обращения её не меняют).
+
+## Порты и подписчик (Task 8)
+
+- **`teams.city_captaincy`** (`captaincy.go`, `CityCaptaincyCheck()`): `CaptainBlocksCity` в транзакции вызывающего
+  (подача заявки — `api`, решение — `admin`), без замков; препятствие — капитан неархивной команды города, кроме паузы
+  `captain_permit_revoked` (Р50). Прод-сборки `cmd/{api,admin-api}/captaincy_prod.go` — `players.ProfileCompleteCheck()`
+  и `teams.CityCaptaincyCheck()`; `UnavailableCheck` в прод-сборках больше нет, e2e-сборки (`wf_e2e`) — без изменений.
+- **`teams.related`** (`related.go`, `RelatedAccess()`): один запрос `RelatedFacts` — общий активный состав
+  неархивной команды или смотрящий — капитан/вице неархивной команды с открытой непросроченной заявкой игрока
+  (`kind = request`, любой `source`; приглашение карточку не открывает, Р47). П10 применяет порт (R5), fail-closed:
+  игрок не `adult` (возраст неизвестен — тоже) и смотрящий не доказанно несовершеннолетний (`age_years IS NULL OR
+  adult`) — `core`, иначе `related`. Срок заявки — `now()` транзакции (порту часы не передаются). В `players.Deps`
+  порт подключает Task 9 (`cmd/api/main.go`).
+- **Подписчик `teams.members`** (`subscribers`, ключ `event_inbox` — не менять) на `identity.user_deleted`
+  (`EveryEvent`, регистрация — `workerhost.Subscriptions`) → `app.AccountDeleted` в транзакции доставки под ролью
+  `worker`: команды его активных членств и открытых обращений — `LockTeam` по возрастанию id, роль перечитана под
+  замком — где он капитан, не трогается (Р61, план 2); членство — `left/account_deleted` (0 строк — уже закрыто:
+  удалён из состава раньше, повтор), вице — снят (`version + 1`, `vice_changed`), `member_left`; затем его открытые
+  обращения — `cancelled/account_deleted` (просроченные — `expired`), сообщения всех его заявок — `NULL`, журнал
+  согласий по командам, где он не капитан, — `DELETE`. Стражи — `TestUserDeletedSubscriber`, `TestUserDeletedVsRemove`
+  (членства раньше команды — `40P01`).
