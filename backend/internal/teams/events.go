@@ -10,7 +10,7 @@ import (
 // События teams (спека §9) — контракт для подписчиков будущих модулей (matches, notify, stats). Источник — сценарии
 // internal/app (они публикуют события в своей транзакции и корень не импортируют), здесь — те же имена и конструкторы.
 // Агрегат team — id команды и teams.version после изменения. Payload — только id и коды (TestEventPayloadsNoPII), схема
-// v1. Обращения (join_requested, join_decided, invited, invitation_decided) добавляет Task 7.
+// v1. Обращения (join_requested, join_decided, invited, invitation_decided) — Task 7.
 const (
 	EventCreated      = app.EventCreated
 	EventUpdated      = app.EventUpdated
@@ -19,7 +19,12 @@ const (
 	EventMemberJoined = app.EventMemberJoined
 	EventMemberLeft   = app.EventMemberLeft
 	EventVice         = app.EventVice
-	AggregateTeam     = app.AggregateTeam
+	// обращения (Task 7)
+	EventJoinRequested     = app.EventJoinRequested
+	EventJoinDecided       = app.EventJoinDecided
+	EventInvited           = app.EventInvited
+	EventInvitationDecided = app.EventInvDecided
+	AggregateTeam          = app.AggregateTeam
 )
 
 // Значения полей payload: источник правки, путь вступления, статус ухода.
@@ -32,6 +37,13 @@ const (
 	PathInvite          = app.PathInvite
 	MemberStatusLeft    = app.MemberStatusLeft
 	MemberStatusRemoved = app.MemberStatusRemoved
+	// источник заявки и решение по обращению (Task 7)
+	SourceRequest     = app.SourceRequest
+	SourceLink        = app.SourceLink
+	DecisionAccepted  = app.DecisionAccepted
+	DecisionDeclined  = app.DecisionDeclined
+	DecisionWithdrawn = app.DecisionWithdrawn
+	DecisionCancelled = app.DecisionCancelled
 )
 
 // Агрегат и payload событий.
@@ -44,6 +56,11 @@ type (
 	MemberJoinedPayload = app.MemberJoinedPayload
 	MemberLeftPayload   = app.MemberLeftPayload
 	ViceChangedPayload  = app.ViceChangedPayload
+	// обращения (Task 7)
+	JoinRequestedPayload     = app.JoinRequestedPayload
+	JoinDecidedPayload       = app.JoinDecidedPayload
+	InvitedPayload           = app.InvitedPayload
+	InvitationDecidedPayload = app.InvitationDecidedPayload
 )
 
 // EventTypes — все события модуля (сверка каталога в тестах).
@@ -75,3 +92,23 @@ func MemberLeft(r TeamRef, userID uuid.UUID, status, reason string) events.Event
 
 // ViceChanged — teams.vice_changed {team_id, from, to}.
 func ViceChanged(r TeamRef, from, to *uuid.UUID) events.Event { return app.ViceChanged(r, from, to) }
+
+// JoinRequested — teams.join_requested {team_id, request_id, user_id, source}.
+func JoinRequested(r TeamRef, requestID, userID uuid.UUID, source string) events.Event {
+	return app.JoinRequested(r, requestID, userID, source)
+}
+
+// JoinDecided — teams.join_decided {team_id, request_id, user_id, decision, reason}.
+func JoinDecided(r TeamRef, requestID, userID uuid.UUID, decision string, reason *string) events.Event {
+	return app.JoinDecided(r, requestID, userID, decision, reason)
+}
+
+// Invited — teams.invited {team_id, invitation_id, user_id, invited_by}.
+func Invited(r TeamRef, invitationID, userID, invitedBy uuid.UUID) events.Event {
+	return app.Invited(r, invitationID, userID, invitedBy)
+}
+
+// InvitationDecided — teams.invitation_decided {team_id, invitation_id, user_id, decision}.
+func InvitationDecided(r TeamRef, invitationID, userID uuid.UUID, decision string) events.Event {
+	return app.InvitationDecided(r, invitationID, userID, decision)
+}

@@ -25,6 +25,7 @@ var (
 	evCity  = uuid.MustParse("01930000-0000-7000-8000-000000000002")
 	evUser  = uuid.MustParse("01930000-0000-7000-8000-000000000003")
 	evOther = uuid.MustParse("01930000-0000-7000-8000-000000000004")
+	evReq   = uuid.MustParse("01930000-0000-7000-8000-000000000005")
 	evRef   = teams.TeamRef{ID: evTeam, CityID: evCity, Version: 3}
 )
 
@@ -38,6 +39,11 @@ func allEvents() map[string]events.Event {
 		"member_joined": teams.MemberJoined(evRef, evUser, teams.PathCreate),
 		"member_left":   teams.MemberLeft(evRef, evUser, teams.MemberStatusLeft, "team_disbanded"),
 		"vice_changed":  teams.ViceChanged(evRef, &evUser, &evOther),
+		// обращения (Task 7): id обращения и коды, без сообщения заявки
+		"join_requested":     teams.JoinRequested(evRef, evReq, evUser, teams.SourceLink),
+		"join_decided":       teams.JoinDecided(evRef, evReq, evUser, teams.DecisionDeclined, ptr("not_a_fit")),
+		"invited":            teams.Invited(evRef, evReq, evUser, evOther),
+		"invitation_decided": teams.InvitationDecided(evRef, evReq, evUser, teams.DecisionAccepted),
 	}
 }
 

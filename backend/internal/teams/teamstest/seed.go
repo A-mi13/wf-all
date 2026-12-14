@@ -5,8 +5,11 @@ package teamstest
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"wf/backend/internal/platform/id"
+	"wf/backend/internal/platform/keys"
 )
 
 // Execer — пул владельца базы (посев в обход прав ролей).
@@ -294,4 +298,63 @@ func SeedLink(ctx context.Context, db Execer, teamID, createdBy uuid.UUID) error
 		return fmt.Errorf("teamstest: ссылка: %w", err)
 	}
 	return nil
+}
+
+// TestRing — кольцо кодов ссылок из одного случайного ключа (тесты сервиса и rekey).
+func TestRing(t testing.TB) *keys.Ring {
+	t.Helper()
+	k, err := keys.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := keys.NewRing([]string{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// InviteAAD — привязка шифротекста кода к строке ссылки (R18): «teams.invite:<team_id>».
+func InviteAAD(teamID uuid.UUID) []byte { return []byte("teams.invite:" + teamID.String()) }
+
+// SeedLinkCode — ссылка команды с настоящим кодом, зашифрованным ring (режим mode, срок expiresAt; нулевой — через 30
+// дней); код.
+func SeedLinkCode(ctx context.Context, db Execer, ring *keys.Ring, teamID, createdBy uuid.UUID, mode string,
+	expiresAt time.Time,
+) (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	code := base64.RawURLEncoding.EncodeToString(b[:])
+	h := sha256.Sum256([]byte(code))
+	enc, kid, err := ring.Seal([]byte(code), InviteAAD(teamID))
+	if err != nil {
+		return "", err
+	}
+	var exp any = expiresAt
+	if expiresAt.IsZero() {
+		exp = nil
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO team_invite_links (team_id, code_hash, code_enc, key_id, mode, created_by,
+		created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, now(), coalesce($7, now() + interval '30 days'))`,
+		teamID, h[:], enc, kid, mode, createdBy, exp); err != nil {
+		return "", fmt.Errorf("teamstest: ссылка: %w", err)
+	}
+	return code, nil
+}
+
+// SeedInvitation — открытое приглашение от invitedBy со сроком expiresAt (нулевой — через 14 дней); id.
+func SeedInvitation(ctx context.Context, db Execer, teamID, userID, invitedBy uuid.UUID, expiresAt time.Time) (uuid.UUID, error) {
+	rid := id.New()
+	var exp any = expiresAt
+	if expiresAt.IsZero() {
+		exp = nil
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO team_join_requests (id, team_id, user_id, kind, status, invited_by,
+		created_at, expires_at) VALUES ($1, $2, $3, 'invite', 'pending', $4, now(), coalesce($5, now() + interval '14 days'))`,
+		rid, teamID, userID, invitedBy, exp); err != nil {
+		return uuid.Nil, fmt.Errorf("teamstest: приглашение: %w", err)
+	}
+	return rid, nil
 }

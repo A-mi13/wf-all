@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"wf/backend/internal/geo"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/httpx"
+	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/teams/internal/app"
 	"wf/backend/internal/teams/internal/domain"
 )
@@ -42,6 +44,18 @@ type (
 	SummaryPage = app.SummaryPage
 	HistoryPage = app.HistoryPage
 	HistoryItem = app.HistoryItem
+	// Вступление (Task 7): ссылка с кодом, превью гостю, обращения, членство и исход вступления (Created — 201),
+	// страницы обращений (NextCursor nil — конец).
+	InviteLink     = app.InviteLink
+	InvitePreview  = app.InvitePreview
+	TeamPreview    = app.TeamPreview
+	UserRef        = app.UserRef
+	Invitation     = app.Invitation
+	JoinRequest    = app.JoinRequest
+	Membership     = app.Membership
+	JoinOutcome    = app.JoinOutcome
+	InvitationPage = app.InvitationPage
+	RequestPage    = app.RequestPage
 	// Settings, Format, Color, Role — формы домена в подписях Service (подделки сервиса в тестах сборок).
 	Settings = domain.Settings
 	Format   = domain.Format
@@ -85,22 +99,65 @@ type Service interface {
 	ListMine(ctx context.Context, userID uuid.UUID, locale string) ([]Summary, error)
 	// History — все мои членства, новые сверху (курсор page v1, limit — page.Limit).
 	History(ctx context.Context, userID uuid.UUID, cursor string, limit int, locale string) (HistoryPage, error)
+
+	// Вступление (§3.4–§3.7, Task 7). Списки: status "" — все, иначе значение TeamRequestStatus (просроченное открытое
+	// — expired, R3); cursor — page v1; limit — page.Limit.
+
+	// IssueLink — новая ссылка капитаном или вице (гасит прежний код); код — только в ответе (R18).
+	IssueLink(ctx context.Context, actorID, teamID uuid.UUID, mode string) (InviteLink, error)
+	// Link — живая ссылка с кодом (П8); нет, истекла, отозвана, ключ ушёл из кольца — ErrInviteInvalid.
+	Link(ctx context.Context, actorID, teamID uuid.UUID) (InviteLink, error)
+	// RevokeLink — отзыв живой ссылки (нет живой — без ошибки).
+	RevokeLink(ctx context.Context, actorID, teamID uuid.UUID) error
+	// PreviewInvite — превью гостю по коду; любой недействительный код — один ErrInviteInvalid.
+	PreviewInvite(ctx context.Context, code, locale string) (InvitePreview, error)
+	// JoinByInvite — вступление по коду: direct — членство, request — заявка (Created), открытое приглашение —
+	// принимается (Р55), уже член — членство.
+	JoinByInvite(ctx context.Context, userID uuid.UUID, code string, message *string) (JoinOutcome, error)
+	// Invite — приглашение по точному нику (возраст и профиль не проверяются, Р46); открытая заявка игрока —
+	// принимается (Р55).
+	Invite(ctx context.Context, actorID, teamID uuid.UUID, nickname string) (JoinOutcome, error)
+	// TeamInvitations — приглашения команды капитану и вице, новые первыми.
+	TeamInvitations(ctx context.Context, actorID, teamID uuid.UUID, status, cursor string, limit int) (InvitationPage, error)
+	// CancelInvitation — отмена открытого приглашения капитаном или вице.
+	CancelInvitation(ctx context.Context, actorID, invitationID uuid.UUID) (Invitation, error)
+	// MyInvitations — приглашения игроку, новые первыми.
+	MyInvitations(ctx context.Context, userID uuid.UUID, status, cursor string, limit int) (InvitationPage, error)
+	// AcceptInvitation — принятие приглашения с проверками вступления; повтор принятого — текущее членство (Р4).
+	AcceptInvitation(ctx context.Context, userID, invitationID uuid.UUID) (Membership, error)
+	// DeclineInvitation — отказ приглашённого.
+	DeclineInvitation(ctx context.Context, userID, invitationID uuid.UUID) (Invitation, error)
+	// RequestToJoin — заявка с карточки (Created); открытая заявка — она же; открытое приглашение — принимается (Р55).
+	RequestToJoin(ctx context.Context, userID, teamID uuid.UUID, message *string) (JoinOutcome, error)
+	// TeamRequests — заявки команды капитану и вице (fits_age — у каждой), новые первыми.
+	TeamRequests(ctx context.Context, actorID, teamID uuid.UUID, status, cursor string, limit int) (RequestPage, error)
+	// AcceptRequest — принятие заявки с проверками на сегодня; повтор принятой — текущее членство (Б-04).
+	AcceptRequest(ctx context.Context, actorID, requestID uuid.UUID) (Membership, error)
+	// DeclineRequest — отказ по заявке с кодом TeamDeclineReason.
+	DeclineRequest(ctx context.Context, actorID, requestID uuid.UUID, reasonCode string) (JoinRequest, error)
+	// MyRequests — заявки игрока, новые первыми.
+	MyRequests(ctx context.Context, userID uuid.UUID, status, cursor string, limit int) (RequestPage, error)
+	// WithdrawRequest — отзыв своей открытой заявки.
+	WithdrawRequest(ctx context.Context, userID, requestID uuid.UUID) (JoinRequest, error)
 }
 
 // Deps — зависимости сервиса (cmd/api). Consent — разобранный API_TEAMS_CAPTAIN_CONSENT (ParseConsent), WebOrigin —
-// origin веба для ссылок (Task 7).
+// origin веба для ссылок (пусто — url ссылки null), InviteKeys — кольцо API_TEAMS_INVITE_KEYS (R18), Log — журнал
+// ошибок ключа ссылки (team_id, key_id; nil — без журнала).
 type Deps struct {
-	DB        *pgxpool.Pool
-	Clock     clock.Clock
-	Geo       geo.Service
-	Consent   ConsentText
-	WebOrigin string
+	DB         *pgxpool.Pool
+	Clock      clock.Clock
+	Geo        geo.Service
+	Consent    ConsentText
+	WebOrigin  string
+	InviteKeys *keys.Ring
+	Log        *slog.Logger
 }
 
-// New — сервис; без пула, часов или geo — паника (ошибка сборки).
+// New — сервис; без пула, часов, geo или кольца кодов ссылок — паника (ошибка сборки).
 func New(d Deps) Service {
 	return &service{a: app.New(app.Deps{DB: d.DB, Clock: d.Clock, Geo: d.Geo, Consent: d.Consent,
-		WebOrigin: d.WebOrigin})}
+		WebOrigin: d.WebOrigin, InviteKeys: d.InviteKeys, Log: d.Log})}
 }
 
 // Ошибки сервиса — ответы клиенту по кодам спеки §6.4 (codes.go); ErrRestricted — codes.go.
@@ -120,6 +177,15 @@ var (
 	ErrShirtNumberTaken   = httpx.NewError(http.StatusConflict, CodeShirtNumberTaken)
 	// ErrNotMember — выйти не из чего (не активный член или команды нет): тот же 404 teams.not_found.
 	ErrNotMember = httpx.NewError(http.StatusNotFound, CodeNotFound)
+	// Вступление (Task 7): причины join_ineligible — reasons (WithReasons), сроки cooldown — available_at.
+	ErrInviteInvalid   = httpx.NewError(http.StatusNotFound, CodeInviteInvalid)
+	ErrPlayerNotFound  = httpx.NewError(http.StatusNotFound, CodePlayerNotFound)
+	ErrAlreadyMember   = httpx.NewError(http.StatusConflict, CodeAlreadyMember)
+	ErrInviteCooldown  = httpx.NewError(http.StatusConflict, CodeInviteCooldown)
+	ErrRequestCooldown = httpx.NewError(http.StatusConflict, CodeRequestCooldown)
+	ErrRequestClosed   = httpx.NewError(http.StatusConflict, CodeRequestClosed)
+	ErrRosterFull      = httpx.NewError(http.StatusConflict, CodeRosterFull)
+	ErrJoinIneligible  = httpx.NewError(http.StatusConflict, CodeJoinIneligible)
 )
 
 // codeErrors — сигнальная ошибка сценария → ответ клиенту.
@@ -142,6 +208,13 @@ var codeErrors = []struct {
 	{app.ErrCaptainCannotLeave, ErrCaptainCannotLeave},
 	{app.ErrShirtNumberTaken, ErrShirtNumberTaken},
 	{app.ErrNotMember, ErrNotMember},
+	{app.ErrInviteInvalid, ErrInviteInvalid},
+	{app.ErrPlayerNotFound, ErrPlayerNotFound},
+	{app.ErrAlreadyMember, ErrAlreadyMember},
+	{app.ErrInviteCooldown, ErrInviteCooldown},
+	{app.ErrRequestCooldown, ErrRequestCooldown},
+	{app.ErrRequestClosed, ErrRequestClosed},
+	{app.ErrRosterFull, ErrRosterFull},
 }
 
 type service struct{ a *app.App }
@@ -233,11 +306,108 @@ func (s *service) History(ctx context.Context, userID uuid.UUID, cursor string, 
 	return out, clientError(err)
 }
 
+func (s *service) IssueLink(ctx context.Context, actorID, teamID uuid.UUID, mode string) (InviteLink, error) {
+	out, err := s.a.IssueLink(ctx, actorID, teamID, mode)
+	return out, clientError(err)
+}
+
+func (s *service) Link(ctx context.Context, actorID, teamID uuid.UUID) (InviteLink, error) {
+	out, err := s.a.Link(ctx, actorID, teamID)
+	return out, clientError(err)
+}
+
+func (s *service) RevokeLink(ctx context.Context, actorID, teamID uuid.UUID) error {
+	return clientError(s.a.RevokeLink(ctx, actorID, teamID))
+}
+
+func (s *service) PreviewInvite(ctx context.Context, code, locale string) (InvitePreview, error) {
+	out, err := s.a.PreviewInvite(ctx, code, locale)
+	return out, clientError(err)
+}
+
+func (s *service) JoinByInvite(ctx context.Context, userID uuid.UUID, code string, message *string) (JoinOutcome, error) {
+	out, err := s.a.JoinByInvite(ctx, userID, code, message)
+	return out, clientError(err)
+}
+
+func (s *service) Invite(ctx context.Context, actorID, teamID uuid.UUID, nickname string) (JoinOutcome, error) {
+	out, err := s.a.Invite(ctx, actorID, teamID, nickname)
+	return out, clientError(err)
+}
+
+func (s *service) TeamInvitations(ctx context.Context, actorID, teamID uuid.UUID, status, cursor string,
+	limit int,
+) (InvitationPage, error) {
+	out, err := s.a.TeamInvitations(ctx, actorID, teamID, status, cursor, limit)
+	return out, clientError(err)
+}
+
+func (s *service) CancelInvitation(ctx context.Context, actorID, invitationID uuid.UUID) (Invitation, error) {
+	out, err := s.a.CancelInvitation(ctx, actorID, invitationID)
+	return out, clientError(err)
+}
+
+func (s *service) MyInvitations(ctx context.Context, userID uuid.UUID, status, cursor string,
+	limit int,
+) (InvitationPage, error) {
+	out, err := s.a.MyInvitations(ctx, userID, status, cursor, limit)
+	return out, clientError(err)
+}
+
+func (s *service) AcceptInvitation(ctx context.Context, userID, invitationID uuid.UUID) (Membership, error) {
+	out, err := s.a.AcceptInvitation(ctx, userID, invitationID)
+	return out, clientError(err)
+}
+
+func (s *service) DeclineInvitation(ctx context.Context, userID, invitationID uuid.UUID) (Invitation, error) {
+	out, err := s.a.DeclineInvitation(ctx, userID, invitationID)
+	return out, clientError(err)
+}
+
+func (s *service) RequestToJoin(ctx context.Context, userID, teamID uuid.UUID, message *string) (JoinOutcome, error) {
+	out, err := s.a.RequestToJoin(ctx, userID, teamID, message)
+	return out, clientError(err)
+}
+
+func (s *service) TeamRequests(ctx context.Context, actorID, teamID uuid.UUID, status, cursor string,
+	limit int,
+) (RequestPage, error) {
+	out, err := s.a.TeamRequests(ctx, actorID, teamID, status, cursor, limit)
+	return out, clientError(err)
+}
+
+func (s *service) AcceptRequest(ctx context.Context, actorID, requestID uuid.UUID) (Membership, error) {
+	out, err := s.a.AcceptRequest(ctx, actorID, requestID)
+	return out, clientError(err)
+}
+
+func (s *service) DeclineRequest(ctx context.Context, actorID, requestID uuid.UUID, reasonCode string) (JoinRequest, error) {
+	out, err := s.a.DeclineRequest(ctx, actorID, requestID, reasonCode)
+	return out, clientError(err)
+}
+
+func (s *service) MyRequests(ctx context.Context, userID uuid.UUID, status, cursor string, limit int) (RequestPage, error) {
+	out, err := s.a.MyRequests(ctx, userID, status, cursor, limit)
+	return out, clientError(err)
+}
+
+func (s *service) WithdrawRequest(ctx context.Context, userID, requestID uuid.UUID) (JoinRequest, error) {
+	out, err := s.a.WithdrawRequest(ctx, userID, requestID)
+	return out, clientError(err)
+}
+
 // clientError — ошибка сценария в ответ клиенту: коды модуля (срок — с available_at), нарушение правила поля — 422
 // validation.failed по body.<поле>; прочее — как есть (page.ErrBadCursor — 400; иное — 500, текст только в журнал).
 func clientError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if ie, ok := errors.AsType[*app.IneligibleError](err); ok {
+		reasons := make([]string, 0, len(ie.Reasons))
+		for _, r := range ie.Reasons {
+			reasons = append(reasons, string(r))
+		}
+		return ErrJoinIneligible.WithReasons(reasons...)
 	}
 	for _, c := range codeErrors {
 		if errors.Is(err, c.from) {

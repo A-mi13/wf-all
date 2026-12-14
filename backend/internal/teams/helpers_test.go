@@ -12,6 +12,7 @@ import (
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/platform/httpx"
+	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/platform/testkit/clocktest"
 	"wf/backend/internal/platform/testkit/dbtest"
 	"wf/backend/internal/teams"
@@ -30,12 +31,13 @@ type env struct {
 	as    *pgxpool.Pool
 	clock *clocktest.Fake
 	city  uuid.UUID // город включённой страны XA (min_signup_age 14, совершеннолетие 18)
+	ring  *keys.Ring
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	p := dbtest.NewPoolsAs(t, "api")
-	e := &env{owner: p.Owner, as: p.As, clock: clocktest.New(testNow)}
+	e := &env{owner: p.Owner, as: p.As, clock: clocktest.New(testNow), ring: teamstest.TestRing(t)}
 	e.city = e.seedCity(t, teamstest.City{Code: "XA", Enabled: true})
 	return e
 }
@@ -44,7 +46,8 @@ func newEnv(t *testing.T) *env {
 func (e *env) svc() teams.Service { return e.svcWith(consentV1) }
 
 func (e *env) svcWith(c teams.ConsentText) teams.Service {
-	return teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: c})
+	return teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: c, InviteKeys: e.ring,
+		WebOrigin: "https://wf.example"})
 }
 
 func (e *env) seedCity(t *testing.T, c teamstest.City) uuid.UUID {

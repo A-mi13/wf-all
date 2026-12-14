@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/platform/clock"
+	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/teams/internal/domain"
 	"wf/backend/internal/teams/internal/store/teamsdb"
 )
@@ -63,22 +65,28 @@ const (
 // ConsentText — текст согласия на показ ника капитана (R6): версия и ссылка; пустая версия — текста нет.
 type ConsentText struct{ Version, URL string }
 
-// Deps — зависимости сценариев (корень teams.Deps).
+// Deps — зависимости сценариев (корень teams.Deps): InviteKeys — кольцо кодов ссылок (R18), Log — журнал ошибок ключа
+// ссылки (nil — без журнала).
 type Deps struct {
-	DB        *pgxpool.Pool
-	Clock     clock.Clock
-	Geo       geo.Service
-	Consent   ConsentText
-	WebOrigin string
+	DB         *pgxpool.Pool
+	Clock      clock.Clock
+	Geo        geo.Service
+	Consent    ConsentText
+	WebOrigin  string
+	InviteKeys *keys.Ring
+	Log        *slog.Logger
 }
 
 // App — сценарии teams игрока.
 type App struct{ d Deps }
 
-// New — сборка; без пула, часов или geo — паника (ошибка сборки, отказ старта).
+// New — сборка; без пула, часов, geo или кольца кодов ссылок — паника (ошибка сборки, отказ старта).
 func New(d Deps) *App {
-	if d.DB == nil || d.Clock == nil || d.Geo == nil {
-		panic("teams: New без пула, часов или geo")
+	if d.DB == nil || d.Clock == nil || d.Geo == nil || d.InviteKeys == nil {
+		panic("teams: New без пула, часов, geo или кольца кодов ссылок")
+	}
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
 	}
 	return &App{d: d}
 }

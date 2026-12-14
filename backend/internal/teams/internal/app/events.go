@@ -19,6 +19,10 @@ const (
 	EventMemberJoined  = "teams.member_joined"
 	EventMemberLeft    = "teams.member_left"
 	EventVice          = "teams.vice_changed"
+	EventJoinRequested = "teams.join_requested"
+	EventJoinDecided   = "teams.join_decided"
+	EventInvited       = "teams.invited"
+	EventInvDecided    = "teams.invitation_decided"
 	AggregateTeam      = "team"
 	eventSchemaVersion = 1
 )
@@ -50,7 +54,78 @@ const (
 // EventTypes — все события модуля (сверка каталога в тестах).
 func EventTypes() []string {
 	return []string{EventCreated, EventUpdated, EventRenamed, EventDisbanded, EventMemberJoined, EventMemberLeft,
-		EventVice}
+		EventVice, EventJoinRequested, EventJoinDecided, EventInvited, EventInvDecided}
+}
+
+// Решение по обращению (teams.join_decided, teams.invitation_decided): заявку принимает или отклоняет капитан или вице,
+// отзывает игрок; приглашение принимает или отклоняет игрок, отменяет капитан или вице.
+const (
+	DecisionAccepted  = "accepted"
+	DecisionDeclined  = "declined"
+	DecisionWithdrawn = "withdrawn"
+	DecisionCancelled = "cancelled"
+)
+
+// JoinRequestedPayload — teams.join_requested: заявка, игрок, источник (request, link); сообщения нет (Р38).
+type JoinRequestedPayload struct {
+	TeamID    uuid.UUID `json:"team_id"`
+	RequestID uuid.UUID `json:"request_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Source    string    `json:"source"`
+}
+
+// JoinDecidedPayload — teams.join_decided: решение по заявке и код причины отказа (TeamDeclineReason; иначе null).
+type JoinDecidedPayload struct {
+	TeamID    uuid.UUID `json:"team_id"`
+	RequestID uuid.UUID `json:"request_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Decision  string    `json:"decision"`
+	Reason    *string   `json:"reason"`
+}
+
+// InvitedPayload — teams.invited: приглашение, приглашённый и пригласивший (капитан или вице).
+type InvitedPayload struct {
+	TeamID       uuid.UUID `json:"team_id"`
+	InvitationID uuid.UUID `json:"invitation_id"`
+	UserID       uuid.UUID `json:"user_id"`
+	InvitedBy    uuid.UUID `json:"invited_by"`
+}
+
+// InvitationDecidedPayload — teams.invitation_decided: решение по приглашению.
+type InvitationDecidedPayload struct {
+	TeamID       uuid.UUID `json:"team_id"`
+	InvitationID uuid.UUID `json:"invitation_id"`
+	UserID       uuid.UUID `json:"user_id"`
+	Decision     string    `json:"decision"`
+}
+
+// JoinRequested — игрок подал заявку.
+func JoinRequested(r TeamRef, requestID, userID uuid.UUID, source string) events.Event {
+	return teamEvent(EventJoinRequested, r,
+		JoinRequestedPayload{TeamID: r.ID, RequestID: requestID, UserID: userID, Source: source})
+}
+
+// JoinDecided — заявка принята, отклонена (с кодом) или отозвана; reason копируется.
+func JoinDecided(r TeamRef, requestID, userID uuid.UUID, decision string, reason *string) events.Event {
+	var rc *string
+	if reason != nil {
+		v := *reason
+		rc = &v
+	}
+	return teamEvent(EventJoinDecided, r,
+		JoinDecidedPayload{TeamID: r.ID, RequestID: requestID, UserID: userID, Decision: decision, Reason: rc})
+}
+
+// Invited — капитан или вице пригласил игрока.
+func Invited(r TeamRef, invitationID, userID, invitedBy uuid.UUID) events.Event {
+	return teamEvent(EventInvited, r,
+		InvitedPayload{TeamID: r.ID, InvitationID: invitationID, UserID: userID, InvitedBy: invitedBy})
+}
+
+// InvitationDecided — приглашение принято, отклонено или отменено.
+func InvitationDecided(r TeamRef, invitationID, userID uuid.UUID, decision string) events.Event {
+	return teamEvent(EventInvDecided, r,
+		InvitationDecidedPayload{TeamID: r.ID, InvitationID: invitationID, UserID: userID, Decision: decision})
 }
 
 // TeamRef — агрегат team: id команды, город и версия команды после изменения.
