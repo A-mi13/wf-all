@@ -47,6 +47,7 @@ PostGIS обязателен трём миграциям: `0005_pitches.sql` и 
 0029_players.sql         players (спека players §5): тип play_time, player_profiles, player_public_consents; перенос игровых полей из users (создать → скопировать → удалить); identity_read_users + adult, age_years; players_read_profiles (is_public); флаг players_public_profiles; права — ветка players в grants.sql
 0030_pitches.sql         pitches (спека pitches §5): приведение заготовки 0005 одной транзакцией с предохранителем — покрытия + rubber, sport_floor; статус pitch_status; решение модератора — сотрудник и снимок имени; CHECK пар «статус — поля»; без триггера updated_at; pitch_photos, pitch_edit_proposals, pitch_photo_reports; nearby_pitches заново; pitches_read_pitches; права — ветка pitches в grants.sql
 0031_pitches_name_nfkc.sql  pitches: ключ name_normalized — normalize_text NFKC-копии названия (SET EXPRESSION; хранение в NFC не меняется)
+0032_teams.sql           teams, часть 1 (спека teams §5): приведение заготовки 0004 одной транзакцией с предохранителем — без умолчаний и триггеров, FK на users и между таблицами модуля RESTRICT, лимит состава по формату, CHECK пар «статус — поля», ключ названия по NFKC, уникальность среди неархивных; team_request_status; team_invite_links, team_captain_consents; teams_read_teams, teams_read_members; флаг teams; права — ветка teams в grants.sql
 ```
 
 Правка миграции: пока она не слита в `main` и не накатана на стенд (стенд накатывает `migrate up` из `main`,
@@ -129,6 +130,9 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 | Две открытые жалобы одного игрока на одно фото; комментарий у решённой жалобы (с `0030`) | частичный уникальный индекс `pitch_photo_reports_open_key` (`resolved_at IS NULL`); `CHECK` `pitch_photo_reports_comment` |
 | Два открытых предложения правки одного игрока к полю; в `changes` — город, валюта или неизвестный ключ; решение сотрудника у отозванного (с `0030`) | частичный уникальный индекс `pitch_edit_proposals_open_key`; `CHECK` `pitch_edit_proposals_changes_keys`, `…_status_fields` |
 | Удаление поля или предложения правки; удаление жалобы мимо фото (с `0030`) | `DELETE` на `pitches`, `pitch_edit_proposals`, `pitch_photo_reports` — ни у одной роли (`grants.sql`); жалобы уходят каскадом от фото (ссылочный триггер — от имени владельца) |
+| Лимит состава не по формату (`5x5` 5–12 … `11x11` 11–25), команда с полями не своего статуса (приостановлена без причины, архив без времени или причины, `captain_away` без `away_since`), членство с полями не своего статуса, источник или сообщение не у своей разновидности обращения, причина отказа не у отклонённой заявки (с `0032`) | `CHECK` `teams_roster_by_format`, `teams_status_paused`, `…_status_archived`, `…_away`, `team_members_left`, `…_removed`, `team_join_requests_source`, `…_message`, `…_decline_reason`, `…_close_reason` (на каждое поле — своё равенство со статусом) |
+| Клон названия команды полноширинными буквами («Ｂｙｋｉ» и «Byki»), имя или место капитана, занятое распущенной командой; два активных членства пары, встречные открытые заявка и приглашение (с `0032`) | ключ `name_normalized` по NFKC-копии, частичные уникальные индексы `teams_city_name_key`, `teams_one_per_captain_per_city` (`status <> archived`), `team_members_active_key`, `team_join_requests_open_key` (заявка и приглашение вместе) |
+| Код ссылки-приглашения у сотрудника; удаление команд, составов и обращений (с `0032`) | колоночные права `admin` на `team_invite_links` (без `code_hash`, `code_enc`); `DELETE` — ни у одной роли, кроме чистки журнала согласий капитана воркером (`grants.sql`) |
 
 ## Решения, которые стоит знать
 
@@ -159,7 +163,8 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 
 **Устаревший комментарий в `0002_geo.sql`.** Там сказано, что капитанство привязано к
 `age_of_majority`. Решение 01.10.2026: порог капитана — `min_signup_age` страны (для
-России 14). Применённые миграции не правятся, источник истины — спека бэкенда §7.1.
+России 14). Применённые миграции не правятся, источник истины — спека бэкенда §7.1. То же неверное описание («с него капитанство») —
+у `age_of_majority` в контрактах geo; правится в контрактах (спека teams §14), комментарий `0002_geo.sql` остаётся как есть.
 
 **События (спека бэкенда §6.5).** `outbox.id` — UUIDv7 из Go, `occurred_at` — время транзакции.
 Триггер `outbox_notify` (на оператор, канал `wf_outbox`) будит relay воркера; relay ставит задачу
@@ -381,6 +386,60 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 строки пересчитаны; уникальных индексов на ключе нет. Форма поиска `q` — то же выражение (`NormalizeQuery`): любой
 ввод, сравниваемый с `name_normalized`, — через NFKC. `normalize_text` не менялась, прочие `*_normalized` не тронуты.
 Откат возвращает выражение `0030` и пересчитывает ключи (тест `migrations/pitches_0031_test.go`).
+
+**teams, часть 1 (`0032`, спека `docs/superpowers/specs/2026-12-09-teams-design.md` §5; план teams-1, Task 1, R2).**
+Заготовка `0004` приводится к модели модуля **одной транзакцией с предохранителем**: первым оператором — отказ текстом
+«0032: в таблицах teams есть строки — приведение заготовки рассчитано на пустые (план teams-1, R2)» (`P0001`), если хоть
+одна строка есть в `teams`, `team_members`, `team_join_requests` или `team_slug_history`: строки `0004` не выразить в
+новой схеме без выдуманных значений (версия, поля статусов, источник обращения), а `ADD COLUMN version bigint NOT NULL`
+без умолчания возможен только на пустой таблице (тест `TestTeamsMigrationGuard`). Откат — с тем же предохранителем
+(текст «0032 down: …»): рассчитан только на пустые таблицы и возвращает схему `0031` с точностью до порядка колонок
+(`TestTeamsMigrationDown` сверяет снимок с базой, собранной накатом только до `0031`).
+
+- **`RESTRICT` вместо каскада.** FK на `users` из `0004` (`CASCADE`, `SET NULL` у `vice_captain_id`, `removed_by`,
+  `decided_by`) и между таблицами модуля — `ON DELETE RESTRICT`: строка `users` не удаляется (анонимизация,
+  «надгробие», Р39), команда — тоже (роспуск — `archived`); каскад стёр бы историю составов и решений. FK истории slug —
+  `DEFERRABLE INITIALLY DEFERRED`: сценарий создания сперва занимает slug строкой истории (`ON CONFLICT DO NOTHING
+  RETURNING`), затем вставляет команду — история хранит все slug команды, включая текущий (Р57), и `teams_slug_key`
+  тогда не конфликтует никогда. FK на `teams` из `0006`–`0008` (матчи, репутация, экономика) не тронуты — их правят
+  владельцы.
+- `id` и время — из Go (умолчаний `gen_random_uuid()` и `now()` нет), триггеры `set_updated_at` сняты; срок обращения
+  (`expires_at`) задаёт код. Удалены `teams.is_probationary` (испытательный срок — свойство допуска, identity),
+  `teams.deleted_at` (роспуск — статус), `team_members.remove_reason` (текст капитана; вместо него код
+  `leave_reason`); `colors` — `text[]` вместо `jsonb`.
+- **Лимиты по формату** (спека §3.3, Р11): `5x5` 5–12, `6x6` 6–14, `7x7` 7–16, `8x8` 8–18, `9x9` 9–20, `11x11`
+  11–25 — CHECK `teams_roster_by_format` перечисляет пары поимённо (функцию-таблицу в CHECK нельзя): новое значение
+  `match_format` — строка там же, иначе любой лимит нового формата отвергнут. Название 2–40 символов, описание 1–300,
+  сообщение заявки 1–200 (пустой текст — только `NULL`), `min_age ≥ 1` (порог страны — в коде), `max_age ≤ 99`, номер
+  1–99, slug `^[a-z0-9]+(-[a-z0-9]+)*$` до 100; `colors` — ровно два разных из закрытого списка `TeamColor` (R12:
+  `white, black, red, blue, navy, sky, green, yellow, orange, purple, maroon, grey`) или `NULL`.
+- **Статусы.** Команда: `active` ⇄ `paused` (`pause_reason`: `captain_banned`, `captain_deleted`,
+  `captain_permit_revoked`, `captain_away` + `away_since`) → `archived` (`archived_at` и `archive_reason`: `disbanded`,
+  `moderator`, `abandoned`). Членство: `active` → `left` | `removed` (`left_at`, `leave_reason` — `TeamLeaveReason`;
+  `removed` ⇔ `removed_by` и `leave_reason = removed`); значение `pending` типа `membership_status` исключено CHECK, тип
+  не тронут. Обращение — свой тип `team_request_status` (`pending` → `accepted` | `declined` | `withdrawn` |
+  `cancelled` | `expired`; `application_status` остаётся identity и `captaincy_transfers`): `decided_at` ⇔ не
+  `pending`, `decline_reason` — только у отклонённой заявки, `close_reason` — только у `cancelled`, `source`
+  (`request`, `link`) и `message` — только у заявки, `invited_by` — только у приглашения. Пары «статус — поля» — на
+  каждое поле своё равенство со статусом: выражение «`статус = (a AND b)`» при `NULL` в одном поле даёт `NULL`, и CHECK
+  его пропустил бы.
+- **Уникальность.** Ключ названия — `normalize_text(normalize(name, NFKC))` (как у полей в `0031`): «Ｂｙｋｉ» и «Byki»,
+  «Быkи» и «Быки» — одно имя. Название и место капитана уникальны среди неархивных (`status <> 'archived'`);
+  приостановленная команда держит место капитана (Р53). Открытое обращение пары — одно на заявку и приглашение вместе
+  (Р55). Список города — `teams_city_list_idx (city_id, name_normalized, id)` по `active` и `paused`.
+- **Новые таблицы:** `team_invite_links` (одна живая ссылка на команду — строка перезаписывается; открытого кода нет:
+  `code_hash` — sha256, 32 байта, `code_enc` — шифротекст кольца), `team_captain_consents` (журнал выбора капитана,
+  только вставка; источник `transfer`, `claim`, `city_change` — для плана 2). `captaincy_transfers` переделывает `0033`.
+- **Представления** — контракт модуля для `matches` и `stats`: `teams_read_teams` (`active_count` — активные **не
+  скрытые**: человек в периоде удаления места в составе не держит, R9; читает `identity_read_users`, поэтому identity
+  меняет своё представление только `CREATE OR REPLACE` с колонками в конце) и `teams_read_members` (активные и история).
+- **Флаг `teams`** (R7): по городам, включён везде (`enabled_globally = true`, `enabled_city_ids = '{}'`); выключение —
+  снять «везде» и оставить нужные города; выключен — создание и вступление `409 teams.feature_disabled`, чтения
+  работают.
+- Права (R22, `grants.sql`): `DELETE` — только `worker` на `team_captain_consents` (удаление аккаунта); `worker` на
+  `teams` — `SELECT` и колоночный `UPDATE (vice_captain_id, version, updated_at)` (замок команды и снятие вице);
+  `admin` на `team_invite_links` — колоночные `SELECT` пяти колонок без кода и `UPDATE (revoked_at)`;
+  `captaincy_transfers` до плана 2 — только `SELECT`.
 
 **Перенос колонок между выкатками (правило, спека players §5.1, ревью m12).** На Render миграция идёт при старте нового
 инстанса, пока старый ещё обслуживает трафик: его `SELECT * FROM users` и анонимизация с удалёнными колонками падают до

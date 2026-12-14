@@ -401,6 +401,8 @@ FeatureFlagKey:
     - auth_google_login
     - auth_passkeys_login
     - players_public_profiles
+    # команды: создание и вступление в городе, по городам (миграция 0032, план teams-1 R7)
+    - teams
   x-extensible-enum: true
 FeatureFlag:
   type: object

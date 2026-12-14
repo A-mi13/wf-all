@@ -734,6 +734,8 @@ test('план B: FeatureFlagKey — открытый enum ключей сида
     'auth_passkeys_login',
     // аварийный выключатель публичных карточек — миграция 0029 (спека players §11.1, R4)
     'players_public_profiles',
+    // команды по городам: создание и вступление — миграция 0032 (план teams-1, R7)
+    'teams',
   ]);
   assert.equal(key['x-extensible-enum'], true);
   assert.equal(refName(schema('FeatureFlag').properties.key), 'FeatureFlagKey');

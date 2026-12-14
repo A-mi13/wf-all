@@ -1239,6 +1239,10 @@
     "players_public_profiles": {
       "title": "Public player cards",
       "note": "Emergency: hides cards shared by link for everyone; consents are kept"
+    },
+    "teams": {
+      "title": "Teams",
+      "note": "Creating teams and joining them in a city"
     }
   },
   "flagsPage": {

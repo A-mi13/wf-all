@@ -140,12 +140,17 @@ var Schema = map[string]Object{
 	"pitches_read_pitches": {View, "pitches", true},
 	"nearby_pitches":       {Function, "pitches", true},
 
-	// teams
-	"teams":               table("teams"),
-	"team_slug_history":   table("teams"),
-	"team_members":        table("teams"),
-	"team_join_requests":  table("teams"),
-	"captaincy_transfers": table("teams"),
+	// teams (спека teams §5, §10.3): команда, история slug, состав, обращения, ссылка, журнал согласий капитана;
+	// соседи (matches, stats) читают команду и состав только через представления
+	"teams":                 table("teams"),
+	"team_slug_history":     table("teams"),
+	"team_members":          table("teams"),
+	"team_join_requests":    table("teams"),
+	"team_invite_links":     table("teams"),
+	"team_captain_consents": table("teams"),
+	"captaincy_transfers":   table("teams"),
+	"teams_read_teams":      {View, "teams", true},
+	"teams_read_members":    {View, "teams", true},
 
 	// matches
 	"matches":                            table("matches"),
