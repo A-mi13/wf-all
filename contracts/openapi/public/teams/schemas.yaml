@@ -90,7 +90,9 @@ TeamJoinIneligibility:
     Почему вступить нельзя (поле reasons у 409 teams.join_ineligible, R13): profile_incomplete — не заполнен профиль
     (основная позиция); too_young — младше нижнего порога команды; too_old — старше верхнего; age_unknown — возраст
     неизвестен (нет города), а у команды есть пороги; account_restricted — аккаунт заблокирован или в периоде
-    удаления. Полный состав — не причина, а отдельный код teams.roster_full
+    удаления, только самому игроку о себе (joinTeamByInvite, requestToJoinTeam, acceptTeamInvitation): капитан и вице
+    эту причину не получают никогда — обращения такого игрока им не видны, а их решение — 404 teams.not_found (§3.15).
+    Полный состав — не причина, а отдельный код teams.roster_full
   enum: [profile_incomplete, too_young, too_old, age_unknown, account_restricted]
   x-extensible-enum: true
   x-enum-varnames:
@@ -216,12 +218,12 @@ TeamCaptaincyClaimReason:
   type: string
   description: >-
     Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает;
-    captain_inactive — капитан давно не появлялся; team_stalled — команда стоит, игр нет; other — другое
-  enum: [captain_unreachable, captain_inactive, team_stalled, other]
+    team_stalled — команда стоит, игр нет; other — другое. Давность визита капитана — не причина, а основание
+    captain_inactive (TeamCaptaincyClaimBasis), его вычисляет сервер
+  enum: [captain_unreachable, team_stalled, other]
   x-extensible-enum: true
   x-enum-varnames:
     - TeamClaimReasonCaptainUnreachable
-    - TeamClaimReasonCaptainInactive
     - TeamClaimReasonTeamStalled
     - TeamClaimReasonOther
 TeamCaptaincyChoice:
@@ -300,14 +302,16 @@ TeamCaptainVisibility:
 TeamMemberView:
   type: object
   description: >-
-    Строка состава по роли смотрящего (§3.8, R21). Скрытый член (hidden: true) приходит только с ролью — без id, ника и
-    прочего. Позиция, номер и дата вступления — только капитану и вице
+    Строка состава по роли смотрящего (§3.8, R21). Скрытый член (hidden: true) приходит без id, ника, позиции, номера
+    и даты — с ролью, а строка капитана ещё и с organizer (подпись «организатор» — открытая роль, П6). Позиция, номер и
+    дата вступления — только капитану и вице
   required: [hidden, role]
   properties:
     hidden:
       type: boolean
       description: >-
-        true — человек скрыт от вас: капитан без живого согласия или несовершеннолетний («Капитан скрыл профиль»)
+        true — человек скрыт от вас: капитан без живого согласия или несовершеннолетний («Капитан скрыл профиль»); у
+        скрытого капитана organizer всё равно приходит
       example: false
     user_id:
       type: string
@@ -323,8 +327,8 @@ TeamMemberView:
     organizer:
       type: boolean
       description: >-
-        Только у строки капитана: true — капитан сам не проходит пороги команды, в карточке подпись «организатор» (Р45,
-        без возраста)
+        Только у строки капитана, и при hidden: true тоже (подпись «организатор» — открытая видимая роль, П6, Р45): true
+        — капитан сам не проходит пороги команды; без возраста. У строк остальных членов поля нет
       example: false
     position:
       type: string
@@ -747,8 +751,10 @@ TeamPreview:
 TeamCreate:
   type: object
   description: >-
-    Новая команда (§3.2, §3.3). Город — ваш текущий. captain_visibility — выбор о показе ника: у взрослого обязателен,
-    если текст согласия есть (сервер проверяет, R6); у несовершеннолетнего игнорируется
+    Новая команда (§3.2, §3.3). Город — ваш текущий. captain_visibility — выбор о показе ника (R6): если сервер пишет
+    строку журнала согласий (капитан взрослый и current_version непуста), поле обязательно и text_version в нём
+    непуста при любом visible — иначе 422 validation.failed по body.captain_visibility (правило required); строка не
+    пишется (несовершеннолетний или пустая версия текста) — поле игнорируется
   required: [name, primary_format, roster_limit]
   additionalProperties: false
   properties:
@@ -891,8 +897,8 @@ TeamDisband:
 TeamCaptainVisibilityInput:
   type: object
   description: >-
-    Выбор капитана о показе ника (R6): visible: true — с текущей версией текста; visible: false — версия, которую видел
-    игрок (необязательна)
+    Выбор капитана о показе ника (R6): visible и версия текста, на которую дан ответ. Когда версия обязательна — в
+    описании text_version
   required: [visible]
   additionalProperties: false
   properties:
@@ -904,7 +910,11 @@ TeamCaptainVisibilityInput:
       type: string
       minLength: 1
       maxLength: 64
-      description: Версия текста согласия из getTeamCaptainConsent; обязательна при visible true
+      description: >-
+        Версия текста согласия из getTeamCaptainConsent. Сервер пишет строку журнала (капитан взрослый и current_version
+        непуста) — обязательна и непуста при любом visible, иначе 422 validation.failed по body.text_version (правило
+        required); visible: true с версией не текущей — 422 teams.consent_outdated. Строка не пишется (несовершеннолетний
+        или пустая версия текста) — поле игнорируется
       example: '2026-12-09'
 TeamMemberUpdate:
   type: object
@@ -1133,8 +1143,8 @@ TeamJoinRequest:
       type: boolean
       nullable: true
       description: >-
-        Только капитану и вице и только у заявки с source request: проходит ли заявитель пороги сейчас (без возраста,
-        Р27); иначе null
+        Только капитану и вице — у любой заявки, поданной самим игроком (с карточки и по ссылке, source и request, и
+        link): проходит ли заявитель пороги сейчас (без возраста, Р27, §10.2); самому заявителю — null
       example: true
     status:
       $ref: '../root.yaml#/components/schemas/TeamRequestStatus'

@@ -5774,10 +5774,10 @@ export interface components {
          */
         TeamCaptaincyClaimStatus: "pending" | "approved" | "rejected" | "withdrawn";
         /**
-         * @description Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает; captain_inactive — капитан давно не появлялся; team_stalled — команда стоит, игр нет; other — другое
+         * @description Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает; team_stalled — команда стоит, игр нет; other — другое. Давность визита капитана — не причина, а основание captain_inactive (TeamCaptaincyClaimBasis), его вычисляет сервер
          * @enum {string}
          */
-        TeamCaptaincyClaimReason: "captain_unreachable" | "captain_inactive" | "team_stalled" | "other";
+        TeamCaptaincyClaimReason: "captain_unreachable" | "team_stalled" | "other";
         /** @description Город команды — id, адрес в вебе и название на языке страны города */
         TeamCity: {
             /**

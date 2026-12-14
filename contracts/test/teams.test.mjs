@@ -726,6 +726,74 @@ test('public превью гостю (§3.4, П2): TeamPreview и TeamInvitePrev
   assert.ok(names(pub, 'TeamJoinOutcome').includes('nickname'));
 });
 
+// Раунд 1 ревью Task 2 (I1, m3, m4, решения контроллера по Р45 и §3.15).
+test('public fits_age (Р27, §3.6, §10.2, ревью I1): у любой заявки, поданной самим игроком, — и по ссылке', () => {
+  const d = pub.components.schemas.TeamJoinRequest.properties.fits_age.description;
+  assert.doesNotMatch(d, /source request/);
+  assert.match(d, /link/);
+  assert.doesNotMatch(pubOps.get('listTeamJoinRequests').op.description, /source request/);
+});
+
+test('public text_version (R6, ревью m3): обязательна, когда пишется строка журнала, при любом visible', () => {
+  assert.deepEqual(pub.components.schemas.TeamCaptainVisibilityInput.required, ['visible']);
+  for (const d of [
+    pubOps.get('setTeamCaptainVisibility').op.description,
+    pub.components.schemas.TeamCaptainVisibilityInput.properties.text_version.description,
+    pub.components.schemas.TeamCreate.description,
+  ]) {
+    assert.match(d, /при любом visible/, d);
+    assert.match(d, /игнорир/, d);
+  }
+  assert.match(
+    pubOps.get('setTeamCaptainVisibility').op.description,
+    /`body\.text_version`[^.]*`required`/,
+  );
+});
+
+test('public joinTeamByInvite (Р55, ревью m4): своя открытая заявка — 200 с ней, как у requestToJoinTeam', () => {
+  for (const id of ['joinTeamByInvite', 'requestToJoinTeam']) {
+    assert.match(
+      pubOps.get(id).op.description,
+      /ваша открытая заявка[^.]*`200`, `outcome: request`/,
+      id,
+    );
+  }
+});
+
+test('public organizer (Р45, П6, решение контроллера): подпись видна и у скрытого капитана', () => {
+  const view = pub.components.schemas.TeamMemberView;
+  assert.match(view.properties.organizer.description, /hidden: true/);
+  assert.match(view.properties.hidden.description, /organizer/);
+  assert.doesNotMatch(view.description, /только с ролью/);
+});
+
+test('public account_restricted (§3.15, решение контроллера): капитану и вице — никогда', () => {
+  assert.match(
+    pub.components.schemas.TeamJoinIneligibility.description,
+    /account_restricted[^;]*только самому игроку/,
+  );
+  for (const id of ['acceptTeamJoinRequest', 'declineTeamJoinRequest', 'cancelTeamInvitation']) {
+    assert.match(
+      pubOps.get(id).op.description,
+      /заблокирован или в периоде удаления[^.]*404 `teams\.not_found`/,
+      id,
+    );
+  }
+  for (const id of ['acceptTeamJoinRequest', 'inviteToTeam']) {
+    assert.match(pubOps.get(id).op.description, /без `account_restricted`/, id);
+  }
+  for (const id of ['listTeamJoinRequests', 'listTeamInvitations']) {
+    assert.match(
+      pubOps.get(id).op.description,
+      /заблокирован или в периоде удаления[^.]*не видны/,
+      id,
+    );
+  }
+  for (const id of ['joinTeamByInvite', 'requestToJoinTeam', 'acceptTeamInvitation']) {
+    assert.match(pubOps.get(id).op.description, /account_restricted/, id);
+  }
+});
+
 const MODULE_SCHEMA = /^(Admin)?(Team|Captaincy|CityChange)/;
 test('ни одна схема модуля не несёт birth_date и age_years (§1.4, §3.15)', () => {
   for (const doc of [pub, adm]) {
@@ -829,7 +897,8 @@ const ENUMS = {
   ],
   TeamCaptaincyClaimBasis: ['captain_inactive', 'team_paused'],
   TeamCaptaincyClaimStatus: ['approved', 'pending', 'rejected', 'withdrawn'],
-  TeamCaptaincyClaimReason: ['captain_inactive', 'captain_unreachable', 'other', 'team_stalled'],
+  // captain_inactive — только основание (TeamCaptaincyClaimBasis, вычисляет сервер), не причина заявителя (ревью m5)
+  TeamCaptaincyClaimReason: ['captain_unreachable', 'other', 'team_stalled'],
   TeamCaptaincyChoice: ['pause', 'stay_remote', 'transfer_to_vice'],
 };
 // копии public в admin под теми же именами — те, что нужны схемам admin

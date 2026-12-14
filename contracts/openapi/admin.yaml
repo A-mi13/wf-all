@@ -8795,16 +8795,14 @@ components:
         - TeamClaimWithdrawn
     TeamCaptaincyClaimReason:
       type: string
-      description: 'Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает; captain_inactive — капитан давно не появлялся; team_stalled — команда стоит, игр нет; other — другое'
+      description: 'Причина запроса «капитан пропал», которую выбирает заявитель: captain_unreachable — капитан не отвечает; team_stalled — команда стоит, игр нет; other — другое. Давность визита капитана — не причина, а основание captain_inactive (TeamCaptaincyClaimBasis), его вычисляет сервер'
       enum:
         - captain_unreachable
-        - captain_inactive
         - team_stalled
         - other
       x-extensible-enum: true
       x-enum-varnames:
         - TeamClaimReasonCaptainUnreachable
-        - TeamClaimReasonCaptainInactive
         - TeamClaimReasonTeamStalled
         - TeamClaimReasonOther
     TeamCity:
