@@ -81,6 +81,7 @@ func newIdentityStaffEnv(t *testing.T) *staffEnv {
 		o.Players = livePlayers(o.DB, o.Clock) // players админки (план players, Task 6)
 		ph = livePitches()                     // pitches на подставном сервисе (план pitches, Task 8–10)
 		o.Pitches = ph
+		o.Teams = liveTeams(o.DB, o.Clock) // teams часть 1 (план teams 1, Task 10)
 	})
 	gh.RegisterApprovals(e.reg, e.approvals)
 	ih.RegisterApprovals(e.reg, e.approvals)

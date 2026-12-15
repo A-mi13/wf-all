@@ -46,8 +46,8 @@ type Server struct {
 	// тег pitches: очередь, карточка, решения по полям, предложениям и фото, слияние (Options.Pitches); нулевой хендлер
 	// отвечает 501 на каждую операцию (план pitches, Task 1; pendingPitches)
 	*pitchesHandler
-	// тег teams: команды, очистка описания, переименование, архив, запросы «капитан пропал» (Options.Teams); нулевой
-	// хендлер отвечает 501 на каждую операцию (план teams 1, Task 2; pendingTeams1, pendingTeams2)
+	// тег teams: команды, очистка описания, переименование, архив (Options.Teams, план teams 1, Task 10); запросы
+	// «капитан пропал» — 501 до плана teams-2 (pendingTeams2); нулевой хендлер отвечает 501 на каждую операцию
 	*teamsHandler
 
 	// операции платформы; нулевые (Server{} в тестах конвейера) — 501 http.not_implemented

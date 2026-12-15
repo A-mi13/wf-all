@@ -49,6 +49,9 @@ const (
 	LeaveRemoved       = "removed"
 	LeaveTeamDisbanded = "team_disbanded"
 	ArchiveDisbanded   = "disbanded"
+	// архив модератором (П9, Task 10): archive_reason и причина ухода и закрытия обращений
+	ArchiveModerator  = "moderator"
+	LeaveTeamArchived = "team_archived"
 )
 
 // EventTypes — все события модуля (сверка каталога в тестах).

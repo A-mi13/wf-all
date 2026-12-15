@@ -23,20 +23,20 @@ import (
 // Временного списка заглушек identity нет: pendingOps плана B (R17) удалён в его Task 16, список identity плана I-1 (R2) —
 // в Task 12 плана I-4 (R1), когда все операции admin реализованы; players — в Task 6 плана players (pendingPlayers
 // удалён), pitches — в Task 10 плана pitches (pendingPitches удалён, R11). Исключение — временные списки teams (план
-// teams 1, R1): pendingTeams1 (часть 1, до Task 10) и pendingTeams2 (часть 2, до плана teams-2) — такая операция обязана
+// teams 1, R1): pendingTeams1 (часть 1) удалён в Task 10 плана teams 1; pendingTeams2 (часть 2, до плана teams-2) — такая операция обязана
 // ответить ровно 501 в формате Problem. Новая операция контракта без хендлера — падение.
 func TestNoStubOperations(t *testing.T) {
 	t.Parallel()
 	// действия geo и identity «вдвоём» — как в сборке admin-api (Task 13; I-2 Task 17): без них страны и сброс 2FA
 	// отвечали бы 501; players — настоящий хендлер (план players, Task 6); pitches — подделка сервиса с действием
-	// pitches.merge в реестре (план pitches, Task 10); teams — нулевой хендлер (501, списки pendingTeams1/2)
+	// pitches.merge в реестре (план pitches, Task 10); teams — настоящий хендлер (план teams 1, Task 10; часть 2 — 501, pendingTeams2)
 	e := newIdentityStaffEnv(t)
 	owner := e.firstLogin("olga.v@wf.example", string(perm.Owner))
 	spec, err := oapi.GetSpec()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := slices.Concat(pendingTeams1, pendingTeams2)
+	pending := pendingTeams2
 	var last []func()
 	n := 0
 	for _, item := range spec.Paths.Map() {
@@ -64,11 +64,11 @@ func TestNoStubOperations(t *testing.T) {
 				case slices.Contains(pending, id):
 					if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 						!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-						t.Errorf("%s: в pendingTeams1 или pendingTeams2, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+						t.Errorf("%s: в pendingTeams2, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
 					}
 					return
 				case stub:
-					t.Errorf("%s: заглушка вне pendingTeams1 и pendingTeams2 — %d %s", id, rec.Code, body)
+					t.Errorf("%s: заглушка вне pendingTeams2 — %d %s", id, rec.Code, body)
 				}
 				if rec.Code == http.StatusUnauthorized || strings.Contains(body, `"code":"`+httpx.CodeSetupRequired+`"`) {
 					t.Errorf("%s: не дошёл до хендлера — %d %s", id, rec.Code, body)
@@ -89,7 +89,7 @@ func TestNoStubOperations(t *testing.T) {
 	}
 }
 
-// Срок временных списков teams (план teams 1, R1): (а) каждое имя pendingTeams1 и pendingTeams2 есть в контракте; (б) у
+// Срок временных списков teams (план teams 1, R1; pendingTeams1 удалён в Task 10): (а) каждое имя pendingTeams2 есть в контракте; (б) у
 // операции тег teams; (в) список ⊆ своего замороженного множества; (г) списки не пересекаются; (д) замороженные
 // множества по алфавиту, их SHA-256 = константы, их имена есть в контракте. Проба на подставных списках ловит каждое
 // нарушение — страж не вакуумен и после опустошения списков.
@@ -100,7 +100,6 @@ func TestPendingTeamsExpire(t *testing.T) {
 		t.Fatal(err)
 	}
 	lists := []teamsPending{
-		{"pendingTeams1", pendingTeams1, pendingTeams1AtFreeze},
 		{"pendingTeams2", pendingTeams2, pendingTeams2AtFreeze},
 	}
 	for _, v := range teamsPendingViolations(spec, lists...) {
@@ -116,7 +115,6 @@ func TestPendingTeamsExpire(t *testing.T) {
 		name, sha string
 		frozen    []string
 	}{
-		{"pendingTeams1AtFreeze", pendingTeams1AtFreezeSHA256, pendingTeams1AtFreeze},
 		{"pendingTeams2AtFreeze", pendingTeams2AtFreezeSHA256, pendingTeams2AtFreeze},
 	} {
 		if !slices.IsSorted(c.frozen) {

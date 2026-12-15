@@ -131,7 +131,7 @@ var (
 		"listPitchPhotoReports":     {http.MethodGet, "/v1/pitches/" + anyID.String() + "/photos/" + anyID.String() + "/reports", ``},
 		"dismissPitchPhotoReports":  {http.MethodPost, "/v1/pitches/" + anyID.String() + "/photos/" + anyID.String() + "/reports/dismiss", `{"reported_until":"2026-12-04T09:15:42.123456Z"}`},
 		// план teams 1, Task 2: город команды не в пути (скоуп модератора — сценарий, чужой город — 404); нулевой
-		// хендлер — 501 (pendingTeams1, pendingTeams2)
+		// хендлер — 501 (pendingTeams2); часть 1 — liveTeams на настоящем сервисе (Task 10)
 		"listTeams":             {http.MethodGet, "/v1/teams?city_id=" + anyID.String() + "&q=%D0%B1%D1%8B%D0%BA%D0%B8&status=active&limit=20", ``},
 		"getTeam":               {http.MethodGet, "/v1/teams/" + anyID.String(), ``},
 		"clearTeamDescription":  {http.MethodPost, "/v1/teams/" + anyID.String() + "/clear-description", `{"reason_code":"personal_data","version":3}`},
@@ -358,7 +358,10 @@ var liveOps = map[string]struct{}{"listAppVersions": {}, "putAppVersions": {}, "
 	"listPitchPhotoReports": {},
 	// решения pitches (Task 9, livePitches): anyID — 404 сценария; поддержка — 403 конвейера
 	"publishPitch": {}, "rejectPitch": {}, "updatePitchAdmin": {}, "closePitch": {}, "acceptPitchEditProposal": {},
-	"rejectPitchEditProposal": {}, "takeDownPitchPhoto": {}, "reviewPitchPhotos": {}, "dismissPitchPhotoReports": {}}
+	"rejectPitchEditProposal": {}, "takeDownPitchPhoto": {}, "reviewPitchPhotos": {}, "dismissPitchPhotoReports": {},
+	// teams часть 1 (план teams 1, Task 10, liveTeams): таблица — 200, карточка и решения anyID — 404 сценария; поддержка
+	// на решениях — 403 конвейера
+	"listTeams": {}, "getTeam": {}, "clearTeamDescription": {}, "forceRenameTeam": {}, "archiveTeam": {}}
 
 func TestPermissionsAllOperations(t *testing.T) {
 	t.Parallel()
@@ -381,6 +384,7 @@ func TestPermissionsAllOperations(t *testing.T) {
 	o.Identity = liveIdentity(t, pools.As, o.Clock)
 	o.Players = livePlayers(pools.As, o.Clock)
 	o.Pitches = livePitches()
+	o.Teams = liveTeams(pools.As, o.Clock)
 	h := newHandler(t, o)
 
 	for _, v := range cityRowViolations(spec, cityRows) {

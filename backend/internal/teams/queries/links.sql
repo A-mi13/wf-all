@@ -4,7 +4,7 @@
 -- teams.sql), перешифровка при чтении и командой rekey — условным UPDATE со сравнением hash и ключа (ревью плана I7).
 
 -- name: TeamSlug :one
--- текущий slug команды (адрес ссылки /t/<slug>?invite=<код>)
+-- текущий slug команды (адрес ссылки /t/<slug>#invite=<код>)
 SELECT slug FROM teams WHERE id = @id;
 
 -- name: UpsertLink :exec

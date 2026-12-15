@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -59,31 +60,8 @@ func (a *App) Disband(ctx context.Context, actorID, teamID uuid.UUID, version in
 		if freetext.CleanNFC(confirmName) != freetext.CleanNFC(st.Name) {
 			return &domain.FieldError{Field: fieldConfirmName, Rule: domain.RuleMismatch}
 		}
-		v, err := q.ArchiveTeam(ctx, teamsdb.ArchiveTeamParams{Now: now, Reason: ArchiveDisbanded, ID: teamID})
-		if err != nil {
-			return fmt.Errorf("teams: роспуск: %w", err)
-		}
-		left, err := q.LeaveAllActive(ctx, teamsdb.LeaveAllActiveParams{Now: now, Reason: LeaveTeamDisbanded,
-			TeamID: teamID})
-		if err != nil {
-			return fmt.Errorf("teams: состав при роспуске: %w", err)
-		}
-		if err := q.CloseOpenRequests(ctx, teamsdb.CloseOpenRequestsParams{Now: now, Reason: LeaveTeamDisbanded,
-			TeamID: teamID}); err != nil {
-			return fmt.Errorf("teams: обращения при роспуске: %w", err)
-		}
-		if err := q.RevokeLink(ctx, teamsdb.RevokeLinkParams{Now: now, TeamID: teamID}); err != nil {
-			return fmt.Errorf("teams: ссылка при роспуске: %w", err)
-		}
-		ref := TeamRef{ID: teamID, CityID: cityID, Version: v}
-		if _, err := events.Publish(ctx, Disbanded(ref, ArchiveDisbanded)); err != nil {
+		if _, err := archiveLocked(ctx, q, teamID, cityID, now, ArchiveDisbanded, LeaveTeamDisbanded); err != nil {
 			return err
-		}
-		slices.SortFunc(left, func(x, y uuid.UUID) int { return slices.Compare(x[:], y[:]) })
-		for _, uid := range left {
-			if _, err := events.Publish(ctx, MemberLeft(ref, uid, MemberStatusLeft, LeaveTeamDisbanded)); err != nil {
-				return err
-			}
 		}
 		row, err = readTeam(ctx, q, teamID, actorID)
 		return err
@@ -92,4 +70,40 @@ func (a *App) Disband(ctx context.Context, actorID, teamID uuid.UUID, version in
 		return Team{}, err
 	}
 	return a.assemble(row, city, actorID), nil
+}
+
+// archiveLocked — общая часть роспуска капитаном и архива модератором (§3.13, П9) под уже взятым замком команды и после
+// проверок сценария: archived с причиной archiveReason, version + 1 → активные члены → left (leaveReason) → открытые
+// обращения закрываются (cancelled с leaveReason; просроченные — expired, R3) → живая ссылка гаснет → teams.disbanded
+// {archive_reason} и teams.member_left на каждого ушедшего (по id). Замки — §3.16: teams → team_members → обращения.
+// Возвращает новую версию команды.
+func archiveLocked(ctx context.Context, q *teamsdb.Queries, teamID, cityID uuid.UUID, now time.Time,
+	archiveReason, leaveReason string,
+) (int64, error) {
+	v, err := q.ArchiveTeam(ctx, teamsdb.ArchiveTeamParams{Now: now, Reason: archiveReason, ID: teamID})
+	if err != nil {
+		return 0, fmt.Errorf("teams: роспуск: %w", err)
+	}
+	left, err := q.LeaveAllActive(ctx, teamsdb.LeaveAllActiveParams{Now: now, Reason: leaveReason, TeamID: teamID})
+	if err != nil {
+		return 0, fmt.Errorf("teams: состав при роспуске: %w", err)
+	}
+	if err := q.CloseOpenRequests(ctx, teamsdb.CloseOpenRequestsParams{Now: now, Reason: leaveReason,
+		TeamID: teamID}); err != nil {
+		return 0, fmt.Errorf("teams: обращения при роспуске: %w", err)
+	}
+	if err := q.RevokeLink(ctx, teamsdb.RevokeLinkParams{Now: now, TeamID: teamID}); err != nil {
+		return 0, fmt.Errorf("teams: ссылка при роспуске: %w", err)
+	}
+	ref := TeamRef{ID: teamID, CityID: cityID, Version: v}
+	if _, err := events.Publish(ctx, Disbanded(ref, archiveReason)); err != nil {
+		return 0, err
+	}
+	slices.SortFunc(left, func(x, y uuid.UUID) int { return slices.Compare(x[:], y[:]) })
+	for _, uid := range left {
+		if _, err := events.Publish(ctx, MemberLeft(ref, uid, MemberStatusLeft, leaveReason)); err != nil {
+			return 0, err
+		}
+	}
+	return v, nil
 }

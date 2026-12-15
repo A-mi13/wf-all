@@ -157,7 +157,7 @@ SELECT slug FROM teams WHERE id = $1
 // перезаписывает. Открытого кода в базе нет: поиск — code_hash (sha256 кода), сам код — шифротекст кольца
 // (code_enc, key_id; aad — «teams.invite:<team_id>»). Пишет только api: выпуск и отзыв — под замком команды (LockTeam,
 // teams.sql), перешифровка при чтении и командой rekey — условным UPDATE со сравнением hash и ключа (ревью плана I7).
-// текущий slug команды (адрес ссылки /t/<slug>?invite=<код>)
+// текущий slug команды (адрес ссылки /t/<slug>#invite=<код>)
 func (q *Queries) TeamSlug(ctx context.Context, id uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, teamSlug, id)
 	var slug string
