@@ -162,3 +162,25 @@ paths:
   обращения — `cancelled/account_deleted` (просроченные — `expired`), сообщения всех его заявок — `NULL`, журнал
   согласий по командам, где он не капитан, — `DELETE`. Стражи — `TestUserDeletedSubscriber`, `TestUserDeletedVsRemove`
   (членства раньше команды — `40P01`).
+
+## HTTP (Task 9)
+
+- **Ручки** — `teams/httpapi` (`teams.go`, `members.go`, `links.go`, `requests.go`) на `teams.Service`, без логики домена:
+  тело → вход сервиса (R4: `null` — `nil`, очистить), ответ → схема (`Details=false` — без позиции, номера и даты;
+  срезы — `[]`, не `null`), ошибки сервиса — как есть (коды и 422 по полю переводит `clientError` корня). Нулевой
+  `Handler` — 501 на все 43; часть 2 — 501 и у настоящего до плана teams-2 (`pendingTeams2`; `pendingTeams1` удалён).
+- **Статусы и заголовки.** `TeamJoinOutcome` (`inviteToTeam`, `joinTeamByInvite`, `requestToJoinTeam`) — `201`, если
+  `Created`, иначе `200` (Р55); `createTeam` — `201` и `Location` (повтор по ключу отдаёт его же — `savedHeaders`);
+  `Cache-Control: private, no-store` у каждого ответа с телом, `no-store` — у `issueTeamInviteLink`/`getTeamInviteLink`
+  (тело выпуска не хранится в `idempotency_keys` — `x-idempotency: no-store`, повтор — `409 replay_unavailable`).
+- **Код ссылки** — на вход только заголовком `X-WF-Invite-Code` (превью, анонимно, лимит `team_invite_preview` по IP
+  гостя: за BFF — `X-WF-Client-IP`) и телом `joinTeamByInvite`; в журнал запроса и ошибок не попадает (страж
+  `TestTeamsInviteCodeNotLogged`). Адрес ссылки — `/t/<slug>#invite=<код>`: код во фрагменте, браузер не шлёт его на
+  сервер веба (CDN, хостинг, Referer, кэш); его читает клиент.
+- **Язык.** `Accept-Language` объявлен только у `createTeam` и `setTeamCaptainVisibility` — язык текста согласия в журнале
+  (`i18n.Negotiate`, нет — язык страны города); прочим — `""`: название города в ответах teams всегда на языке страны.
+- **Сборка** — `cmd/api`: `newTeams` (тот же `geo.Service`, `API_WEB_PUBLIC_ORIGIN`, кольцо `API_TEAMS_INVITE_KEYS` и
+  `teams.ParseConsent(API_TEAMS_CAPTAIN_CONSENT)` — до базы, негодное — отказ старта), `newPlayers` с
+  `CardAccess: teams.RelatedAccess()`; команда `api teams rekey [--dry-run]` (`teams/rekey.Run`, итог — `printTeamsRekey`,
+  нечитаемые — код выхода 1). Сквозные тесты на сборке процесса — `cmd/api/teams_test.go` (`!wf_e2e`: порты условий
+  капитанства прод-сборки).

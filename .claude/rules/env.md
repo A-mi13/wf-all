@@ -26,6 +26,13 @@ paths:
   MAC устройств переписываются текущим ключом при refresh и входе, старый ключ убирать, когда сессии обновились, и не
   раньше срока жизни refresh-сессий. `API_IPGEO_DB` (mmap) — замена только атомарным `rename` нового файла и
   перезапуском, иначе SIGBUS (`docs/deploy-dev.md`, раздел про identity).
+- Кольцо кодов ссылок teams `API_TEAMS_INVITE_KEYS` — **только api** (воркеру и admin-api не заводить: admin-api видит
+  ссылку без кода): во всех местах старта api — `backend/.env(.example)`, `deploy/server/api.env.example`, `render.yaml`
+  (`sync: false`, заводит пользователь до мержа), `.github/workflows/image.yml`, `apps/admin/e2e/env.ts` +
+  `scripts/e2e-admin.sh` (`WF_E2E_TEAMS_INVITE_KEYS`), `backend/cmd/api/main_test.go`. Ротация: новый ключ первым →
+  `api teams rekey` (сначала `--dry-run`; ещё и перешифровка при чтении ссылки) → старый убрать, когда повтор даёт 0 под
+  старыми; нечитаемые (код выхода 1) — вернуть ключ в кольцо. `API_TEAMS_CAPTAIN_CONSENT` — `<версия>|<https-ссылка>`,
+  пусто — капитаны скрыты.
 - `API_EMBED_WORKER` (встроенный воркер в процессе api) — **только dev-стенд** Render (`render.yaml`): там `WORKER_*`
   заданы у сервиса `wf-api` (строка роли `worker`, кольцо, SMTP — `sync: false`), `WORKER_LOG_*` не действуют (журнал
   api). Api сверяет кольцо на старте: `WORKER_IDENTITY_SECRET_KEYS` ≠ `API_IDENTITY_SECRET_KEYS` по ключам и порядку —

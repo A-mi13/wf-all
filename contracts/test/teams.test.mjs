@@ -217,6 +217,7 @@ const PUBLIC = {
       'roster_full',
       'request_cooldown',
       'feature_disabled',
+      'team_not_active',
       V,
     ),
     1,
@@ -531,6 +532,40 @@ test('public issueTeamInviteLink (Р56, R20): x-idempotency no-store, 409 replay
   assert.equal(op['x-idempotency'], 'no-store');
   assert.match(op.description, /409 idempotency\.replay_unavailable/);
   assert.equal(pubOps.get('getTeamInviteLink').op['x-idempotency'], undefined);
+});
+
+test('public адрес ссылки (решение пользователя 14.12): код во фрагменте #invite=, не в query', () => {
+  const url = pub.components.schemas.TeamInviteLink.properties.url;
+  assert.match(url.example, /\/t\/[a-z0-9-]+#invite=[A-Za-z0-9_-]{22}$/);
+  assert.match(url.description, /#invite=/);
+  assert.match(url.description, /фрагмент/);
+  const preview = pubOps.get('previewTeamInvite');
+  const h = paramsOf(pub, preview).find((p) => p.name === 'X-WF-Invite-Code');
+  for (const text of [preview.op.description, h.description, url.description]) {
+    assert.doesNotMatch(text, /\?invite=/);
+  }
+  assert.match(preview.op.description, /#invite=/);
+});
+
+test('public joinTeamByInvite: пауза команды — 409 teams.team_not_active в описании', () => {
+  assert.match(pubOps.get('joinTeamByInvite').op.description, /409 `teams\.team_not_active`/);
+});
+
+test('public decided_at (R3, решение контроллера m1): у истёкшего — expires_at, null — только у открытого', () => {
+  for (const name of ['TeamInvitation', 'TeamJoinRequest']) {
+    const d = pub.components.schemas[name].properties.decided_at.description;
+    assert.match(d, /expires_at/, name);
+    assert.doesNotMatch(d, /истекл/, `${name}: null у истёкшего`);
+  }
+});
+
+test('public Accept-Language (R6): язык текста согласия — у создания и выбора о показе ника', () => {
+  for (const id of ['createTeam', 'setTeamCaptainVisibility']) {
+    const p = paramsOf(pub, pubOps.get(id)).find((x) => x.name === 'Accept-Language');
+    assert.equal(p?.in, 'header', id);
+    assert.equal(p.required, false, id);
+    assert.match(p.description, /согласи/, id);
+  }
 });
 
 test('public: коды с полями Problem названы в описании операции', () => {

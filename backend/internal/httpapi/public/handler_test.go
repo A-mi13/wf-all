@@ -43,6 +43,7 @@ import (
 	"wf/backend/internal/players"
 	playershttp "wf/backend/internal/players/httpapi"
 	"wf/backend/internal/teams"
+	teamshttp "wf/backend/internal/teams/httpapi"
 )
 
 // minVersionPath — анонимная операция класса default без базы (версии — подделка): на ней стоят
@@ -77,7 +78,23 @@ func testOptions(t *testing.T) public.Options {
 		Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g})),
 		// pitches — подделка сервиса (настоящий собирается только в cmd/api: archtest, pitches_http_test.go)
 		Pitches: nostubPitchesHandler,
+		// teams — настоящие ручки на подделке geo (как players); сквозные тесты на сборке процесса — cmd/api/teams_test.go
+		Teams: teamshttp.New(teams.New(teams.Deps{DB: pool, Clock: clock.System, Geo: g, InviteKeys: inviteRing(t)})),
 	}
+}
+
+// inviteRing — кольцо кодов ссылок teams из одного случайного ключа (teams.New без кольца паникует).
+func inviteRing(t *testing.T) *keys.Ring {
+	t.Helper()
+	k, err := keys.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := keys.NewRing([]string{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // Страж спеки §12.4: операцию с тегом <модуль> реализует хендлер этого модуля.

@@ -52,9 +52,11 @@ func TestRunRejectsBadJWTSeeds(t *testing.T) {
 	}
 }
 
-// identityEnv — обязательные ключи identity (план I-2, Task 4): без них run падает на конфиге раньше проверяемого.
+// identityEnv — обязательные ключи identity (план I-2, Task 4) и кольцо кодов ссылок teams (план teams 1, Task 9): без
+// них run падает на конфиге раньше проверяемого.
 var identityEnv = []string{"API_IDENTITY_SECRET_KEYS=" + testSeed, "API_IDENTITY_DEVICE_KEYS=" + testSeed,
-	"API_IDENTITY_TOTP_ISSUER=WF test", "API_LEGAL_DOCUMENTS=terms=0.1.0|https://example.com/terms,privacy=0.1.0|https://example.com/privacy"}
+	"API_IDENTITY_TOTP_ISSUER=WF test", "API_LEGAL_DOCUMENTS=terms=0.1.0|https://example.com/terms,privacy=0.1.0|https://example.com/privacy",
+	"API_TEAMS_INVITE_KEYS=" + testSeed}
 
 // testSeed — валидный сид: 32 нулевых байта в base64 (только для тестов).
 const testSeed = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -123,6 +125,29 @@ func TestRunRejectsBadPlayersConfig(t *testing.T) {
 		env = append(env, identityEnv...)
 		if err := run(context.Background(), env, io.Discard); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s=%q: err = %v", key, v, err)
+		}
+	}
+}
+
+// Негодные ключи teams (спека teams §11.1a, R6, R18) — отказ старта до подключения к базе с именем ключа: кольцо кодов
+// ссылок не base64 или из пустых элементов (teams.New без годного кольца паникует — до него не доходит), текст согласия
+// капитана не «<версия>|<https-ссылка>».
+func TestRunRejectsBadTeamsConfig(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ key, value string }{
+		{"API_TEAMS_INVITE_KEYS", "abc"},
+		{"API_TEAMS_INVITE_KEYS", ","},
+		{"API_TEAMS_CAPTAIN_CONSENT", "draft-1|http://example.com/captain"},
+		{"API_TEAMS_CAPTAIN_CONSENT", "draft-1"},
+	} {
+		env := []string{"API_HTTP_ADDR=127.0.0.1:0", "API_DATABASE_URL=postgres://a@127.0.0.1:1/wf?connect_timeout=1",
+			"API_JWT_SEEDS=" + testSeed, "API_HUMANCHECK_KEYS=" + testSeed}
+		env = append(env, identityEnvWith(c.key, c.value)...)
+		if c.key != "API_TEAMS_INVITE_KEYS" {
+			env = append(env, c.key+"="+c.value)
+		}
+		if err := run(context.Background(), env, io.Discard); err == nil || !strings.Contains(err.Error(), c.key) {
+			t.Errorf("%s=%q: err = %v", c.key, c.value, err)
 		}
 	}
 }

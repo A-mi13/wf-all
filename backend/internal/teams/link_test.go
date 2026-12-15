@@ -49,7 +49,7 @@ func (e *env) linkRow(t *testing.T, teamID uuid.UUID) (enc []byte, keyID string,
 }
 
 // Выпуск и чтение (§3.4, П8, R18): капитан и вице; выпуск гасит прежний код (превью старого — invite_invalid); чтение
-// отдаёт тот же код дважды; ссылка — /t/<slug>?invite=<код>, срок 30 дней; член и посторонний — 403; режим вне
+// отдаёт тот же код дважды; ссылка — /t/<slug>#invite=<код>, срок 30 дней; член и посторонний — 403; режим вне
 // перечисления — 422; отзыв — чтение и превью invite_invalid; веб не настроен — url nil.
 func TestLinkIssueAndGet(t *testing.T) {
 	t.Parallel()
@@ -70,7 +70,7 @@ func TestLinkIssueAndGet(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(l1.Code) != 22 || l1.Mode != "request" || l1.URL == nil ||
-		*l1.URL != "https://wf.example/t/"+slug+"?invite="+l1.Code || !l1.CreatedAt.Equal(testNow) ||
+		*l1.URL != "https://wf.example/t/"+slug+"#invite="+l1.Code || !l1.CreatedAt.Equal(testNow) ||
 		!l1.ExpiresAt.Equal(testNow.Add(30*24*time.Hour)) {
 		t.Fatalf("ссылка %+v", l1)
 	}

@@ -534,7 +534,8 @@ func TestRenderYAMLSecretsNotInFile(t *testing.T) {
 // (спека встроенного воркера §4): строка Neon роли worker, кольцо identity и SMTP.
 var apiPanel = []string{"API_DATABASE_URL", "MIGRATOR_DATABASE_URL", "API_IDENTITY_SECRET_KEYS", "API_IDENTITY_DEVICE_KEYS",
 	"WORKER_DATABASE_URL", "WORKER_IDENTITY_SECRET_KEYS", "WORKER_MAIL_SMTP_ADDR", "WORKER_MAIL_FROM",
-	"WORKER_MAIL_SMTP_USERNAME", "WORKER_MAIL_SMTP_PASSWORD", "API_WEB_PUBLIC_ORIGIN", "API_BFF_NETS", "API_BFF_SECRETS"}
+	"WORKER_MAIL_SMTP_USERNAME", "WORKER_MAIL_SMTP_PASSWORD", "API_WEB_PUBLIC_ORIGIN", "API_BFF_NETS", "API_BFF_SECRETS",
+	"API_TEAMS_INVITE_KEYS"}
 
 // Ключи identity на стенде (план I-2, Task 4; R10, U2–U4): кольца — только из панели (sync: false — потеря кольца
 // стирает секреты TOTP и опознание устройств, generateValue их перегенерировал бы, и воркеру нужен тот же ключ);
@@ -585,6 +586,26 @@ func TestRenderYAMLPlayersEnv(t *testing.T) {
 	}
 	if c := apiConfig(t).Players; c.Consent != consent || c.WebOrigin != "" {
 		t.Errorf("wf-api: players стенда разобраны неверно: %+v", c)
+	}
+}
+
+// Ключи teams на стенде (спека teams §11.1a, план teams 1, Task 9): кольцо кодов ссылок — только из панели (sync: false —
+// generateValue перегенерировал бы ключ при пересоздании сервиса и погасил бы все живые ссылки; копия — у пользователя
+// вне репозитория); текста согласия капитана на стенде нет — все капитаны скрыты.
+func TestRenderYAMLTeamsEnv(t *testing.T) {
+	vars := map[string]envVar{}
+	for _, e := range service(t, "wf-api").EnvVars {
+		vars[e.Key] = e
+	}
+	e, ok := vars["API_TEAMS_INVITE_KEYS"]
+	if !ok || e.Sync == nil || *e.Sync || e.GenerateValue || e.Value != nil {
+		t.Errorf("wf-api: API_TEAMS_INVITE_KEYS — нужен только sync: false (%+v)", e)
+	}
+	if _, ok := vars["API_TEAMS_CAPTAIN_CONSENT"]; ok {
+		t.Error("wf-api: API_TEAMS_CAPTAIN_CONSENT на стенде не задаётся (текста согласия нет)")
+	}
+	if c := apiConfig(t).Teams; c.CaptainConsent != "" || len(c.InviteKeys) == 0 {
+		t.Errorf("wf-api: teams стенда разобраны неверно: %+v", c)
 	}
 }
 
@@ -683,7 +704,7 @@ const (
 // apiFill — заглушки переменных wf-api из панели и generateValue.
 var apiFill = map[string]string{
 	"API_JWT_SEEDS": key32, "API_HUMANCHECK_KEYS": key32,
-	"API_IDENTITY_SECRET_KEYS": key32, "API_IDENTITY_DEVICE_KEYS": key32,
+	"API_IDENTITY_SECRET_KEYS": key32, "API_IDENTITY_DEVICE_KEYS": key32, "API_TEAMS_INVITE_KEYS": key32,
 	"API_DATABASE_URL":      "postgres://api@db.example/wf?sslmode=require",
 	"MIGRATOR_DATABASE_URL": "postgres://wf_owner@db.example/wf?sslmode=require",
 	// встроенный воркер: прямая строка роли worker, кольцо — то же, что API_IDENTITY_SECRET_KEYS (одно кольцо, env.md)

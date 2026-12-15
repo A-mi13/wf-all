@@ -77,6 +77,8 @@ type API struct {
 	WellKnown WellKnown
 	// Players — текст согласия на показ карточки всем и origin веба (спека players §11.2).
 	Players Players
+	// Teams — кольцо кодов ссылок-приглашений и текст согласия капитана (API_TEAMS_*, спека teams §11.1a).
+	Teams Teams `envPrefix:"TEAMS_"`
 	// EmbedWorker — воркер в процессе api (спека встроенного воркера §3): только dev-стенд без отдельного процесса;
 	// прод — отдельный процесс worker. true — читаются WORKER_* (второй пул под ролью worker), false — не читаются.
 	EmbedWorker bool `env:"EMBED_WORKER" envDefault:"false"`
@@ -110,6 +112,17 @@ type Players struct {
 	Consent string `env:"PUBLIC_PROFILE_CONSENT"`
 	// WebOrigin — origin веба для ссылки «Поделиться» (схема и хост, без пути); пусто — share_url всегда null.
 	WebOrigin string `env:"WEB_PUBLIC_ORIGIN"`
+}
+
+// Teams — ключи модуля teams у api (спека teams §11.1a; план teams 1, R6, R18). Воркеру и admin-api не нужны: коды
+// ссылок шифрует и читает только api (admin-api видит ссылку без кода).
+type Teams struct {
+	// InviteKeys — кольцо шифрования кодов ссылок (keys.Ring: base64 ≥ 32 байт через запятую, первый — текущий).
+	// Ротация — новый ключ первым → api teams rekey → старый убрать (перешифровка ещё и при чтении ссылки).
+	InviteKeys []string `env:"INVITE_KEYS,required,notEmpty" envSeparator:","`
+	// CaptainConsent — <версия>|<https-ссылка> текста согласия на показ ника капитана (R6); пусто — текста нет, все
+	// капитаны скрыты. Разбор — teams.ParseConsent в cmd/api до подключения к базе (негодное — отказ старта).
+	CaptainConsent string `env:"CAPTAIN_CONSENT"`
 }
 
 // Admin — API админки: вход сотрудников по cookie-сессии с TOTP (спека среза сотрудников §5),

@@ -21,12 +21,14 @@ import (
 	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/platform/logx"
 	"wf/backend/internal/platform/queue"
+	teamsrekey "wf/backend/internal/teams/rekey"
 )
 
 // Разовые команды api (план I-2, Task 19, R28): ротация кольца identity идёт под ролью api — у воркера нет UPDATE
-// и чтения секретов user_mfa и user_identities (спека identity §5.5, I4).
+// и чтения секретов user_mfa и user_identities (спека identity §5.5, I4). Ротация кольца кодов ссылок teams — тоже под
+// ролью api (у воркера нет прав на team_invite_links; спека teams §11.1a, план teams 1, R18).
 
-const usage = "без аргументов — сервер; identity rekey [--dry-run]"
+const usage = "без аргументов — сервер; identity rekey [--dry-run]; teams rekey [--dry-run]"
 
 // errUsage — неверная разовая команда (неизвестная, лишние аргументы, неизвестный флаг).
 var errUsage = errors.New("неверная команда")
@@ -49,6 +51,8 @@ func dispatch(ctx context.Context, args, environ []string, out, logOut io.Writer
 		return run(ctx, environ, logOut)
 	case len(args) >= 2 && args[0] == "identity" && args[1] == "rekey":
 		return rekey(ctx, args[2:], environ, out, logOut)
+	case len(args) >= 2 && args[0] == "teams" && args[1] == "rekey":
+		return rekeyTeams(ctx, args[2:], environ, out, logOut)
 	default:
 		return usageError(fmt.Sprintf("неизвестная команда %q", strings.Join(args, " ")))
 	}
@@ -158,6 +162,70 @@ func printRekey(out io.Writer, r identityrekey.Report) error {
 	default:
 		fmt.Fprintln(out, "старые ключи убирать нельзя: секреты или живые резервные коды ещё под ними "+
 			"(резервные коды игроки перевыпускают сами; повторите rekey позже)")
+	}
+	return nil
+}
+
+// teamsRekeyConfig — то, что нужно teams rekey из окружения api: журнал, база роли api и кольцо кодов ссылок.
+type teamsRekeyConfig struct {
+	Log   config.Log
+	DB    config.DB
+	Teams config.Teams `envPrefix:"TEAMS_"`
+}
+
+// rekeyTeams — api teams rekey [--dry-run]: перешифровка кодов ссылок team_invite_links текущим ключом
+// API_TEAMS_INVITE_KEYS (teams/rekey.Run). Синхронно; код ссылки в вывод и журнал не попадает (только team_id, key_id).
+func rekeyTeams(ctx context.Context, args, environ []string, out, logOut io.Writer) error {
+	fs := flag.NewFlagSet("teams rekey", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dryRun := fs.Bool("dry-run", false, "только отчёт, без записи")
+	if err := fs.Parse(args); err != nil {
+		return usageError(fmt.Sprintf("teams rekey: %v", err))
+	}
+	if fs.NArg() > 0 {
+		return usageError(fmt.Sprintf("teams rekey: лишние аргументы %q", strings.Join(fs.Args(), " ")))
+	}
+	cfg, err := config.Load[teamsRekeyConfig]("API_", environ)
+	if err != nil {
+		return err
+	}
+	// кольцо — до базы: битое значение — отказ без подключения
+	ring, err := keys.NewRing(cfg.Teams.InviteKeys)
+	if err != nil {
+		return fmt.Errorf("API_TEAMS_INVITE_KEYS: %w", err)
+	}
+	log := logx.New(logOut, cfg.Log).With("service", "api", "command", "teams rekey")
+	slog.SetDefault(log)
+	pool, err := db.Open(ctx, cfg.DB)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	fmt.Fprintf(out, "текущий ключ %s\n", ring.CurrentID())
+	rep, err := teamsrekey.Run(ctx, teamsrekey.Deps{Pool: pool, Ring: ring, Log: log}, *dryRun)
+	if err != nil {
+		_ = printTeamsRekey(out, rep, *dryRun)
+		return fmt.Errorf("teams rekey: прогон прерван (повторите — перешифрованное не трогается): %w", err)
+	}
+	return printTeamsRekey(out, rep, *dryRun)
+}
+
+// printTeamsRekey — итог teams rekey; нечитаемые коды (ключ ушёл из кольца раньше rekey) — ошибка (код выхода 1).
+func printTeamsRekey(out io.Writer, r teamsrekey.Report, dryRun bool) error {
+	if dryRun {
+		fmt.Fprintln(out, "пробный прогон (--dry-run): ничего не записано")
+	}
+	fmt.Fprintf(out, "ссылок под старыми ключами %d, перешифровано %d, пропущено (перевыпущены) %d, нечитаемых %d\n",
+		r.Scanned, r.Resealed, r.Skipped, r.Failed)
+	switch {
+	case r.Failed > 0:
+		return errors.New("teams rekey: есть нечитаемые коды (team_id и key_id — в журнале): их ключ убран из " +
+			"API_TEAMS_INVITE_KEYS раньше rekey — верните его в кольцо (не первым) и повторите rekey")
+	case dryRun:
+	case r.Scanned == 0:
+		fmt.Fprintln(out, "старые ключи можно убрать из API_TEAMS_INVITE_KEYS: кодов под ними нет")
+	default:
+		fmt.Fprintln(out, "повторите rekey: старые ключи можно убрать, когда повтор покажет 0 ссылок под старыми ключами")
 	}
 	return nil
 }

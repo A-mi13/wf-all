@@ -12,6 +12,7 @@ import (
 
 	identityrekey "wf/backend/internal/identity/rekey"
 	"wf/backend/internal/platform/keys"
+	teamsrekey "wf/backend/internal/teams/rekey"
 )
 
 // Разовые команды api — без базы: разбор аргументов и окружения до подключения (поведение с базой —
@@ -25,6 +26,67 @@ func TestCommandRejectsUnknown(t *testing.T) {
 		if !errors.Is(err, errUsage) || !strings.Contains(err.Error(), "identity rekey [--dry-run]") {
 			t.Fatalf("%q: %v; want errUsage с подсказкой", args, err)
 		}
+	}
+}
+
+// Команда teams rekey (план teams 1, Task 9, R18): неизвестная форма — ошибка использования (код выхода 2) с подсказкой;
+// кольцо API_TEAMS_INVITE_KEYS — до базы (нет или битое — ошибка с именем ключа без подключения); --dry-run
+// разбирается и доходит до подключения к базе. Поведение с базой — teams/rekey.TestRekey под ролью api.
+func TestTeamsRekeyCommand(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"teams"}, {"teams", "rekeys"}, {"teams", "rekey", "extra"},
+		{"teams", "rekey", "--dry"}} {
+		err := dispatch(context.Background(), args, nil, io.Discard, io.Discard)
+		if !errors.Is(err, errUsage) || exitCode(err) != 2 || !strings.Contains(err.Error(), "teams rekey [--dry-run]") {
+			t.Fatalf("%q: %v; want errUsage с подсказкой", args, err)
+		}
+	}
+	key, err := keys.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dbURL = "API_DATABASE_URL=postgres://a@127.0.0.1:1/wf?connect_timeout=1"
+	for name, tc := range map[string]struct {
+		environ []string
+		args    []string
+		want    string
+	}{
+		"нет кольца":   {[]string{dbURL}, nil, "TEAMS_INVITE_KEYS"},
+		"битое кольцо": {[]string{dbURL, "API_TEAMS_INVITE_KEYS=bad"}, nil, "API_TEAMS_INVITE_KEYS"},
+		"нет базы":     {[]string{"API_TEAMS_INVITE_KEYS=" + key}, nil, "DATABASE_URL"},
+		"dry-run":      {[]string{dbURL, "API_TEAMS_INVITE_KEYS=" + key, "API_EMBED_WORKER=true"}, []string{"--dry-run"}, "127.0.0.1"},
+	} {
+		err := dispatch(context.Background(), append([]string{"teams", "rekey"}, tc.args...), tc.environ, io.Discard, io.Discard)
+		if err == nil || errors.Is(err, errUsage) || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "WORKER_") {
+			t.Fatalf("%s: %v; want ошибку про %s", name, err, tc.want)
+		}
+	}
+}
+
+// Итог teams rekey: числа отчёта; нечитаемые строки (ключ ушёл из кольца) — ошибка с подсказкой (код выхода 1);
+// чисто — совет, когда убирать старый ключ; --dry-run — «ничего не записано».
+func TestPrintTeamsRekey(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := printTeamsRekey(&out, teamsrekey.Report{Scanned: 3, Resealed: 2, Skipped: 1}, false); err != nil ||
+		!strings.Contains(out.String(), "под старыми ключами 3, перешифровано 2, пропущено (перевыпущены) 1") ||
+		!strings.Contains(out.String(), "повторите") {
+		t.Fatalf("итог: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := printTeamsRekey(&out, teamsrekey.Report{}, false); err != nil ||
+		!strings.Contains(out.String(), "старые ключи можно убрать из API_TEAMS_INVITE_KEYS") {
+		t.Fatalf("чисто: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := printTeamsRekey(&out, teamsrekey.Report{Scanned: 2}, true); err != nil ||
+		!strings.Contains(out.String(), "пробный прогон") || strings.Contains(out.String(), "можно убрать") {
+		t.Fatalf("пробный: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	err := printTeamsRekey(&out, teamsrekey.Report{Scanned: 1, Failed: 1}, false)
+	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "API_TEAMS_INVITE_KEYS") {
+		t.Fatalf("нечитаемые: %v", err)
 	}
 }
 

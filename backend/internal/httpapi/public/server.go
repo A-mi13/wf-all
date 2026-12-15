@@ -23,8 +23,8 @@ type Server struct {
 	playersHandler
 	// тег pitches: поля города, карточка, добавление, предложения, фото; нулевое значение — 501 на каждую операцию
 	pitchesHandler
-	// тег teams: команды, состав, обращения, капитанство; нулевое значение — 501 на каждую операцию (план teams 1, Task 2;
-	// pendingTeams1, pendingTeams2)
+	// тег teams: команды, состав, обращения, капитанство; нулевое значение — 501 на каждую операцию, часть 2 — 501 до
+	// плана teams-2 (pendingTeams2)
 	teamsHandler
 	versions appversion.Reader
 }

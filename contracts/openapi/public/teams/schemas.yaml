@@ -986,8 +986,11 @@ TeamInviteLink:
       type: string
       format: uri
       nullable: true
-      description: Готовая ссылка для чата (/t/<slug>?invite=<код>); null — адрес веба не настроен, соберите сами
-      example: https://wherefootball.example/t/stavropol-byki?invite=Qm9vdHN0cmFwLWNvZGUtMQ
+      description: >-
+        Готовая ссылка для чата (/t/<slug>#invite=<код>): код — во фрагменте адреса, браузер не отправляет его на
+        сервер веба (кода нет в журналах CDN и хостинга, в Referer и в кэше); null — адрес веба не настроен, соберите
+        сами
+      example: https://wherefootball.example/t/stavropol-byki#invite=Qm9vdHN0cmFwLWNvZGUtMQ
     mode:
       $ref: '../root.yaml#/components/schemas/TeamInviteMode'
     created_at:
@@ -1101,7 +1104,9 @@ TeamInvitation:
       type: string
       format: date-time
       nullable: true
-      description: Когда закрыто (принято, отклонено, отменено); null — открыто или истекло
+      description: >-
+        Когда закрыто (принято, отклонено, отменено); у истёкшего (status expired) — равно expires_at; null — только у
+        открытого (pending)
       example: null
 TeamJoinRequest:
   type: object
@@ -1168,7 +1173,9 @@ TeamJoinRequest:
       type: string
       format: date-time
       nullable: true
-      description: Когда закрыта; null — открыта или истекла
+      description: >-
+        Когда закрыта (принята, отклонена, отозвана, отменена); у истёкшей (status expired) — равно expires_at; null —
+        только у открытой (pending)
       example: null
 TeamMembership:
   type: object

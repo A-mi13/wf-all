@@ -7,7 +7,7 @@ import (
 	"wf/backend/internal/players/internal/domain"
 )
 
-// GetPlayerCard — GET /v1/players/{userId}: карточка для вошедшего (own, related, public); иначе единый 404.
+// GetPlayerCard — GET /v1/players/{userId}: карточка для вошедшего (own, related, public, core); иначе единый 404.
 func (h Handler) GetPlayerCard(ctx context.Context, req oapi.GetPlayerCardRequestObject) (oapi.GetPlayerCardResponseObject, error) {
 	if h.svc == nil {
 		return nil, errNotImplemented

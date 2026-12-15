@@ -2525,9 +2525,10 @@ export interface paths {
         };
         /**
          * Превью команды по коду ссылки
-         * @description Анонимно — для веба `/t/<slug>?invite=<код>` и экрана приложения до входа (§3.4, §7.4, Р28): название, город,
+         * @description Анонимно — для веба `/t/<slug>#invite=<код>` и экрана приложения до входа (§3.4, §7.4, Р28): название, город,
          *     формат, число игроков и пороги — без людей. Код — только в заголовке `X-WF-Invite-Code`, не в пути и не в query
-         *     (журналы доступа, Р56). Лимит частоты по адресу — против перебора кодов.
+         *     (журналы доступа, Р56); в ссылке он во фрагменте `#invite=` — его читает клиент, на сервер веба браузер фрагмент
+         *     не отправляет. Лимит частоты по адресу — против перебора кодов.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.invite_invalid` — код недействителен: нет такого, отозван, истёк, погашен перевыпуском, команда не
@@ -2569,6 +2570,7 @@ export interface paths {
          *     - 409 `teams.request_cooldown` — ваша заявка в эту команду отклонена меньше 7 дней назад; поле `available_at`
          *       ошибки — когда можно снова.
          *     - 409 `teams.feature_disabled` — команды в городе команды выключены (R7).
+         *     - 409 `teams.team_not_active` — команда на паузе: новых людей сейчас нет (R10); распущенная — `invite_invalid`.
          *     - 422 `validation.failed` по `body.message` (правило `format`) — перевод строки или управляющие символы.
          */
         post: operations["joinTeamByInvite"];
@@ -6437,8 +6439,8 @@ export interface components {
             code: string;
             /**
              * Format: uri
-             * @description Готовая ссылка для чата (/t/<slug>?invite=<код>); null — адрес веба не настроен, соберите сами
-             * @example https://wherefootball.example/t/stavropol-byki?invite=Qm9vdHN0cmFwLWNvZGUtMQ
+             * @description Готовая ссылка для чата (/t/<slug>#invite=<код>): код — во фрагменте адреса, браузер не отправляет его на сервер веба (кода нет в журналах CDN и хостинга, в Referer и в кэше); null — адрес веба не настроен, соберите сами
+             * @example https://wherefootball.example/t/stavropol-byki#invite=Qm9vdHN0cmFwLWNvZGUtMQ
              */
             url: string | null;
             mode: components["schemas"]["TeamInviteMode"];
@@ -6524,7 +6526,7 @@ export interface components {
             expires_at: string;
             /**
              * Format: date-time
-             * @description Когда закрыто (принято, отклонено, отменено); null — открыто или истекло
+             * @description Когда закрыто (принято, отклонено, отменено); у истёкшего (status expired) — равно expires_at; null — только у открытого (pending)
              * @example null
              */
             decided_at: string | null;
@@ -6568,7 +6570,7 @@ export interface components {
             expires_at: string;
             /**
              * Format: date-time
-             * @description Когда закрыта; null — открыта или истекла
+             * @description Когда закрыта (принята, отклонена, отозвана, отменена); у истёкшей (status expired) — равно expires_at; null — только у открытой (pending)
              * @example null
              */
             decided_at: string | null;
@@ -9434,6 +9436,11 @@ export interface operations {
                  * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Язык интерфейса, на котором капитан видел текст согласия о показе ника (RFC 9110 с q-весами; ru, en, регион отбрасывается) — пишется в журнал согласий вместе с версией текста. Без заголовка или без поддерживаемого языка — язык страны города. Названия в ответе от него не зависят (город — на языке страны)
+                 * @example ru-RU,ru;q=0.9,en;q=0.8
+                 */
+                "Accept-Language"?: string;
             };
             path?: never;
             cookie?: never;
@@ -9804,6 +9811,11 @@ export interface operations {
                  * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Язык интерфейса, на котором капитан видел текст согласия о показе ника (RFC 9110 с q-весами; ru, en, регион отбрасывается) — пишется в журнал согласий вместе с версией текста. Без заголовка или без поддерживаемого языка — язык страны города. Названия в ответе от него не зависят (город — на языке страны)
+                 * @example ru-RU,ru;q=0.9,en;q=0.8
+                 */
+                "Accept-Language"?: string;
             };
             path: {
                 /**
@@ -10092,7 +10104,7 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description Код ссылки-приглашения — 22 знака base64url из параметра invite ссылки
+                 * @description Код ссылки-приглашения — 22 знака base64url из фрагмента `#invite=` ссылки
                  * @example Qm9vdHN0cmFwLWNvZGUtMQ
                  */
                 "X-WF-Invite-Code": string;

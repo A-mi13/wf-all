@@ -48,8 +48,8 @@ type Options struct {
 	// Pitches — ручки pitches (pitcheshttp.New на pitches.New с тем же geo, что Geo, и media процесса); нулевое значение
 	// — 501 на каждую операцию
 	Pitches pitcheshttp.Handler
-	// Teams — ручки teams; нулевое значение — 501 на каждую операцию (план teams 1, Task 2: pendingTeams1 до Task 9,
-	// pendingTeams2 до плана teams-2)
+	// Teams — ручки teams (teamshttp.New на teams.New с тем же geo, что Geo); нулевое значение — 501 на каждую операцию;
+	// часть 2 (капитанство) — 501 и у настоящих до плана teams-2 (pendingTeams2)
 	Teams teamshttp.Handler
 	// WellKnown — файлы /.well-known до веба (identityhttp.WellKnown, R14 плана I-2); nil — каталога нет (404)
 	WellKnown http.Handler
@@ -126,7 +126,7 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	}
 	requestErr := httpx.RequestErrorHandler(log)
 	// identity — o.Identity, players — o.Players, pitches — o.Pitches, teams — o.Teams; нереализованные операции — 501
-	// (pendingOps, pendingTeams1, pendingTeams2 в тестах nostub)
+	// (pendingOps, pendingTeams2 в тестах nostub)
 	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, playersHandler: o.Players,
 		pitchesHandler: o.Pitches, teamsHandler: o.Teams, versions: o.AppVersions}
 	// RequestInfo — User-Agent запроса в ctx операций identity (strict-сервер его не передаёт)

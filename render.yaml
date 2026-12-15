@@ -91,6 +91,12 @@ services:
         value: draft-1|https://example.com/legal/public-profile-consent
       - key: API_WEB_PUBLIC_ORIGIN
         sync: false
+      # teams (спека teams §11.1a): кольцо шифрования кодов ссылок-приглашений — только из панели, ДО выкатки (без него
+      # api не стартует); копия у пользователя вне репозитория. Не generateValue: перегенерация погасила бы все живые
+      # ссылки. API_TEAMS_CAPTAIN_CONSENT не задаётся: текста согласия капитана нет — капитаны скрыты (страж
+      # TestRenderYAMLTeamsEnv)
+      - key: API_TEAMS_INVITE_KEYS
+        sync: false
       # BFF (wf-web) по публичному адресу (решение пользователя 03.12): бесплатный веб-сервис Render частную сеть только
       # отправляет, не принимает, а wf-api — free. Цепочка: wf-web → Cloudflare → балансировщик Render → петля → API;
       # peer сверяет API_BFF_NETS с адресом после CF-Connecting-IP — исходящим IP веба. Поэтому API_BFF_NETS — исходящие

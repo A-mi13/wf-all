@@ -219,11 +219,13 @@ func linkLive(revokedAt *time.Time, expiresAt, now time.Time) bool {
 	return revokedAt == nil && expiresAt.After(now)
 }
 
-// inviteLink — ответ с кодом: адрес /t/<slug>?invite=<код> на origin веба (не настроен — nil).
+// inviteLink — ответ с кодом: адрес /t/<slug>#invite=<код> на origin веба (не настроен — nil). Код — во фрагменте
+// адреса (решение пользователя 14.12): браузер не отправляет фрагмент на сервер веба — кода нет в журналах CDN и хостинга,
+// в Referer и в кэше; его читает клиент.
 func (a *App) inviteLink(code, slug, mode string, createdAt, expiresAt time.Time) InviteLink {
 	l := InviteLink{Code: code, Mode: mode, CreatedAt: createdAt, ExpiresAt: expiresAt}
 	if a.d.WebOrigin != "" {
-		u := strings.TrimRight(a.d.WebOrigin, "/") + "/t/" + slug + "?invite=" + code
+		u := strings.TrimRight(a.d.WebOrigin, "/") + "/t/" + slug + "#invite=" + code
 		l.URL = &u
 	}
 	return l

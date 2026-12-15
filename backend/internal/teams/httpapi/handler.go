@@ -2,9 +2,11 @@
 // ссылка-приглашение, приглашения по нику, заявки, вице-капитан (часть 1) и капитанство (часть 2, план teams-2).
 // Handler встраивается в internal/httpapi/public.Server: тег операции = модуль-реализатор (apitest.TagViolations).
 //
-// План teams 1, Task 2 (контракт до кода, П5): нулевое значение Handler — каждая операция отвечает 501
-// http.not_implemented (временные списки pendingTeams1 и pendingTeams2, R1). Настоящие ручки части 1 на сервисе teams —
-// Task 9 (pendingTeams1 опустошается); части 2 — план teams-2 (pendingTeams2).
+// Раскладка: teams.go — команда, согласие капитана, вице, списки; members.go — состав; links.go — ссылка-приглашение,
+// превью и вступление по коду; requests.go — приглашения по нику и заявки. Ручка без логики домена: тело — во вход
+// сервиса, ответ сервиса — в схему контракта, ошибки сервиса (*httpx.Error с кодами модуля, 422 по полю) — как есть.
+// Нулевое значение Handler — каждая операция отвечает 501 http.not_implemented; часть 2 — 501 до плана teams-2
+// (pendingTeams2, R1). Сквозные тесты через весь конвейер на сборке процесса — cmd/api/teams_test.go.
 package httpapi
 
 import (
@@ -12,147 +14,57 @@ import (
 	"net/http"
 
 	"wf/backend/internal/httpapi/public/oapi"
+	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
+	"wf/backend/internal/platform/i18n"
+	"wf/backend/internal/teams"
 )
 
-// Handler — ручки teams. Нулевое значение — заглушка: каждая операция отвечает 501. Сервис добавляет Task 9.
-type Handler struct{}
+// Handler — ручки teams. Нулевое значение — заглушка: каждая операция отвечает 501.
+type Handler struct {
+	svc teams.Service
+}
+
+// New — ручки на сервисе teams (teams.New).
+func New(svc teams.Service) Handler { return Handler{svc: svc} }
 
 // errNotImplemented — ответ нулевого Handler.
 var errNotImplemented = httpx.NewError(http.StatusNotImplemented, httpx.CodeNotImplemented)
 
-// --- часть 1 (до Task 9 — 501) ---
+// errUnauthenticated — операция без principal (валидатор контракта отвечает 401 раньше; защита в глубину).
+var errUnauthenticated = httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthenticated)
 
-func (h Handler) CreateTeam(context.Context, oapi.CreateTeamRequestObject) (oapi.CreateTeamResponseObject, error) {
-	return nil, errNotImplemented
+// Cache-Control (спека §6.2): каждый ответ с телом — данные вошедшего, права на каждый запрос; ответ с кодом ссылки —
+// no-store (П8, Р56).
+const (
+	cachePrivate = "private, no-store"
+	cacheNoStore = "no-store"
+)
+
+// countryLocale — язык сценариев без заголовка Accept-Language в контракте: название города в ответах teams — всегда
+// на языке страны города (схема TeamCity), язык запроса на них не влияет.
+const countryLocale = ""
+
+// principal — вошедший игрок.
+func principal(ctx context.Context) (*auth.Principal, error) {
+	p, ok := auth.From(ctx)
+	if !ok || p == nil {
+		return nil, errUnauthenticated
+	}
+	return p, nil
 }
 
-func (h Handler) GetTeam(context.Context, oapi.GetTeamRequestObject) (oapi.GetTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) GetTeamBySlug(context.Context, oapi.GetTeamBySlugRequestObject) (oapi.GetTeamBySlugResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) GetTeamCaptainConsent(context.Context, oapi.GetTeamCaptainConsentRequestObject) (oapi.GetTeamCaptainConsentResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) UpdateTeam(context.Context, oapi.UpdateTeamRequestObject) (oapi.UpdateTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) RenameTeam(context.Context, oapi.RenameTeamRequestObject) (oapi.RenameTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) DisbandTeam(context.Context, oapi.DisbandTeamRequestObject) (oapi.DisbandTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListCityTeams(context.Context, oapi.ListCityTeamsRequestObject) (oapi.ListCityTeamsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListMyTeams(context.Context, oapi.ListMyTeamsRequestObject) (oapi.ListMyTeamsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListMyTeamHistory(context.Context, oapi.ListMyTeamHistoryRequestObject) (oapi.ListMyTeamHistoryResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) GetTeamMembers(context.Context, oapi.GetTeamMembersRequestObject) (oapi.GetTeamMembersResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) SetTeamCaptainVisibility(context.Context, oapi.SetTeamCaptainVisibilityRequestObject) (oapi.SetTeamCaptainVisibilityResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) UpdateTeamMember(context.Context, oapi.UpdateTeamMemberRequestObject) (oapi.UpdateTeamMemberResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) RemoveTeamMember(context.Context, oapi.RemoveTeamMemberRequestObject) (oapi.RemoveTeamMemberResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) LeaveTeam(context.Context, oapi.LeaveTeamRequestObject) (oapi.LeaveTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) SetTeamViceCaptain(context.Context, oapi.SetTeamViceCaptainRequestObject) (oapi.SetTeamViceCaptainResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) IssueTeamInviteLink(context.Context, oapi.IssueTeamInviteLinkRequestObject) (oapi.IssueTeamInviteLinkResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) GetTeamInviteLink(context.Context, oapi.GetTeamInviteLinkRequestObject) (oapi.GetTeamInviteLinkResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) RevokeTeamInviteLink(context.Context, oapi.RevokeTeamInviteLinkRequestObject) (oapi.RevokeTeamInviteLinkResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) PreviewTeamInvite(context.Context, oapi.PreviewTeamInviteRequestObject) (oapi.PreviewTeamInviteResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) JoinTeamByInvite(context.Context, oapi.JoinTeamByInviteRequestObject) (oapi.JoinTeamByInviteResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) InviteToTeam(context.Context, oapi.InviteToTeamRequestObject) (oapi.InviteToTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListTeamInvitations(context.Context, oapi.ListTeamInvitationsRequestObject) (oapi.ListTeamInvitationsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) CancelTeamInvitation(context.Context, oapi.CancelTeamInvitationRequestObject) (oapi.CancelTeamInvitationResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListMyTeamInvitations(context.Context, oapi.ListMyTeamInvitationsRequestObject) (oapi.ListMyTeamInvitationsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) AcceptTeamInvitation(context.Context, oapi.AcceptTeamInvitationRequestObject) (oapi.AcceptTeamInvitationResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) DeclineTeamInvitation(context.Context, oapi.DeclineTeamInvitationRequestObject) (oapi.DeclineTeamInvitationResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) RequestToJoinTeam(context.Context, oapi.RequestToJoinTeamRequestObject) (oapi.RequestToJoinTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListTeamJoinRequests(context.Context, oapi.ListTeamJoinRequestsRequestObject) (oapi.ListTeamJoinRequestsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) AcceptTeamJoinRequest(context.Context, oapi.AcceptTeamJoinRequestRequestObject) (oapi.AcceptTeamJoinRequestResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) DeclineTeamJoinRequest(context.Context, oapi.DeclineTeamJoinRequestRequestObject) (oapi.DeclineTeamJoinRequestResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ListMyTeamJoinRequests(context.Context, oapi.ListMyTeamJoinRequestsRequestObject) (oapi.ListMyTeamJoinRequestsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) WithdrawTeamJoinRequest(context.Context, oapi.WithdrawTeamJoinRequestRequestObject) (oapi.WithdrawTeamJoinRequestResponseObject, error) {
-	return nil, errNotImplemented
+// locale — язык текста согласия капитана по Accept-Language (createTeam, setTeamCaptainVisibility): первый
+// поддерживаемый; нет — "" (сервис пишет язык страны города).
+func locale(header *string) string {
+	if header == nil {
+		return ""
+	}
+	l, ok := i18n.Negotiate(*header, i18n.Supported)
+	if !ok {
+		return ""
+	}
+	return l
 }
 
 // --- часть 2 (план teams-2; до него — 501) ---
