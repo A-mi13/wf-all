@@ -79,8 +79,9 @@ ALTER TABLE teams
         OR (primary_format = '11x11' AND roster_limit BETWEEN 11 AND 25)
     ),
     -- порог страны (min_signup_age) проверяет код: в CHECK нельзя читать countries
-    ADD CONSTRAINT teams_min_age_floor CHECK (min_age IS NULL OR min_age >= 1),
-    ADD CONSTRAINT teams_max_age CHECK (max_age IS NULL OR max_age <= 99),
+    -- оба порога 1–99 (domain.MaxAge); min_age <= max_age — teams_age_order из 0004
+    ADD CONSTRAINT teams_min_age_floor CHECK (min_age IS NULL OR min_age BETWEEN 1 AND 99),
+    ADD CONSTRAINT teams_max_age CHECK (max_age IS NULL OR max_age BETWEEN 1 AND 99),
     -- одномерный массив с 1-й позиции, ровно два разных значения из списка; NULL-элемент даёт NULL — coalesce в false
     ADD CONSTRAINT teams_colors CHECK (colors IS NULL OR coalesce(
         array_ndims(colors) = 1 AND array_lower(colors, 1) = 1 AND cardinality(colors) = 2
@@ -153,8 +154,7 @@ ALTER TABLE team_members
 
 -- Игрок входит в команду один раз одновременно; история прошлых членств сохраняется.
 CREATE UNIQUE INDEX team_members_active_key ON team_members (team_id, user_id) WHERE status = 'active';
--- активные членства игрока (удаление аккаунта, смена города, карточка)
-CREATE INDEX team_members_user_active_idx ON team_members (user_id) WHERE status = 'active';
+-- активные членства игрока (удаление аккаунта, смена города, карточка) — team_members_user_idx (user_id, status) из 0004
 
 -- ---------------------------------------------------------------------------
 -- team_join_requests: заявки (kind request) и приглашения (kind invite)
@@ -200,6 +200,12 @@ CREATE UNIQUE INDEX team_join_requests_open_key ON team_join_requests (team_id, 
 CREATE INDEX team_join_requests_queue_idx ON team_join_requests (team_id, created_at) WHERE status = 'pending';
 -- открытые обращения игрока («Мои заявки и приглашения», удаление аккаунта)
 CREATE INDEX team_join_requests_user_open_idx ON team_join_requests (user_id) WHERE status = 'pending';
+-- закрытые обращения не удаляются (надгробия), читаются без скана: страницы обращений команды с любым статусом
+-- (TeamRequestPage, обратным проходом — created_at DESC, id DESC)
+CREATE INDEX team_join_requests_team_idx ON team_join_requests (team_id, kind, created_at, id);
+-- и игрока: MyRequestPage, ClearAccountMessages, LastDeclinedAt под замком команды (обращений пары вида kind у игрока
+-- единицы — фильтр team_id и status по ним дёшев)
+CREATE INDEX team_join_requests_user_idx ON team_join_requests (user_id, kind, created_at, id);
 
 -- ---------------------------------------------------------------------------
 -- Новые таблицы (§5.2)
@@ -294,6 +300,8 @@ DROP TABLE team_captain_consents;
 DROP TABLE team_invite_links;
 
 -- team_join_requests
+DROP INDEX team_join_requests_user_idx;
+DROP INDEX team_join_requests_team_idx;
 DROP INDEX team_join_requests_user_open_idx;
 DROP INDEX team_join_requests_queue_idx;
 DROP INDEX team_join_requests_open_key;
@@ -327,7 +335,6 @@ CREATE UNIQUE INDEX team_join_requests_open_key ON team_join_requests (team_id, 
 CREATE INDEX team_join_requests_queue_idx ON team_join_requests (team_id, created_at) WHERE status = 'pending';
 
 -- team_members
-DROP INDEX team_members_user_active_idx;
 DROP INDEX team_members_active_key;
 
 ALTER TABLE team_members

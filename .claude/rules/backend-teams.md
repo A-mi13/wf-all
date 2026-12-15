@@ -83,6 +83,11 @@ paths:
 - **Правка.** Описание чистит сервис (`CleanDescription`, пусто — `NULL`); лимит — `RosterLimitOK` по активным не
   скрытым; пороги раз в сутки — `thresholds_changed_at` пишется только при их изменении; `no_longer_eligible` — только
   при смене порогов, из активных не скрытых, без капитана и вице. Ничего не изменилось — без записи и события.
+- **Переименование** (`classifyName`/`writeName`, общие с админкой): та же хранимая форма — без записи (и при
+  исчерпанной квоте); тот же ключ уникальности и тот же непустой скелет `domain.Respelling` (буквы и цифры любой
+  письменности: ключ `normalize_text` у греческого, CJK, `і` пуст или частичен) — исправление (`RespellTeam`:
+  `version + 1`, `renamed`, без квоты, `renamed_at` и slug прежние); иначе квота 90 дней, `claimSlug`,
+  `renamed_at = now`. Правило поля — раньше квоты.
 - **События** — только id и коды: `created {team_id, city_id, captain_id}`, `updated {fields, source: team}`, `renamed
   {source}`, `disbanded {archive_reason}`, `member_joined {user_id, path}`, `member_left {user_id, status, reason}`,
   `vice_changed {from, to}`; golden — `testdata/*.golden.json` (`-update`, затем prettier).
@@ -207,7 +212,7 @@ paths:
   текстов). Ответ — карточка после коммита. Статус archived — по контракту: архив архивной — 200 без записи (проверка
   раньше версии); очистка и переименование архивной разрешены (карточку распущенной видят все). Очистка — пусто — 200
   без записи; переименование — `claimSlug` (строка истории раньше `teams.slug`), `renamed_at = now`, лимит 90 дней не
-  проверяется, то же название — без записи, 23505 — `name_taken`. Архив — `archiveLocked` (общий с `Disband`):
-  `moderator`, члены `left/team_archived`, обращения `cancelled/team_archived`, ссылка гаснет, `disbanded` и
-  `member_left`. Стражи — `TestAdminTeamsScope`, `TestAdminSelfAction` (барьер), `TestAdminForceRename`,
+  проверяется, то же название — без записи, исправление написания — `renamed_at` и slug прежние, 23505 —
+  `name_taken`. Архив — `archiveLocked` (общий с `Disband`): `moderator`, члены `left/team_archived`, обращения
+  `cancelled/team_archived`, ссылка гаснет, `disbanded` и `member_left`. Стражи — `TestAdminTeamsScope`, `TestAdminSelfAction` (барьер), `TestAdminForceRename`,
   `TestAdminArchive`, `TestAdminClearDescription`, `TestAdminTeamCard`.

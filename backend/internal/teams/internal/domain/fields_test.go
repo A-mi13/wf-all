@@ -174,7 +174,7 @@ func TestValidateSettings(t *testing.T) {
 		{"max ниже min_signup_age", func(s *Settings) { s.MaxAge = ptr(signup - 1) }, &FieldError{FieldMaxAge, RuleRange}},
 		{"цвета годные", func(s *Settings) { s.Colors = &[2]Color{ColorWhite, ColorMaroon} }, nil},
 		{"цвета одинаковые", func(s *Settings) { s.Colors = &[2]Color{ColorRed, ColorRed} },
-			&FieldError{FieldColors, RuleFormat}},
+			&FieldError{FieldColors, RuleConflict}},
 		{"цвет не из списка", func(s *Settings) { s.Colors = &[2]Color{"pink", ColorRed} },
 			&FieldError{FieldColors, RuleEnum}},
 		{"второй цвет не из списка", func(s *Settings) { s.Colors = &[2]Color{ColorRed, "pink"} },
@@ -247,5 +247,29 @@ func TestThresholdsChanged(t *testing.T) {
 func TestDisplayName(t *testing.T) {
 	if got := DisplayName("Быки", "Ставрополь"); got != "Быки Ставрополь" {
 		t.Fatalf("DisplayName = %q", got)
+	}
+}
+
+func TestRespelling(t *testing.T) {
+	for _, c := range []struct {
+		cur, next string
+		want      bool
+	}{
+		{"фк спартак", "ФК Спартак", true},
+		{"Шпак", "Шпак!", true},
+		{"Ежи", "Ёжи", true},
+		{"Спартак2", "Спартак-2", true},
+		{"Byki", "Ｂｙｋｉ", true},
+		{"Быки", "Быки 🐂", true}, // эмодзи не меняет название по смыслу
+		{"Ολυμπιακός", "Παναθηναϊκός", false},
+		{"Ολυμπιακός", "ΟΛΥΜΠΙΑΚΟΣ", true},
+		{"Быки 🐂 東京", "Быки 🐂 大阪", false},
+		{"Сокіл", "Сокол", false},
+		{"Быки", "Волки", false},
+		{"🐂🐂", "🐂", false}, // пустой скелет — не исправление
+	} {
+		if got := Respelling(c.cur, c.next); got != c.want {
+			t.Errorf("Respelling(%q, %q) = %v, want %v", c.cur, c.next, got, c.want)
+		}
 	}
 }

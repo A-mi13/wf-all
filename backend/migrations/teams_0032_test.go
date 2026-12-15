@@ -1,6 +1,7 @@
 package migrations_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -104,7 +105,9 @@ func TestTeamsSchemaChecks(t *testing.T) {
 		{"teams_roster_by_format", `primary_format = '8x8', roster_limit = 19`},
 		{"teams_roster_by_format", `primary_format = '9x9', roster_limit = 8`},
 		{"teams_min_age_floor", `min_age = 0`},
+		{"teams_min_age_floor", `min_age = 100`},
 		{"teams_max_age", `max_age = 100`},
+		{"teams_max_age", `max_age = 0`},
 		{"teams_age_order", `min_age = 20, max_age = 18`},
 		{"teams_colors", `colors = '{red,red}'`},
 		{"teams_colors", `colors = '{red}'`},
@@ -387,6 +390,74 @@ func TestTeamsNoTriggers(t *testing.T) {
 	if got := queryString(t, db, `SELECT count(*)::text FROM pg_trigger
 		WHERE tgrelid IN ('teams'::regclass, 'team_members'::regclass) AND NOT tgisinternal`); got != "0" {
 		t.Fatalf("триггеров на teams и team_members: %s", got)
+	}
+}
+
+// explain — план запроса q текстом (строки EXPLAIN через перевод строки) в транзакции tx.
+func explain(t *testing.T, tx *sql.Tx, q string) string {
+	t.Helper()
+	rows, err := tx.QueryContext(context.Background(), `EXPLAIN `+q)
+	if err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(plan, "\n")
+}
+
+// Обращения не удаляются (надгробия), поэтому запросы по закрытым обращениям идут по индексу, а не сканом всей
+// таблицы: LastDeclinedAt (под замком команды), страницы обращений команды и игрока с закрытым статусом,
+// ClearAccountMessages. Предикаты и порядок — как в teams/queries; при enable_seqscan = off планировщик берёт индекс,
+// если тот годится, — Seq Scan значит, что годного нет. Дубля team_members_user_idx (0004) нет.
+func TestTeamsRequestIndexes(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatal(err)
+	}
+	const team, user = `'00000000-0000-0000-0000-000000000001'`, `'00000000-0000-0000-0000-000000000002'`
+	// cond — с какой колонки должен начинаться поиск по индексу (полный проход индекса без условия — тоже скан)
+	// (одно условие — в одних скобках, несколько — каждое в своих)
+	byTeam := []string{"Index Cond: (team_id = ", "Index Cond: ((team_id = "}
+	byUser := []string{"Index Cond: (user_id = ", "Index Cond: ((user_id = "}
+	for name, c := range map[string]struct {
+		q    string
+		cond []string
+	}{
+		"LastDeclinedAt": {`SELECT decided_at FROM team_join_requests WHERE team_id = ` + team + ` AND user_id = ` + user +
+			` AND kind = 'invite' AND status = 'declined' ORDER BY decided_at DESC LIMIT 1`, slices.Concat(byUser, byTeam)},
+		"TeamRequestPage": {`SELECT id, created_at FROM team_join_requests WHERE team_id = ` + team +
+			` AND kind = 'request' AND status = 'declined' ORDER BY created_at DESC, id DESC LIMIT 21`, byTeam},
+		"MyRequestPage": {`SELECT id, created_at FROM team_join_requests WHERE user_id = ` + user +
+			` AND kind = 'invite' ORDER BY created_at DESC, id DESC LIMIT 21`, byUser},
+		"ClearAccountMessages": {`UPDATE team_join_requests SET message = NULL WHERE user_id = ` + user +
+			` AND message IS NOT NULL`, byUser},
+	} {
+		p := explain(t, tx, c.q)
+		if strings.Contains(p, "Seq Scan on team_join_requests") ||
+			!slices.ContainsFunc(c.cond, func(s string) bool { return strings.Contains(p, s) }) {
+			t.Errorf("%s — нет поиска по индексу (%q):\n%s", name, c.cond, p)
+		}
+	}
+	if got := queryString(t, db, `SELECT count(*)::text FROM pg_indexes
+		WHERE tablename = 'team_members' AND indexname = 'team_members_user_active_idx'`); got != "0" {
+		t.Errorf("дубль team_members_user_idx (0004) остался: %s", got)
 	}
 }
 

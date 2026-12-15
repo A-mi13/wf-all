@@ -104,6 +104,17 @@ UPDATE teams
  WHERE id = @id
 RETURNING version;
 
+-- name: RespellTeam :one
+-- исправление написания (тот же ключ уникальности, другое написание): slug и renamed_at не трогаются — квоту 90 дней
+-- не тратит (решение пользователя 15.12)
+UPDATE teams
+   SET name         = @name,
+       display_name = @display_name,
+       version      = version + 1,
+       updated_at   = sqlc.arg(now)::timestamptz
+ WHERE id = @id
+RETURNING version;
+
 -- name: ArchiveTeam :one
 -- роспуск: archived с причиной (CHECK teams_status_archived); название и место капитана освобождают индексы
 UPDATE teams

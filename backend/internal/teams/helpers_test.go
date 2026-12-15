@@ -177,6 +177,13 @@ func wantField(t *testing.T, err error, field, rule string) {
 
 func ptr[T any](v T) *T { return &v }
 
+// renames — число событий teams.renamed команды.
+func (e *env) renames(t *testing.T, teamID uuid.UUID) int {
+	t.Helper()
+	return e.count(t, `SELECT count(*) FROM outbox WHERE aggregate_type = 'team' AND aggregate_id = $1
+		AND event_type = $2`, teamID, teams.EventRenamed)
+}
+
 // events — типы событий outbox агрегата team по порядку записи.
 func (e *env) events(t *testing.T, teamID uuid.UUID) []string {
 	t.Helper()

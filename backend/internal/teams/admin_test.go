@@ -136,8 +136,8 @@ func adminTeams(t *testing.T, e *env, other uuid.UUID) (a, b, capA uuid.UUID) {
 	return a, b, capA
 }
 
-// TestAdminTeamsScope — модератор видит только свои города (чужая команда и действия над ней — 404, фильтр чужого
-// города — пустая страница); поддержка — список и карточка 200, действия — 403 auth.forbidden; владелец — всё.
+// TestAdminTeamsScope — модератор видит только свои города (чужая команда и действия над ней — 404 раньше версии и
+// U5, фильтр чужого города — пустая страница); поддержка — список и карточка 200, действия — 403 auth.forbidden; владелец — всё.
 func TestAdminTeamsScope(t *testing.T) {
 	t.Parallel()
 	e, other := newAdminEnv(t)
@@ -174,25 +174,35 @@ func TestAdminTeamsScope(t *testing.T) {
 	_, err = svc.Team(ctx, mod, uuid.New())
 	wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
 
-	actions := map[string]func(st *auth.Staff, id uuid.UUID) error{
-		"clear": func(st *auth.Staff, id uuid.UUID) error {
-			_, err := svc.ClearDescription(ctx, st, id, "offensive", 1)
+	actions := map[string]func(st *auth.Staff, id uuid.UUID, version int64) error{
+		"clear": func(st *auth.Staff, id uuid.UUID, version int64) error {
+			_, err := svc.ClearDescription(ctx, st, id, "offensive", version)
 			return err
 		},
-		"rename": func(st *auth.Staff, id uuid.UUID) error {
-			_, err := svc.ForceRename(ctx, st, id, "Новое имя", "offensive", 1)
+		"rename": func(st *auth.Staff, id uuid.UUID, version int64) error {
+			_, err := svc.ForceRename(ctx, st, id, "Новое имя", "offensive", version)
 			return err
 		},
-		"archive": func(st *auth.Staff, id uuid.UUID) error {
-			_, err := svc.Archive(ctx, st, id, "inactive", 1)
+		"archive": func(st *auth.Staff, id uuid.UUID, version int64) error {
+			_, err := svc.Archive(ctx, st, id, "inactive", version)
 			return err
 		},
 	}
+	// модератор чужого города, связанный с капитаном команды b (U5), — тоже 404: право в городе раньше U5 и версии
+	modLinked := e.staffOf(t, perm.Moderator, e.city)
+	var capB uuid.UUID
+	if err := e.owner.QueryRow(ctx, `SELECT captain_id FROM teams WHERE id = $1`, b).Scan(&capB); err != nil {
+		t.Fatal(err)
+	}
+	e.link(t, modLinked, capB)
 	for name, act := range actions {
 		t.Run(name, func(t *testing.T) {
-			wantCode(t, act(mod, b), http.StatusNotFound, teams.CodeNotFound)
-			wantCode(t, act(mod, uuid.New()), http.StatusNotFound, teams.CodeNotFound)
-			wantCode(t, act(sup, a), http.StatusForbidden, httpx.CodeForbidden)
+			wantCode(t, act(mod, b, 1), http.StatusNotFound, teams.CodeNotFound)
+			// устаревшая версия команды чужого города — 404, а не 409 version_conflict
+			wantCode(t, act(mod, b, 99), http.StatusNotFound, teams.CodeNotFound)
+			wantCode(t, act(modLinked, b, 99), http.StatusNotFound, teams.CodeNotFound)
+			wantCode(t, act(mod, uuid.New(), 1), http.StatusNotFound, teams.CodeNotFound)
+			wantCode(t, act(sup, a, 1), http.StatusForbidden, httpx.CodeForbidden)
 		})
 	}
 	if v := e.count(t, `SELECT count(*) FROM teams WHERE version <> 1 OR status <> 'active'`); v != 0 ||
@@ -335,8 +345,8 @@ func TestAdminTeamCard(t *testing.T) {
 
 // TestAdminForceRename — через 1 день после переименования капитаном проходит (лимит 90 дней к модератору не
 // применяется), старый slug в истории, renamed_at = сейчас; занятое название — 409 name_taken; правило поля — 422
-// body.name; устаревшая версия — 409; то же название — 200 без записи; архивная — разрешено; аудит и события без
-// названий.
+// body.name; устаревшая версия — 409; то же название — 200 без записи; тот же ключ уникальности с другим написанием —
+// исправление (renamed_at и slug прежние); архивная — разрешено; аудит и события без названий.
 func TestAdminForceRename(t *testing.T) {
 	t.Parallel()
 	e, _ := newAdminEnv(t)
@@ -387,10 +397,27 @@ func TestAdminForceRename(t *testing.T) {
 			t.Fatalf("название %q в аудите или событиях: %d", s, n)
 		}
 	}
-	// то же название по ключу уникальности — 200 без записи
-	same, err := svc.ForceRename(ctx, mod, created.ID, "модераторское имя", "offensive", tm.Version)
+	// точное совпадение хранимой формы — 200 без записи
+	same, err := svc.ForceRename(ctx, mod, created.ID, " Модераторское Имя ", "offensive", tm.Version)
 	if err != nil || same.Version != tm.Version || e.audits(t, created.ID, "teams.force_renamed") != 1 {
 		t.Fatalf("то же название: %+v %v", same, err)
+	}
+	// тот же ключ, другое написание — исправление: применяется, renamed_at и slug прежние, событие и аудит без названий
+	e.clock.Set(testNow.Add(time.Hour))
+	fix, err := svc.ForceRename(ctx, mod, created.ID, "модераторское имя", "offensive", tm.Version)
+	if err != nil || fix.Name != "модераторское имя" || fix.Version != tm.Version+1 || fix.Slug != tm.Slug ||
+		len(fix.SlugHistory) != 3 || e.audits(t, created.ID, "teams.force_renamed") != 2 {
+		t.Fatalf("исправление написания: %+v %v", fix, err)
+	}
+	if err := e.owner.QueryRow(ctx, `SELECT renamed_at FROM teams WHERE id = $1`, created.ID).Scan(&renamedAt); err != nil ||
+		!renamedAt.Equal(testNow) {
+		t.Fatalf("исправление сдвинуло renamed_at: %v (%v)", renamedAt, err)
+	}
+	if got := e.payloads(t, created.ID, teams.EventRenamed); len(got) != 3 || !strings.Contains(got[2], `"source": "moderator"`) {
+		t.Fatalf("события renamed после исправления: %v", got)
+	}
+	if n := e.textLeaks(t, "модераторское"); n != 0 {
+		t.Fatalf("название в аудите или событиях: %d", n)
 	}
 
 	// архивная — разрешено (оскорбительное название на видимой всем карточке)
@@ -400,6 +427,31 @@ func TestAdminForceRename(t *testing.T) {
 	if err != nil || at.Name != "Чистое" || at.Status != "archived" || at.Version != 2 ||
 		e.audits(t, arch, "teams.force_renamed") != 1 {
 		t.Fatalf("архивная: %+v %v", at, err)
+	}
+}
+
+// TestAdminForceRenameSkeleton — тот же ключ normalize_text (у греческого — пустой), другой скелет — обычное
+// переименование модератором: renamed_at = сейчас, новый slug строкой истории.
+func TestAdminForceRenameSkeleton(t *testing.T) {
+	t.Parallel()
+	e, _ := newAdminEnv(t)
+	ctx := context.Background()
+	svc := e.adm()
+	yesterday := testNow.Add(-24 * time.Hour)
+	tid := e.team(t, teamstest.Team{CaptainID: e.player(t, "skel_cap"), Name: "Ολυμπιακός", RenamedAt: &yesterday})
+	mod := e.staffOf(t, perm.Moderator, e.city)
+	before, err := svc.Team(ctx, mod, tid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, err := svc.ForceRename(ctx, mod, tid, "Παναθηναϊκός", "offensive", before.Version)
+	if err != nil || tm.Name != "Παναθηναϊκός" || tm.Slug == before.Slug || len(tm.SlugHistory) != len(before.SlugHistory)+1 {
+		t.Fatalf("переименование: %v %+v", err, tm)
+	}
+	var renamedAt time.Time
+	if err := e.owner.QueryRow(ctx, `SELECT renamed_at FROM teams WHERE id = $1`, tid).Scan(&renamedAt); err != nil ||
+		!renamedAt.Equal(testNow) {
+		t.Fatalf("renamed_at %v (%v), ждали %v", renamedAt, err, testNow)
 	}
 }
 

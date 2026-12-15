@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -130,6 +131,11 @@ func TestCreateTeamFields(t *testing.T) {
 	wantCode(t, err, http.StatusConflict, teams.CodeRosterLimitInvalid)
 	_, err = s.Create(ctx, other, createIn("Б"), "ru")
 	wantField(t, err, "body.name", "length")
+	// два одинаковых цвета — правило conflict (контракт TeamColors)
+	twins := createIn("Близнецы")
+	twins.Settings.Colors = &[2]teams.Color{"red", "red"}
+	_, err = s.Create(ctx, other, twins, "ru")
+	wantField(t, err, "body.colors", "conflict")
 
 	// взрослый без выбора и выбор без версии — 422 required; visible: true старой версии — consent_outdated
 	noChoice := createIn("Без выбора")
@@ -453,12 +459,18 @@ func TestRename(t *testing.T) {
 	_, err = s.Rename(ctx, capID, tm.ID, "Волки", tm.Version+5, "ru")
 	wantCode(t, err, http.StatusConflict, teams.CodeVersionConflict)
 
-	// то же название по ключу — без записи
-	same, err := s.Rename(ctx, capID, tm.ID, "ЛИСЫ", tm.Version, "ru")
-	if err != nil || same.Version != tm.Version || same.Name != "Лисы" {
+	// точное совпадение хранимой формы (после CleanName) — без записи
+	same, err := s.Rename(ctx, capID, tm.ID, "  Лисы ", tm.Version, "ru")
+	if err != nil || same.Version != tm.Version || same.Name != "Лисы" || e.renames(t, tm.ID) != 0 {
 		t.Fatalf("то же название: %v %+v", err, same.Summary)
 	}
-	tm, err = s.Rename(ctx, capID, tm.ID, "Волки", tm.Version, "ru")
+	// тот же ключ, другое написание — исправление: применяется, событие есть, квоту не тратит (renamed_at NULL)
+	fix, err := s.Rename(ctx, capID, tm.ID, "ЛИСЫ", tm.Version, "ru")
+	if err != nil || fix.Name != "ЛИСЫ" || fix.DisplayName != "ЛИСЫ Город XA" || fix.Version != tm.Version+1 ||
+		fix.Slug != tm.Slug || fix.RenameAvailableAt != nil || e.renames(t, tm.ID) != 1 {
+		t.Fatalf("исправление написания: %v %+v", err, fix.Summary)
+	}
+	tm, err = s.Rename(ctx, capID, tm.ID, "Волки", fix.Version, "ru")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,15 +481,76 @@ func TestRename(t *testing.T) {
 	if got := e.events(t, tm.ID); got[len(got)-1] != teams.EventRenamed {
 		t.Fatalf("события: %v", got)
 	}
+	// через день — исправление написания: квота не проверяется и не тратится, renamed_at и slug прежние (транслит
+	// «vol-ki» другой — slug всё равно не меняется)
+	e.clock.Set(testNow.Add(24 * time.Hour))
+	fix, err = s.Rename(ctx, capID, tm.ID, "ВОЛ-КИ", tm.Version, "ru")
+	if err != nil || fix.Name != "ВОЛ-КИ" || fix.Version != tm.Version+1 || fix.Slug != tm.Slug ||
+		fix.RenameAvailableAt == nil || !fix.RenameAvailableAt.Equal(testNow.Add(90*24*time.Hour)) ||
+		e.renames(t, tm.ID) != 3 {
+		t.Fatalf("исправление через день: %v %+v", err, fix.Summary)
+	}
+	if n := e.count(t, `SELECT count(*) FROM teams WHERE id = $1 AND renamed_at = $2`, tm.ID, testNow); n != 1 {
+		t.Fatal("исправление написания сдвинуло renamed_at")
+	}
+	if n := e.count(t, `SELECT count(*) FROM team_slug_history WHERE team_id = $1`, tm.ID); n != 2 {
+		t.Fatalf("строк истории slug: %d", n)
+	}
+	tm = fix
+	// обычное переименование — по-прежнему от прежнего renamed_at
 	e.clock.Set(testNow.Add(89 * 24 * time.Hour))
 	_, err = s.Rename(ctx, capID, tm.ID, "Совы", tm.Version, "ru")
 	p := wantCode(t, err, http.StatusConflict, teams.CodeRenameTooSoon)
 	if p.AvailableAt == nil || !p.AvailableAt.Equal(testNow.Add(90*24*time.Hour)) {
 		t.Fatalf("available_at: %v", p.AvailableAt)
 	}
+	// точное совпадение при исчерпанной квоте — тоже 200 без записи
+	if same, err = s.Rename(ctx, capID, tm.ID, "ВОЛ-КИ", tm.Version, "ru"); err != nil || same.Version != tm.Version ||
+		e.renames(t, tm.ID) != 3 {
+		t.Fatalf("то же название при квоте: %v %+v", err, same.Summary)
+	}
 	e.clock.Set(testNow.Add(90 * 24 * time.Hour))
 	if _, err := s.Rename(ctx, capID, tm.ID, "Совы", tm.Version, "ru"); err != nil {
 		t.Fatalf("через 90 дней: %v", err)
+	}
+}
+
+// Исправление написания — только при том же ключе и том же «скелете» (буквы и цифры любой письменности без регистра и
+// меток): у греческого, CJK, украинской і ключ normalize_text пуст или частичен — смена названия по такому ключу —
+// обычное переименование (квота, renamed_at, slug).
+func TestRenameRespellSkeleton(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.svc()
+	ctx := context.Background()
+	yesterday := testNow.Add(-24 * time.Hour)
+	for i, c := range []struct {
+		from, to string
+		respell  bool
+	}{
+		{"фк спартак", "ФК Спартак", true},
+		{"Шпак", "Шпак!", true},
+		{"Быки", "Быки 🐂", true},
+		{"Ολυμπιακός", "Παναθηναϊκός", false},
+		{"Медведи 🐻 東京", "Медведи 🐻 大阪", false},
+		{"Сокіл", "Сокол", false},
+	} {
+		t.Run(c.to, func(t *testing.T) {
+			capID := e.player(t, fmt.Sprintf("skel_%d", i))
+			tid := e.team(t, teamstest.Team{CaptainID: capID, Name: c.from, RenamedAt: &yesterday})
+			before, err := s.Get(ctx, capID, tid, "ru")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Rename(ctx, capID, tid, c.to, before.Version, "ru")
+			if !c.respell {
+				wantCode(t, err, http.StatusConflict, teams.CodeRenameTooSoon)
+				return
+			}
+			if err != nil || got.Name != c.to || got.Version != before.Version+1 || got.Slug != before.Slug {
+				t.Fatalf("исправление %q → %q: %v %+v", c.from, c.to, err, got.Summary)
+			}
+		})
 	}
 }
 

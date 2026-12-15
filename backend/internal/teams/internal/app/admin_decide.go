@@ -124,11 +124,12 @@ func (a *Admin) ClearDescription(ctx context.Context, st *auth.Staff, teamID uui
 	})
 }
 
-// ForceRename — forceRenameTeam (Р8, R16): CleanName (правило — 422 body.name), то же название по ключу уникальности —
-// 200 без записи; иначе новый slug тем же claimSlug, что Rename (строка истории раньше teams.slug), name, display_name,
-// renamed_at = сейчас (капитан не вернёт название сразу), version + 1; лимит 90 дней не проверяется; занято в городе —
-// 23505 → ErrNameTaken. teams.renamed {source: moderator}, аудит teams.force_renamed {reason_code, version} без названий.
-// Город (slug и название на языке страны) — до транзакции, как у Rename.
+// ForceRename — forceRenameTeam (Р8, R16): CleanName (правило — 422 body.name), classifyName: то же название — 200
+// без записи; исправление написания (тот же ключ) — name, display_name, version + 1, renamed_at и slug прежние; иначе
+// новый slug тем же claimSlug, что Rename (строка истории раньше teams.slug), name, display_name, renamed_at = сейчас
+// (капитан не вернёт название сразу), version + 1; лимит 90 дней не проверяется; занято в городе — 23505 →
+// ErrNameTaken. teams.renamed {source: moderator}, аудит teams.force_renamed {reason_code, version} без названий —
+// у переименования и исправления одинаково. Город (slug и название на языке страны) — до транзакции, как у Rename.
 func (a *Admin) ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUID, name, reasonCode string,
 	version int64,
 ) (AdminTeam, error) {
@@ -154,22 +155,13 @@ func (a *Admin) ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUI
 		if fe != nil {
 			return fe
 		}
-		same, err := q.SameName(ctx, teamsdb.SameNameParams{Name: clean, ID: teamID})
-		if err != nil {
-			return fmt.Errorf("teams: сверка названия: %w", err)
-		}
-		if same {
-			return nil
-		}
-		now := a.d.Clock.Now()
-		slug, err := claimSlug(ctx, q, teamID, city.Slug, clean, now)
-		if err != nil {
+		kind, err := classifyName(ctx, q, teamID, ts.Name, clean)
+		if err != nil || kind == nameSame {
 			return err
 		}
-		v, err := q.RenameTeam(ctx, teamsdb.RenameTeamParams{Name: clean,
-			DisplayName: domain.DisplayName(clean, city.Name), Slug: slug, Now: now, ID: teamID})
+		v, err := writeName(ctx, q, teamID, kind, city, clean, a.d.Clock.Now())
 		if err != nil {
-			return fmt.Errorf("teams: переименование модератором: %w", err)
+			return err
 		}
 		if _, err := events.Publish(ctx, Renamed(TeamRef{ID: teamID, CityID: ts.CityID, Version: v},
 			SourceModerator)); err != nil {

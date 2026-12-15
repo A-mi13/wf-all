@@ -351,6 +351,37 @@ func (q *Queries) RenameTeam(ctx context.Context, arg RenameTeamParams) (int64, 
 	return version, err
 }
 
+const respellTeam = `-- name: RespellTeam :one
+UPDATE teams
+   SET name         = $1,
+       display_name = $2,
+       version      = version + 1,
+       updated_at   = $3::timestamptz
+ WHERE id = $4
+RETURNING version
+`
+
+type RespellTeamParams struct {
+	Name        string
+	DisplayName string
+	Now         time.Time
+	ID          uuid.UUID
+}
+
+// исправление написания (тот же ключ уникальности, другое написание): slug и renamed_at не трогаются — квоту 90 дней
+// не тратит (решение пользователя 15.12)
+func (q *Queries) RespellTeam(ctx context.Context, arg RespellTeamParams) (int64, error) {
+	row := q.db.QueryRow(ctx, respellTeam,
+		arg.Name,
+		arg.DisplayName,
+		arg.Now,
+		arg.ID,
+	)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
 const revokeLink = `-- name: RevokeLink :exec
 UPDATE team_invite_links SET revoked_at = $1::timestamptz WHERE team_id = $2 AND revoked_at IS NULL
 `

@@ -411,9 +411,10 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 - **Лимиты по формату** (спека §3.3, Р11): `5x5` 5–12, `6x6` 6–14, `7x7` 7–16, `8x8` 8–18, `9x9` 9–20, `11x11`
   11–25 — CHECK `teams_roster_by_format` перечисляет пары поимённо (функцию-таблицу в CHECK нельзя): новое значение
   `match_format` — строка там же, иначе любой лимит нового формата отвергнут. Название 2–40 символов, описание 1–300,
-  сообщение заявки 1–200 (пустой текст — только `NULL`), `min_age ≥ 1` (порог страны — в коде), `max_age ≤ 99`, номер
-  1–99, slug `^[a-z0-9]+(-[a-z0-9]+)*$` до 100; `colors` — ровно два разных из закрытого списка `TeamColor` (R12:
-  `white, black, red, blue, navy, sky, green, yellow, orange, purple, maroon, grey`) или `NULL`.
+  сообщение заявки 1–200 (пустой текст — только `NULL`), `min_age` и `max_age` 1–99 (порог страны — в коде;
+  `min_age ≤ max_age` — `teams_age_order` из `0004`), номер 1–99, slug `^[a-z0-9]+(-[a-z0-9]+)*$` до 100; `colors` —
+  ровно два разных из закрытого списка `TeamColor` (R12: `white, black, red, blue, navy, sky, green, yellow, orange,
+  purple, maroon, grey`) или `NULL`.
 - **Статусы.** Команда: `active` ⇄ `paused` (`pause_reason`: `captain_banned`, `captain_deleted`,
   `captain_permit_revoked`, `captain_away` + `away_since`) → `archived` (`archived_at` и `archive_reason`: `disbanded`,
   `moderator`, `abandoned`). Членство: `active` → `left` | `removed` (`left_at`, `leave_reason` — `TeamLeaveReason`;
@@ -428,6 +429,10 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
   «Быkи» и «Быки» — одно имя. Название и место капитана уникальны среди неархивных (`status <> 'archived'`);
   приостановленная команда держит место капитана (Р53). Открытое обращение пары — одно на заявку и приглашение вместе
   (Р55). Список города — `teams_city_list_idx (city_id, name_normalized, id)` по `active` и `paused`.
+  Закрытые обращения не удаляются, поэтому у них свои индексы без условия статуса: `team_join_requests_team_idx
+  (team_id, kind, created_at, id)` — страницы обращений команды, `team_join_requests_user_idx (user_id, kind,
+  created_at, id)` — страницы игрока, стирание сообщений удалённого и «последний отказ пары» под замком команды
+  (`TestTeamsRequestIndexes`). Активные членства игрока — `team_members_user_idx (user_id, status)` из `0004`.
 - **Новые таблицы:** `team_invite_links` (одна живая ссылка на команду — строка перезаписывается; открытого кода нет:
   `code_hash` — sha256, 32 байта, `code_enc` — шифротекст кольца), `team_captain_consents` (журнал выбора капитана,
   только вставка; источник `transfer`, `claim`, `city_change` — для плана 2). `captaincy_transfers` переделывает `0033`.

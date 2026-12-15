@@ -5,8 +5,13 @@ package domain
 
 import (
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"wf/backend/internal/platform/displayname"
 	"wf/backend/internal/platform/freetext"
@@ -67,6 +72,7 @@ const (
 	RuleRange    = "range"
 	RuleEnum     = "enum"
 	RuleMismatch = "mismatch"
+	RuleConflict = "conflict"
 )
 
 // Константы домена (спека §3.3, §11.1; правятся коммитом с тестом). Длины — в символах хранимой формы (NFC, крайние
@@ -128,6 +134,26 @@ func CleanName(s string) (string, *FieldError) {
 	return s, nil
 }
 
+// Respelling — next — исправление написания cur (решение пользователя 15.12; перепроверка волны I-W1): «скелеты»
+// названий совпадают и не пусты. Скелет — NFKC, свёртка регистра (cases.Fold: и греческая ς — σ), NFD без меток Mn
+// (ё → е), только буквы и цифры любой письменности. Ключ уникальности normalize_text оставляет лишь латиницу, а-яё и цифры, поэтому у греческого, CJK,
+// украинской і он пуст или частичен; одного совпадения ключа мало — иначе смена названия целиком прошла бы без квоты.
+// Эмодзи и знаки в скелет не входят: «Быки» → «Быки 🐂» — исправление.
+func Respelling(cur, next string) bool {
+	a := skeleton(cur)
+	return a != "" && a == skeleton(next)
+}
+
+func skeleton(s string) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(cases.Fold().String(norm.NFKC.String(s))) {
+		if !unicode.Is(unicode.Mn, r) && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // CleanDescription — описание в форме хранения (Р20): CleanNFC, ≤ 300 символов, freetext.Check (одна строка — внутри
 // Check: перевод строки — RuleFormat). Пусто после очистки (в том числе одни пробелы) — "" без ошибки: «описания нет»,
 // сервис пишет NULL (CHECK 0032 не пускает пустую строку).
@@ -173,7 +199,7 @@ type Settings struct {
 // Формат: пусто — RuleRequired, не из match_format — RuleEnum. Пороги: min_age в [minSignupAge, 99], max_age в
 // [minSignupAge, 99] и не меньше min_age (на max_age) — иначе RuleRange; max_age ниже min_signup_age страны не пустил бы
 // никого (младше порога регистрации игроков нет). Цвета: каждый из списка R12 — иначе RuleEnum, два одинаковых —
-// RuleFormat. Лимит состава не проверяет: его правило зависит от числа активных и операции (RosterLimitOK; правка —
+// RuleConflict. Лимит состава не проверяет: его правило зависит от числа активных и операции (RosterLimitOK; правка —
 // 409 roster_limit_invalid), описание — CleanDescription.
 func ValidateSettings(s Settings, minSignupAge int) *FieldError {
 	switch _, _, ok := RosterBounds(s.Format); {
@@ -195,7 +221,7 @@ func ValidateSettings(s Settings, minSignupAge int) *FieldError {
 			}
 		}
 		if s.Colors[0] == s.Colors[1] {
-			return &FieldError{FieldColors, RuleFormat}
+			return &FieldError{FieldColors, RuleConflict}
 		}
 	}
 	return nil
