@@ -1,6 +1,8 @@
 # Спека модуля `teams`
 
-Дата: 2026-12-09. Статус: редакция 3 — по брейнстормингу 09.12.2026, проверке исполнителем (`.superpowers/sdd/2026-12-09-teams-spec/builder-check.md`: П6, Р41–Р45), ревью раунда 0 (`review.md`: C1–C2, I1–I10, m1–m12 — Р46–Р62) и раунда 1 (Approved; m-r1…m-r6 закрыты правкой текста) и записке юриста (`lawyer-answers.md`: П7, П10); решения пользователя П7–П10 — 09.12. Основа —
+Дата: 2026-12-09. Статус: редакция 4 (15.12.2026) — поправки плана teams 1 (решения R2–R23 плана
+`docs/superpowers/plans/2026-12-09-teams-1-core.md`, решения пользователя 14.12 и контроллера 15.12; помечены «R…» и
+датой) поверх редакции 3 — по брейнстормингу 09.12.2026, проверке исполнителем (`.superpowers/sdd/2026-12-09-teams-spec/builder-check.md`: П6, Р41–Р45), ревью раунда 0 (`review.md`: C1–C2, I1–I10, m1–m12 — Р46–Р62) и раунда 1 (Approved; m-r1…m-r6 закрыты правкой текста) и записке юриста (`lawyer-answers.md`: П7, П10); решения пользователя П7–П10 — 09.12. Основа —
 спека бэкенда `docs/superpowers/specs/2026-10-01-backend-architecture-design.md` (дальше «спека бэкенда»: §4.1
 владение `teams`, §4.3 смена города и экономика ниже команд, §4.4 `identity/intx`, §4.5 роли и права на команду,
 §4.6 события, §6.4–6.5 идемпотентность и outbox, §11 изменения схемы, §13 порядок), доменные правила
@@ -65,7 +67,7 @@
 | Р25 | Принять заявку или приглашение при полном составе — `409 teams.roster_full`; приглашения и заявки сверх лимита **создавать можно** (капитан отбирает) | §3.6 |
 | Р26 | Вступить может только игрок с заполненным профилем (основная позиция — тот же признак `profile_complete`, что у заявки в капитаны): капитану нужна позиция для состава | §3.7 |
 | Р27 | Капитан и вице видят у **заявителя** его карточку «по делу» (порт `CardAccess`, §10.2) и признак «подходит по возрасту», но не дату рождения; у приглашённого — нет (Р47) | §3.6, §10.2 |
-| Р28 | Ссылка открывается на вебе страницей `/t/<slug>?invite=<код>` (превью команды для гостя: название, город, формат, число игроков — без людей) с кнопками «Открыть в приложении» и магазинов; вступление — только в приложении | §3.4, §7.4 |
+| Р28 | Ссылка открывается на вебе страницей `/t/<slug>#invite=<код>` — код во **фрагменте** адреса (решение пользователя 14.12: браузер не отправляет фрагмент на сервер — кода нет в журналах CDN и хостинга, Referer, кэше); превью команды для гостя: название, город, формат, число игроков — без людей; кнопки магазинов, кнопки «Открыть в приложении» нет (R11); вступление — только в приложении | §3.4, §7.4 |
 | Р29 | Код ссылки — 128 бит случайных, base64url; в базе — SHA-256 кода для поиска и шифротекст кольцом ключей `API_TEAMS_INVITE_KEYS` для повторного показа (П8; утечка базы без ключей кодов не раскрывает); полный код видят только капитан и вице | §3.4, §5.2 |
 | Р30 | Вице назначается и снимается одной операцией; вице покинул состав — вице больше нет (событие) | §3.9 |
 | Р31 | Пауза (`paused`): состав и история на месте; новые заявки, приглашения, ссылка и (позже) матчи — нет; выйти из команды можно | §3.11, §4 |
@@ -186,14 +188,25 @@
 
 ### 3.2. Создать команду
 
-`createTeam {name, primary_format, roster_limit, min_age?, max_age?, description?, colors?, captain_visibility_ack}`
+`createTeam {name, primary_format, roster_limit, min_age?, max_age?, description?, colors?, captain_visibility?}`
 → `201 Team`. Город — текущий город капитана (`identity_read_users.city_id`), страна включена. Условия (Р16): живой
 допуск в этом городе, нет ограничения `captain`, нет неархивной команды этого города у него капитаном (иначе
 `409 teams.captain_elsewhere_in_city`). `captain_visibility {visible, text_version}` — свободный выбор равными кнопками (П7; у несовершеннолетнего поле не
 передаётся и не записывается — скрыт всегда, при совершеннолетии клиент спрашивает заново по признаку
 `captain_visibility_needed`); строка журнала `team_captain_consents` (с `source` — где дан выбор — и языком текста,
-записка юриста). Текст согласия называет подпись «организатор» (Р45 раскрывает, что капитан вне порогов). `setTeamCaptainVisibility {visible, version?}` —
+записка юриста). Текст согласия называет подпись «организатор» (Р45 раскрывает, что капитан вне порогов). `setTeamCaptainVisibility {visible, text_version}` —
 капитан отзывает или даёт согласие заново; без живого согласия капитан показан скрытым. Капитан становится членом `active` с `joined_at`.
+
+**Версия текста согласия (R6).** Текст и версия — `API_TEAMS_CAPTAIN_CONSENT` (`<версия>|<https-ссылка>`, как
+`API_PUBLIC_PROFILE_CONSENT` у `players`, §11.1a); клиент узнаёт их из `getTeamCaptainConsent` (`GET
+/v1/teams/captain-consent` → `TeamCaptainConsent {current_version, url}`) и из поля `Team.captain_consent` того же вида
+(только капитану). Живое согласие — последняя строка журнала пары «команда — капитан» с `visible = true` и
+`text_version` = текущей. Строка пишется, только если капитан взрослый (возраст неизвестен — не взрослый) и текущая
+версия непуста; тогда версия обязательна при любом `visible` (нет — `422 validation.failed`), `visible: true` с версией
+≠ текущей — `422 teams.consent_outdated` (как `players.consent_outdated`), `visible: false` — с присланной версией.
+Пусто в конфиге — `current_version: ""`, `url: null`, все капитаны скрыты, выбор не спрашивается и не пишется
+(`captain_visibility_needed = false`, `setTeamCaptainVisibility` — `200` без записи); несовершеннолетний — так же
+`200` без записи. Смена версии в конфиге — капитан скрыт, `captain_visibility_needed = true`.
 
 ### 3.3. Поля команды и правила
 
@@ -201,15 +214,26 @@
 | --- | --- |
 | `name` | 2–40 символов NFC «как ввели», `freetext` по NFKC-копии (Р17); уникально в городе среди неархивных |
 | `display_name` | генерируется (Р18) |
-| `slug` | генерируется, глобально уникален вместе с `team_slug_history` (Р18) |
+| `slug` | генерируется, глобально уникален вместе с `team_slug_history` (Р18); транслитерация — своя (R8, ниже) |
 | `primary_format` | `match_format` (`5x5`…`11x11`) |
 | `roster_limit` | по формату: 5×5 5–12, 6×6 6–14, 7×7 7–16, 8×8 8–18, 9×9 9–20, 11×11 11–25 (`docs/01`, Р11); не ниже числа активных (Р22) |
 | `min_age`, `max_age` | необязательны; `min_age ≥ min_signup_age` страны; `min_age ≤ max_age`; `max_age ≤ 99` |
 | `description` | ≤ 300 символов, одна строка, `freetext` (Р20) |
-| `colors` | `{primary, secondary}` из закрытого списка (`TeamColor`, Р20) |
-| `crest_item_id` | предмет каталога; поставить — только при праве (порт, Р13), до `economy` — всегда «нет права» |
+| `colors` | `{primary, secondary}` из закрытого списка `TeamColor` (Р20, R12): `white, black, red, blue, navy, sky, green, yellow, orange, purple, maroon, grey` (`x-extensible-enum`); два **разных** (одинаковые — `422 validation.failed`, правило `conflict`); `null` — не заданы; в базе — `text[]` ровно из двух значений списка (CHECK); оттенки для экрана — клиенты |
+| `crest_item_id` | предмет каталога; поставить — только при праве (порт, Р13), до `economy` — всегда «нет права». **В контракте плана 1 поля нет** (R14): его добавит план `economy` аддитивно; здесь — только порт `teams.CrestEntitlement` и `teams.NoCrest()` без потребителя |
 
-Правка — `updateTeam` с `version`; смена формата пересчитывает допустимый лимит (текущий вне пределов → `409
+**Slug (R8; решение пользователя 14.12 — NFKC и дополнительные буквы).** Библиотеки нет (§13) — своя транслитерация в
+`domain`: NFKC (полноширинные «ＦＣ» → `fc`, лигатура «ﬁ» → `fi`, «№» → `no`; хранимое название остаётся NFC), нижний
+регистр; латиница с диакритикой — NFD и снятие меток `Mn`, плюс `ß→ss, æ→ae, ø→o, ł→l, đ→d, þ→th, œ→oe, ı→i, ð→d`;
+кириллица — таблица ru и `і ї є ґ ў ј љ њ ћ ђ џ ѓ ќ ѕ қ ғ ү ұ ң ө һ ә` (прочая кириллица с меткой — по основе после NFD);
+греческий — таблица; прочие письменности и знаки — граница части. База — `<slug города>-<транслит>` по правилам
+`geo.Slugify` (ASCII `[a-z0-9]`, одиночные дефисы); транслит пуст — `<slug города>-team-<6 знаков base36 из id>`; ≤ 100
+символов с обрезкой по границе части; столкновение — `-2`, `-3`…; уникальность — PK `team_slug_history` (все slug, Р57).
+Пример: транслит «Школа №25» — `shkola-no25`, slug команды целиком — `<slug города>-shkola-no25` (`stavropol-shkola-no25`).
+
+Правка — `updateTeam` (`PUT /v1/teams/{teamId}`, R4: без трёх состояний — все редактируемые поля обязательны:
+`version, primary_format, roster_limit, min_age, max_age, description, colors`, необязательные по смыслу — `nullable`,
+`null` очищает); смена формата пересчитывает допустимый лимит (текущий вне пределов → `409
 teams.roster_limit_invalid`). Переименование — `renameTeam {name, version}`: только капитан, не чаще 90 дней (`409
 teams.rename_too_soon {available_at}`), старый slug → история (Р19). Принудительное переименование модератором — §7.
 
@@ -217,14 +241,19 @@ teams.rename_too_soon {available_at}`), старый slug → история (Р
 
 - `issueTeamInviteLink {mode: request|direct}` → `201 {code, url, mode, expires_at}` — капитан или вице; гасит
   прежнюю живую; `x-idempotency: no-store`, `Cache-Control: no-store` (Р56, ревью I9: тело с кодом не сохраняется в
-  `idempotency_keys`). `getTeamInviteLink` → текущая с кодом (П8, расшифровка; `Cache-Control: no-store`);
-  `revokeTeamInviteLink`.
+  `idempotency_keys`; повтор с тем же ключом — `409 idempotency.replay_unavailable`). `getTeamInviteLink` → текущая с
+  кодом (П8, расшифровка; `Cache-Control: no-store`); `revokeTeamInviteLink`. Готовый адрес `url` —
+  `https://<веб>/t/<slug>#invite=<код>` (Р28, решение пользователя 14.12: код во фрагменте; `null` — адрес веба не
+  настроен).
 - `previewTeamInvite` (код — в заголовке `X-WF-Invite-Code`, не в пути и не в query: журналы доступа, Р56) — **анонимно** (для веба и экрана до входа): `{team: TeamPreview, mode, valid}`;
   `TeamPreview` — название, город, формат, число игроков, возрастные пороги, без людей. Недействительный код (нет,
   отозван, истёк, команда не активна) — `404 teams.invite_invalid`, одинаково для всех случаев.
 - `joinTeamByInvite {code, message?}` — вошедший (код в теле): проверки вступления (§3.7); открытое приглашение той же
   команды — принимается (Р55); `request` → заявка `pending` (как
-  §3.6, источник `link`), `direct` → членство `active`. Уже в составе — `200` с текущим членством.
+  §3.6, источник `link`), `direct` → членство `active`. Уже в составе — `200` с текущим членством. Вступление (уже
+  член или `direct`) закрывает свою открытую заявку игрока в эту команду как `accepted` (ревью Task 7 I1: иначе капитан
+  позже «принял» бы её и вернул ушедшего). Команда на паузе — `409 teams.team_not_active` (R10), распущенная —
+  `404 teams.invite_invalid`; в режиме `direct` сообщение игнорируется.
 - Код — 128 бит, base64url; хранится SHA-256 (Р29). Лимит частоты на чтение превью и вступление по коду —
   против перебора (§6.3).
 
@@ -249,6 +278,13 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
 (проверки §3.7 заново, `409 teams.roster_full`), `declineTeamJoinRequest {reason_code}`. Повтор «принять» уже
 принятой — `200` с членством; закрытой иначе — `409 teams.request_closed` (Б-04).
 
+**Сроки обращений — лениво (R3).** Фонового задания в плане 1 нет: заявка, приглашение и ссылка со сроком
+`expires_at <= now` читаются как истёкшие (списки — `expired`, принятие — `409 teams.request_closed`, превью и
+вступление по ссылке — `404 teams.invite_invalid`); сценарий, создающий новое обращение пары, под замком команды сперва
+переводит просроченное открытое в `expired`. У истёкшего обращения **`decided_at = expires_at`** везде — в ленивом
+чтении, при переводе перед новым обращением, при роспуске и в подписчике удаления аккаунта (решение контроллера,
+раунд 1 Task 7). Сверка сроков с событиями `expired` — вместе с `teams.reconcile` (план 2).
+
 ### 3.7. Правила вступления и состав (Р5, Р12, Р21, Р26)
 
 Одна функция условий на все пути (ссылка, заявка, приглашение) — при создании обращения **самим игроком** (заявка,
@@ -260,7 +296,9 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
 
 - `leaveTeam` — член, кроме капитана (`409 teams.captain_cannot_leave`); вице уходит — вице снимается.
 - `removeTeamMember {user_id, reason_code}` — капитан или вице; вице не удаляет капитана и себя; капитан — любого.
-- `updateTeamMember {user_id, position?, shirt_number?}` — номер 1–99, уникален среди активных (индекс есть).
+- `updateTeamMember` — `PUT /v1/teams/{teamId}/members/{userId} {position, shirt_number}` (R4: оба поля обязательны,
+  `nullable`; `null` очищает) — номер 1–99, уникален среди активных (индекс есть). Без `version`: при параллельной
+  правке капитаном и вице выигрывает последняя запись (принято: позиция и номер — мелочь, ревью плана m5).
 - Изменение порогов возраста — ответ правки содержит `no_longer_eligible: [user_id]` (только признак; капитан и вице
   в список не входят, П6); пороги меняются не чаще раза в сутки (`409 teams.thresholds_too_soon`, Р46: иначе
   перебором порогов вычисляется возраст членов).
@@ -399,6 +437,13 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
   (статусы §4, `expires_at`, `application_id`).
 - Представления `teams_read_teams`, `teams_read_members` (§10.3).
 - Права ролей — `grants.sql` (§5.3).
+- **Объём `0032` (R2, исполнено):** приводятся `teams`, `team_slug_history`, `team_members`, `team_join_requests`;
+  новые `team_invite_links`, `team_captain_consents`; `captaincy_transfers` и `team_captaincy_claims` — `0033` (план
+  2), но гранты `captaincy_transfers` сужены до `SELECT` уже в плане 1. FK на `users` из `0004` (`CASCADE`/`SET NULL`) →
+  `RESTRICT`: учётка остаётся «надгробием» (Р39). Колонки сверх списка выше: `teams.thresholds_changed_at` (Р46),
+  `team_join_requests.{invited_by, decline_reason, close_reason}`. Пустые описание и сообщение заявки — только `NULL`.
+  `Down` — с тем же предохранителем «таблицы пусты» (откат только пустой схемы). Подробно — раздел `0032`
+  `backend/migrations/README.md`.
 
 ### 5.2. Таблицы (новые и ключевые)
 
@@ -426,6 +471,14 @@ bytea UNIQUE`, `code_enc bytea`, `key_id` (П8), `mode`, `created_by`, `created_
 `captain_id` при завершении передачи), `team_members` (`left`), `INSERT` `team_captain_consents` (выбор, данный при
 подтверждении, переносится при завершении передачи) — ревью m4. Точная матрица — в плане, по образцу `0030`.
 
+**Матрица плана 1 (R22, исполнено; страж `TestTeamsGrants`).** `teams` — `api` S,I,U; `admin` S,U; `worker` S и
+колоночный `UPDATE (vice_captain_id, version, updated_at)` (подписчик снимает вице; `FOR UPDATE` требует права
+`UPDATE`); `team_slug_history` — `api`, `admin` S,I; `worker` S; `team_members` и `team_join_requests` — `api` S,I,U;
+`admin` S,U; `worker` S,U; `team_invite_links` — `api` S,I,U; `admin` колоночные `SELECT (team_id, mode, created_at,
+expires_at, revoked_at)` и `UPDATE (revoked_at)` (шифротекст кода сотруднику не нужен); `worker` — ничего;
+`team_captain_consents` — `api` S,I; `admin` S; `worker` S,D (удаление аккаунта); `captaincy_transfers` — S всем.
+`DELETE` больше нигде. План 2 расширяет по абзацу выше.
+
 ## 6. Публичный контракт (`contracts/openapi/public/teams/`, тег `teams`)
 
 ### 6.1. Схемы
@@ -435,9 +488,21 @@ members[], hidden_count}`, `TeamInvitation`, `TeamJoinRequest`, `TeamInviteLink`
 `TeamCaptaincyClaim`, `CityChangePreview`, перечисления `MatchFormat`, `TeamColor`, `TeamStatus`, `TeamPauseReason`,
 `TeamJoinIneligibility` (открытый), `TeamLeaveReason`, `TeamDeclineReason`.
 
+Значения перечислений (R13; все — `x-extensible-enum: true`, комментариев у решений нет — только коды, Р38):
+`TeamJoinIneligibility` = `profile_incomplete, too_young, too_old, age_unknown, account_restricted` (бан или период
+удаления; капитану и вице не уходит никогда — §3.15); `TeamLeaveReason` = `self, removed, team_disbanded, team_archived,
+account_deleted, team_abandoned` (последнее — план 2, в enum уже сейчас); `TeamRemoveReason` = `inactive, conduct,
+roster_change, other`; `TeamDeclineReason` = `roster_full, not_a_fit, other`; `TeamModerationReason` = `offensive,
+personal_data, advertising, impersonation, inactive, other`; `TeamInviteMode` = `request, direct`; `TeamRole` =
+`captain, vice, member`; `TeamJoinPath` = `link, request, invite, create`. Перечисления, добавленные контрактом
+(Task 2): `TeamMemberStatus` = `active, left, removed`; `TeamJoinOutcomeKind` = `invitation, request, member`;
+`TeamRequestStatus`, `TeamRequestSource`, `TeamArchiveReason`; часть 2 — `TeamCaptaincyClaimReason` =
+`captain_unreachable, team_stalled, other` (admin — `TeamCaptaincyClaimRejectReason`). Схемы сверх списка выше:
+`TeamCaptainConsent` (R6), `TeamJoinOutcome {outcome, invitation?, request?, membership?}` (Р55), `TeamMembership`.
+
 ### 6.2. Операции
 
-Часть 1: `createTeam`, `getTeam`, `getTeamBySlug`, `updateTeam`, `renameTeam`, `disbandTeam`, `listCityTeams`,
+Часть 1: `createTeam`, `getTeamCaptainConsent` (R6), `getTeam`, `getTeamBySlug`, `updateTeam`, `renameTeam`, `disbandTeam`, `listCityTeams`,
 `listMyTeams`, `listMyTeamHistory`, `getTeamMembers`, `setTeamCaptainVisibility`, `updateTeamMember`, `removeTeamMember`, `leaveTeam`,
 `setTeamViceCaptain`, `issueTeamInviteLink`, `getTeamInviteLink`, `revokeTeamInviteLink`, `previewTeamInvite`
 (анонимно), `joinTeamByInvite`, `inviteToTeam`, `listTeamInvitations`, `cancelTeamInvitation`,
@@ -447,6 +512,11 @@ members[], hidden_count}`, `TeamInvitation`, `TeamJoinRequest`, `TeamInviteLink`
 `cancelCaptaincyTransfer`, `acceptCaptaincyTransfer`, `declineCaptaincyTransfer`, `getTeamCaptaincy` (открытая
 передача и запрос), `claimTeamCaptaincy`, `withdrawTeamCaptaincyClaim`, `resumeTeam`, `previewCityChange`,
 `changeMyCity`. Мутации — с `Idempotency-Key` (кроме анонимных: их нет — превью только чтение).
+
+**Язык.** Название города в ответах `teams` (`TeamCity.name`) — всегда на языке страны города, как `display_name`
+(Р18), а не по `Accept-Language`. Заголовок `Accept-Language` объявлен только у `createTeam` и
+`setTeamCaptainVisibility`: он задаёт язык текста согласия, записанный в журнал `team_captain_consents` (`locale`);
+нет заголовка — язык страны города.
 
 ### 6.3. Классы лимитов
 
@@ -462,9 +532,19 @@ members[], hidden_count}`, `TeamInvitation`, `TeamJoinRequest`, `TeamInviteLink`
 `teams.roster_full`, `teams.join_ineligible`, `teams.already_member`, `teams.invite_invalid`,
 `teams.player_not_found`, `teams.invite_cooldown`, `teams.request_cooldown`, `teams.request_closed`,
 `teams.captain_cannot_leave`, `teams.team_not_active`, `teams.thresholds_too_soon`, `teams.shirt_number_taken`,
-`teams.feature_disabled`; «полный состав» — только `teams.roster_full` (в `join_ineligible` такой причины нет); admin —
+`teams.feature_disabled`, `teams.consent_outdated` (R6: `422`, `visible: true` с версией текста согласия ≠ текущей);
+«полный состав» — только `teams.roster_full` (в `join_ineligible` такой причины нет); admin —
 `teams.self_action`; часть 2 — `teams.handover_ineligible`, `teams.transfer_exists`, `teams.transfer_closed`,
 `teams.claim_not_allowed`, `teams.claim_exists`, `teams.city_change_needs_choices`, `teams.choice_unavailable`.
+
+Случаи без своего кода (R19): нет живого допуска в текущем городе или нет города при создании — `403
+teams.forbidden_role`; ограничение `captain` — `403 identity.restricted`; `listCityTeams` по невидимому городу — пустая
+страница (кода «город не найден» у `teams` нет); `disbandTeam` с неверным `confirm_name` — `422 validation.failed`
+(`body.confirm_name`, правило `mismatch`). Неизвестный город в `previewCityChange`/`changeMyCity` (часть 2) —
+`422 validation.failed` по `city_id`, а не `identity.city_not_found` (страж `TestCrossModuleCodesNotInIdentityOps`;
+решение контроллера, раунд 1 Task 2). Поля `reasons` и `available_at` у `Problem` описаны в общей схеме как поля
+`identity` (схема заморожена хэшем), но приходят и с кодами `teams` (`join_ineligible`, `*_cooldown`,
+`rename_too_soon`, `thresholds_too_soon`, часть 2 — `handover_ineligible`, `claim_not_allowed`) — описаны в операциях.
 
 ## 7. Админка
 
@@ -479,26 +559,58 @@ members[], hidden_count}`, `TeamInvitation`, `TeamJoinRequest`, `TeamInviteLink`
 `listTeams {city_id?, q?, status?, cursor}`, `getTeam` (состав целиком — для сотрудника по праву, ники; возраст —
 нет), `clearTeamDescription {reason_code, version}`, `forceRenameTeam {name, reason_code, version}` (без лимита 90
 дней; старый slug — в историю), `archiveTeam {reason_code, version}` (П9); часть 2 — `listCaptaincyClaims`, `approveCaptaincyClaim`, `rejectCaptaincyClaim`.
-Самодействие сотрудника, связанного со своей учёткой игрока (U5), над своей командой — `409 teams.self_action`.
+Самодействие сотрудника, связанного со своей учёткой игрока (U5), над своей командой — `409 teams.self_action`
+(R17: связанная учётка — активный член команды, перечитана в транзакции после замка команды; версия учётки сотрудника ≠
+снимку сессии — `403`).
+
+**Архивная команда в админке (решение контроллера 15.12 по контракту).** `archiveTeam` уже архивной — `200` с текущей
+карточкой без записи (проверка раньше версии); очистка описания и принудительное переименование архивной **разрешены**
+(карточку распущенной по прямой ссылке видят все вошедшие — ПД или оскорбление в ней надо уметь убрать). Код
+`teams.team_not_active` в админке не используется. Порядок проверок решения: замок команды → право в городе (чужой
+город — `404 teams.not_found`) → U5 → версия → действие.
 
 ### 7.3. Экраны (`apps/admin`, новое правило `admin-teams`)
 
 Раздел «Команды»: таблица с поиском и фильтром города и статуса, карточка команды (поля, состав, история названий,
-открытые обращения — числом), действия «Очистить описание», «Переименовать» с причиной; часть 2 — вкладка «Запросы
+открытые обращения — числом), действия «Очистить описание», «Переименовать», «В архив» с причиной. «История названий» =
+история slug с датами (`team_slug_history`, R16): прежние названия не хранятся (Р38 запрещает их и в аудите);
+принудительное переименование ставит `renamed_at` (капитан не вернёт название сразу), лимит 90 дней к модератору не
+применяется. Правило экранов — `.claude/rules/admin-teams.md`; часть 2 — вкладка «Запросы
 капитанства» и решение в карточке; заявки «принимает команду» — в разделе «Капитаны» (identity) с пометкой и первыми.
 
 ### 7.4. Веб (часть 1, Р28)
 
-`apps/web` `/t/[slug]` с параметром `invite`: серверная страница превью (`previewTeamInvite`), `noindex`, кнопки
-«Открыть в приложении» (универсальные ссылки — уже настроенные `.well-known` веба) и магазинов. Без кода — превью без
-кнопки вступления (только название, город, формат — те же поля `TeamPreview` по slug отдельной анонимной ручкой не
-даём: страница без кода показывает «Откройте приложение»).
+`apps/web` `/t/[slug]#invite=<код>` (решение пользователя 14.12 — код во **фрагменте**; реализовано d8e6810 —
+адрес в `TeamInviteLink.url`, d55ba3f — веб). Фрагмент браузер на сервер не отправляет: сервер веба кода не видит
+(нет в журналах CDN и хостинга, в Referer, в кэше). Страница:
+
+- сервер отдаёт оболочку без данных команды — заголовок и состояние загрузки — и готовит кнопки магазинов. Показывает
+  их клиент после гидратации, в превью и в «Откройте приложение»; без JS видна только загрузка (известное m3 ревью
+  «фрагмента»). Query адреса сервер не читает (старый вид `?invite=` — «Откройте приложение», к API не ходит);
+- клиент читает `location.hash`; код не той формы (22 знака base64url) — «Ссылка недействительна» без запроса; нет
+  `invite` — «Откройте приложение» (анонимной ручки по slug нет); годный код — превью через свой обработчик веба
+  `POST /api/team-invite-preview` (код — в теле), обработчик зовёт `previewTeamInvite` и передаёт код API **только
+  заголовком** `X-WF-Invite-Code`; ответ — `Cache-Control: no-store`;
+- недействительный код (`404 teams.invite_invalid`) — текст на странице, статус страницы — `200` (сервер кода не
+  видит);
+- кнопки «Открыть в приложении» нет (R11): универсальную ссылку, открытую со страницы того же домена, iOS не
+  перехватывает; ссылка из чата открывает приложение сама — в `apple-app-site-association` добавлен путь `/t/*`
+  (Android — `handle_all_urls`). Встроенный браузер чата (Telegram, Instagram) может не перехватить универсальную
+  ссылку — в приложении нужны «Скопировать ссылку» у капитана и вход «Вступить по ссылке» (вставить ссылку или код) у
+  игрока; приложение берёт код из фрагмента универсальной ссылки (§8);
+- защита в глубину: `X-Robots-Tag: noindex, nofollow` и `Referrer-Policy: no-referrer` на `/t/*` (`proxy.ts`).
+
+Правило — `.claude/rules/web-players.md`, раздел «Приглашение в команду».
 
 ## 8. Ответ нативщику (Б-04) и что видит клиент
 
 Повторное «принять» уже принятой заявки — `200` и текущее членство; заявка отозвана, отклонена или истекла — `409
 teams.request_closed`; «принять игрока без заявки» — нет такого действия (приглашение по нику или ссылка). Дубль
 членства исключён индексом. Коды и схемы — контракт `teams` (замораживается первой задачей плана 1).
+
+Уточнение раунда 1 Task 7 (решение контроллера): повтор «принять» по уже принятой заявке, когда игрок тем временем
+вышел, — тоже `200` с **текущим** членством (`status: left`, `leave_reason: self`), не `409`; игрок не возвращается в
+состав. Ответ на Б-04 и сводка контракта `teams` переданы нативщику 15.12 (вне репозитория).
 
 ## 9. События (`outbox`)
 
@@ -507,6 +619,17 @@ teams.request_closed`; «принять игрока без заявки» — �
 `teams.join_decided`, `teams.invited`, `teams.invitation_decided`, `teams.vice_changed`; часть 2 —
 `teams.captain_changed`, `teams.transfer_started|decided`, `teams.paused`, `teams.resumed`,
 `teams.captaincy_claimed`, `teams.claim_decided`. Payload — id и коды, с версией команды, без ПД.
+
+- **Админские действия (R23):** `archiveTeam` → `teams.disbanded {archive_reason: moderator}` (и `member_left` по
+  каждому активному); `clearTeamDescription` → `teams.updated {fields: ["description"], source: moderator}`;
+  `forceRenameTeam` → `teams.renamed {source: moderator}`. Аудит — `teams.description_cleared`, `teams.force_renamed`,
+  `teams.archived` (`reason_code`, версия; без названий и описания). Действия игроков аудит не пишут (как `pitches`) —
+  только события.
+- **Обращения (план 1):** `join_decided {decision}` — `accepted`, `declined` с кодом, `withdrawn`;
+  `invitation_decided {decision}` — `accepted`, `declined`, `cancelled`; версия агрегата — текущая версия команды.
+- **Для спеки `notify`:** `join_decided {accepted}` приходит и тогда, когда игрок сам вступил по ссылке `direct` (или
+  уже был в составе) и этим закрыл свою открытую заявку (§3.4) — решивший здесь сам игрок, а не капитан: пуш «капитан
+  принял вашу заявку» в этом случае не слать.
 
 ## 10. API модуля для других модулей
 
@@ -519,11 +642,19 @@ teams.request_closed`; «принять игрока без заявки» — �
 
 ### 10.2. Порт `players.CardAccess` `teams.related`
 
-`true`, если смотрящий и игрок — активные члены одной команды; или смотрящий — капитан/вице команды, куда у игрока
-открытая **заявка** (`kind = request`, в том числе `source = link`; Р47, ревью C2 — приглашение карточку не открывает:
-иначе капитан открывал бы карточку любого ника в обход П1 players). Уровень доступа (П10): взрослый смотрящий и
-несовершеннолетний игрок — **только ядро** (новый уровень `players.AccessCore`; порт `CardAccess` возвращает уровень, а
-не `bool` — правка `players` в плане 1). Читает в транзакции только для чтения вызывающего.
+Связь есть, если смотрящий и игрок — активные члены одной неархивной команды; или смотрящий — капитан/вице неархивной
+команды, куда у игрока открытая непросроченная **заявка** (`kind = request`, в том числе `source = link`; Р47, ревью
+C2 — приглашение карточку не открывает: иначе капитан открывал бы карточку любого ника в обход П1 players).
+
+Порт возвращает **уровень**, а не `bool` (R5, исполнено в плане 1): `players.CardAccess.Access(ctx, q, viewerID,
+playerID) (string, error)` → `players.AccessNone` (`""`, связи нет), `players.AccessCore` (`"core"`) или
+`players.AccessRelated` (`"related"`); иное значение — ошибка (`500`, fail-closed). **Правило П10 применяет сам порт**,
+fail-closed: игрок не `adult` (в том числе возраст неизвестен) и смотрящий не доказанно несовершеннолетний
+(`age_years IS NULL OR adult`) — `core`, иначе `related`. `players` берёт наибольший уровень из всех портов и `public`
+(порядок none < core < public < related < own) и о возрасте не знает. Отсюда обязательство для **каждого** порта,
+который может связать взрослого с несовершеннолетним (будущая спека `matches`, порт `matches.related`): он сам
+применяет П10 (или осознанно не применяет, записав это в своей спеке) — иначе его `related` перекроет `core` от
+`teams` (ревью Task 4). Читает в транзакции только для чтения вызывающего; срок заявки — по `now()` транзакции.
 
 ### 10.3. Представления
 
@@ -555,7 +686,12 @@ pометку при отмене, неудаче передачи, роспус
 
 `API_TEAMS_INVITE_KEYS` — кольцо ключей шифрования кодов ссылок (П8, первый — текущий; правило `env.md`: конфиг,
 `.env.example`, `.env`, шаблоны своего сервера, `scripts/env-keys.sh`); ротация — перешифровка при чтении и командой
-`api teams rekey` (по образцу identity).
+`api teams rekey [--dry-run]` (по образцу identity). Обязательный: без кольца `api` не стартует (на Render ключ
+заводится до мержа).
+
+`API_TEAMS_CAPTAIN_CONSENT` (R6) — версия и ссылка на текст согласия о показе ника капитана, `<версия>|<https-ссылка>`
+(формат `API_PUBLIC_PROFILE_CONSENT`, разбор `teams.ParseConsent`; негодное — отказ старта); пусто — текста нет, все
+капитаны скрыты (§3.2). Кольцо кодов воркеру и `admin-api` не нужно (код сотруднику не показывается).
 
 ### 11.2. Флаги
 
@@ -599,20 +735,29 @@ pометку при отмене, неудаче передачи, роспус
 
 ## 13. Не проверено — проверить первыми шагами плана
 
-- Транслитерация slug для всех алфавитов стран справочника (не только кириллица) — библиотека или своя таблица.
+- ~~Транслитерация slug для всех алфавитов стран справочника~~ — закрыто планом 1: своя таблица (R8, §3.3).
 - Отметка активности учётки для «пропал 60 дней» — что именно хранит `sessions` (часть 2).
-- Универсальные ссылки на `/t/*` — входит ли путь в текущий `apple-app-site-association` веба.
+- ~~Универсальные ссылки на `/t/*`~~ — закрыто планом 1: путь не входил, добавлен в `apple-app-site-association`
+  (R11, §7.4); перехват `/t/*` из встроенных браузеров Telegram и Instagram — проверка нативщика на устройстве.
 
 ## 14. Правка других документов (в коммитах плана)
 
 Спека бэкенда §4.1 (новые таблицы), §4.4 (отзыв допуска — только `moderation`, Р41; пара `teams → identity` —
 `ChangeCityInTx`, `SubmitHandoverApplicationInTx`), §11 (строка `teams` — решено Р15), §13 (порядок); `docs/01` — лимиты форматов
 Р11; спека identity — §3.12 п. 3 (`captain_elsewhere_in_city` настоящий), §10.5 этой спеки (часть 2); спека players
-§10.1 (`teams.related` есть; порт `CardAccess` возвращает уровень доступа вместо `bool`, новый уровень `AccessCore`;
-несколько портов — берётся наибольший уровень, кроме правила П10: взрослый ↔ несовершеннолетний через `teams` — не
-выше `AccessCore`, ревью m-r6); спека identity §10.2 (`SubmitHandoverApplicationInTx`, `ClearHandoverInTx`); спека pitches Р31 (закрыто §1.5); `docs/05` — права §7.1; ответ нативщику Б-04; описание `age_of_majority` в контрактах geo («с него капитанство») — неверно: капитанство с
+§3.3, §10.1 (R5: `teams.related` есть; порт `CardAccess` возвращает уровень доступа вместо `bool`, новый уровень
+`AccessCore`; `players` берёт наибольший уровень из портов и `public`, правило П10 применяет **порт** — §10.2 этой
+спеки; любой будущий порт, связывающий взрослого с несовершеннолетним, — в том числе `matches.related`, — сам применяет
+П10, иначе его `related` перекроет `core` от `teams`: требование к спеке `matches`); спека identity §10.2
+(`SubmitHandoverApplicationInTx`, `ClearHandoverInTx` — план 2); спека pitches Р31 (закрыто §1.5); `docs/05` — права
+§7.1; ответ нативщику Б-04; описание `age_of_majority` в контрактах geo («с него капитанство») — неверно: капитанство с
 `min_signup_age` (`docs/01` §«Капитан», код identity; комментарий `0002_geo.sql` не правится — запись в
 `backend/migrations/README.md`).
+
+**Исполнено** (план teams 1, Task 13, 15.12): спека бэкенда §4.1, §4.4, §4.5, §11, §13; `docs/01` (лимиты форматов);
+спека identity §3.12, §10.2, §10.3; спека players §3.3, §6.1, §10.1; спека pitches Р31; `docs/05` §5.2; описание
+`age_of_majority` в контрактах geo (исправлено контрактом плана 1) и запись в `backend/migrations/README.md`; ответ
+нативщику — §8. Комментарий `0002_geo.sql` остаётся неверным (слитая миграция не правится).
 
 ## 15. Открытые вопросы
 

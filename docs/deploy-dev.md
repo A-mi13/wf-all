@@ -586,9 +586,9 @@ stderr. Потерян единственный ключ, на котором л
 
 ## Капитанство на стенде
 
-Механизм заявок в капитаны (план I-4) на стенде есть, а условий капитанства — нет: их проверяют модули `players` и
-`teams`, которых ещё нет. Прод-образ подключает порты-заглушки «недоступно» (`backend/cmd/api/captaincy_prod.go`,
-`identity.UnavailableCheck`), поэтому на стенде:
+Механизм заявок в капитаны (план I-4) на стенде есть; условия проверяют модули `players` и `teams`. **До выкатки ветки
+teams (план teams 1)** прод-образ стенда подключает для `teams.city_captaincy` порт-заглушку «недоступно»
+(`identity.UnavailableCheck`), поэтому на стенде:
 
 - `getMyCaptaincy` игрока — `eligibility.eligible = false`, `reasons = [checks_unavailable]`;
 - подача заявки — `409 identity.captain_ineligible`; очередь «Капитаны» в админке пуста;
@@ -598,7 +598,8 @@ stderr. Потерян единственный ключ, на котором л
 Тестовые порты «выполнено» — только в сборке с тегом `wf_e2e` (`captaincy_e2e.go`) для живого e2e
 (`./task admin:e2e`). В `backend/Dockerfile` и на стенд тег не попадает — даже «на время» для нативщика (спека
 identity, Q3 и §10.3; страж `TestProdBuildWithoutE2ETag`). Проверить капитанство целиком на стенде можно будет
-с модулями `players`/`teams`.
+после выкатки плана teams 1: прод-сборка (`backend/cmd/{api,admin-api}/captaincy_prod.go`) подключает
+`players.ProfileCompleteCheck()` и `teams.CityCaptaincyCheck()`, «недоступно» в ней больше нет.
 
 ## Файлы на стенде
 

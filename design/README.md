@@ -87,6 +87,7 @@ node design/tools/extract-export.mjs "design/_export/<файл>.html" design/scr
 | Импорт GeoNames — журнал пуст | `time` (секундомер) | `features/geo/ImportsPage.tsx` |
 | Страны — стран нет; страна панели не найдена | `map` (карта) | `features/geo/{CountriesPage,CountryDrawer}.tsx` |
 | Профиль игрока — нужна причина просмотра | `private` («закрытый») | `features/players/ReasonGate.tsx` |
+| Команды — команд нет | `team` | `features/teams/TeamsTable.tsx` |
 
 ## Иконки: пакет `@wf/icons` и дорисованные *
 

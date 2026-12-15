@@ -92,7 +92,7 @@ backend/internal/<модуль>/
 | `economy` | wallets, ledger_entries, subscriptions, catalog_items, user_inventory, team_inventory, achievements, user_achievements, lootbox_*, quests, user_quests, referrals | очки и кредиты (двойная запись), каталог (аватары-архетипы, гербы, рамки), инвентарь, права на платные опции, подписки через IAP, достижения, задания, рефералы |
 | `players` | player_profiles, player_public_consents; экспортированное представление players_read_profiles (миграция `0029`, спека players §5) | карточка игрока: позиции, заявленный и подтверждённый уровень, «Имя» (`display_name` переехал из `users`), нога, рост, номер, клуб, девиз, выбранный аватар, предпочитаемое время, показ возраста; видимость карточки и журнал согласий на распространение, публичная карточка по нику (спека `docs/superpowers/specs/2026-12-01-players-design.md`) |
 | `pitches` | pitches, pitch_photos, pitch_edit_proposals, pitch_photo_reports; функция nearby_pitches(); экспортированное представление pitches_read_pitches (миграции `0030`, `0031`, спека pitches §5) | поля, покрытия, обувь, дубли в радиусе 150 м, предложения правки, фото поля (цель media `pitch_photo`) и их пост-модерация, слияние вдвоём, модерация; **жалобы на фото полей — временно** (`pitch_photo_reports`): данные и элемент очереди заберёт `moderation`, перенос описывает его спека (спека `docs/superpowers/specs/2026-12-03-pitches-design.md`, П9) |
-| `teams` | teams, team_slug_history, team_members, team_join_requests, captaincy_transfers | команды, нейминг, состав, заявки и приглашения, капитанство (испытательный срок, передача, вице, пропажа капитана, смена города капитаном); заявка в капитаны — у `identity` (спека identity §2.3) |
+| `teams` | teams, team_slug_history, team_members, team_join_requests, team_invite_links, team_captain_consents, captaincy_transfers, team_captaincy_claims (часть 2, миграция `0033`); экспортированные представления teams_read_teams, teams_read_members (миграция `0032`, спека teams §5, §10.3) | команды, нейминг, состав, заявки и приглашения, ссылка-приглашение, журнал согласий на показ ника капитана, капитанство (передача, вице, пропажа капитана, смена города капитаном); заявка в капитаны и испытательный срок — у `identity` (спека identity §2.3, спека teams Р15) (спека `docs/superpowers/specs/2026-12-09-teams-design.md`) |
 | `matches` | matches, match_slots, match_participants, match_comments, challenges, challenge_responses, position_reservations | матчи трёх типов, видимость, слоты и позиции, запись, лист ожидания, явка, возрастные пороги, расчёт аренды, жизненный цикл, вызовы, сменный вратарь, брони позиций, комментарии |
 | `results` | match_reports, match_events, match_votes, match_ratings | протокол в три экрана, подтверждение соперником, окно оспаривания, споры, голосование, оценки, античит протокола |
 | `stats` | player_stats_daily, team_stats_daily, team_ratings, team_stat_resets | агрегаты, Elo, паспорт команды, городские таблицы, вес разнообразия состава |
@@ -176,9 +176,10 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 
 | Сценарий | Вызывающий → вызываемый |
 | --- | --- |
-| Отзыв капитанского допуска | `teams`, `moderation` → `identity/intx.RevokeRoleInTx` |
+| Отзыв капитанского допуска | `moderation` → `identity/intx.RevokeRoleInTx` (`teams` допуски не отзывает никогда — спека teams Р41, §1.5) |
 | Санкции и их снятие (статус, блокировки возможностей) | `moderation` → `identity/intx.SetRestrictionsInTx` |
-| Смена города | `teams` → `identity/intx.ChangeCityInTx` |
+| Смена города | `teams` → `identity/intx.ChangeCityInTx` (план teams 2) |
+| Передача капитанства без допуска: заявка «принимает команду» в городе команды и снятие её пометки | `teams` → `identity/intx.{SubmitHandoverApplicationInTx,ClearHandoverInTx}` (план teams 2, спека teams §10.5; пара `{"teams", "identity"}` уже в `archtest.IntxPairs`) |
 | Запись на матч с платной бронью позиции | `matches` → `economy/intx.ConsumeEntitlementInTx` |
 | Покупка командного предмета | `teams` → `economy/intx.DebitInTx` |
 | Ставка прогноза | `predictions` → `economy/intx.DebitInTx` |
@@ -189,6 +190,9 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 
 - Список расширяется только правкой этой спеки (или спеки модуля со ссылкой сюда) —
   страж §12.3.
+- **Порядок замков `teams` → `users`.** `teams` зовёт `identity/intx` только после своих замков (строки `teams`
+  `FOR UPDATE`, затем состав и обращения); `identity` внутри берёт `users` — модуль ниже по графу. Обратный порядок
+  запрещён (спека teams §3.16, спека identity §10.2).
 - Одобрение заявки в капитаны — внутри `identity` (заявки — его таблица, спека identity §2.3), поэтому
   `GrantRoleInTx` нет. Сигнатуры и обязанности вызывающего `identity/intx` — спека identity §10.2.
 - **Исключение (план I-4, R38):** порт `identity.StaffLinks` — код `staff` (`staff.LinkedPlayerTx`: связь сотрудника с
@@ -218,8 +222,8 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
   скоупов `global`, `country`, `team` нет (миграция `0020`): игрок — любой пользователь, сотрудники
   админки — отдельные учётки с одной ролью в `staff_roles` (`owner`, `admin`, `moderator` со списком
   городов, `support`; §10, `docs/05-ролевая-модель.md`).
-- Испытательный срок — свойство капитанского допуска (одобренной заявки), а не команды;
-  `teams.is_probationary` становится производным — окончательно в спеке `teams` (§11).
+- Испытательный срок — свойство капитанского допуска (одобренной заявки), а не команды: колонка команды удалена
+  миграцией `0032`, источник один — `identity_read_captain_permits.is_probationary` (спека teams Р15, §11).
 
 ### 4.6. События
 
@@ -243,7 +247,7 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 | `matches.roster_changed` | notify («осталось 2») — доли и `confirmed` пересчитываются в транзакции записи, не по событию |
 | `matches.cancelled` | notify (сразу, мимо тихих часов), reputation, stats |
 | `matches.finished` | results (открыть протокол), notify |
-| `results.report_closed` | stats, reputation, economy, teams (испытательный срок), competitions, predictions, notify |
+| `results.report_closed` | stats, reputation, economy, identity (испытательный срок допуска; `teams` его только читает — спека teams Р15), competitions, predictions, notify |
 | `results.report_disputed` | moderation, notify |
 | `moderation.sanction_applied` | teams (пауза команды забаненного капитана), notify |
 
@@ -903,7 +907,7 @@ River-клиент admin-api под ролью `admin` (5 исполнителе
 | players | **исполнено** миграцией `0029_players.sql` (план players, Task 2): тип `play_time`, `player_profiles`, `player_public_consents`; игровые поля (включая `display_name`) перенесены из `users` одной транзакцией «создать → скопировать → удалить»; `identity_read_users` + `adult`, `age_years`; представление `players_read_profiles`; флаг `players_public_profiles` (спека players §5, `backend/migrations/README.md`) |
 | media | миграция `0028_media.sql` (план media): `media_objects`, `media_uploads`, `media_variants`, представление `media_read_objects`, CHECK пар «состояние — поля», права ролей (спека media §5); `pitches.photo_urls`, `catalog_items.asset_url`, `ad_placements.image_url` → ссылки на `media_objects` без FK — в спеках и планах владельцев (`pitches` — исполнено `0030`: колонка удалена, фото — `pitch_photos`) |
 | pitches | **исполнено** миграцией `0030_pitches.sql` (план pitches, Task 3): заготовка `0005` приведена одной транзакцией с предохранителем (таблица пуста) — тип `pitch_surface` пересоздан через `text` с `rubber`, `sport_floor` (отступление от «отдельной миграции без транзакции», спека pitches §1.5), статус `pitch_status`, решение модератора — сотрудник и снимок имени, CHECK пар «статус — поля», без триггера `updated_at`; новые `pitch_photos`, `pitch_edit_proposals`, `pitch_photo_reports`, `nearby_pitches()` заново, представление `pitches_read_pitches`; `0031_pitches_name_nfkc.sql` — ключ `name_normalized` по NFKC-копии названия (спека pitches §5, `backend/migrations/README.md`) |
-| teams | один источник испытательного срока: `captain_applications.is_probationary` vs `teams.is_probationary` — решение в спеке `teams` |
+| teams | **исполнено** миграцией `0032_teams.sql` (план teams 1, Task 1): заготовка `0004` приведена одной транзакцией с предохранителем (таблицы пусты) — испытательный срок один, у допуска (колонка команды удалена, спека teams Р15); − `deleted_at`, + `version`, `archive_reason`, `archived_at`, `pause_reason`, `away_since`, `name_normalized` по NFKC-копии, CHECK лимита по формату и пар «статус — поля», FK на `users` → `RESTRICT`, без триггера `updated_at`; новые `team_invite_links`, `team_captain_consents`, представления `teams_read_teams`, `teams_read_members`, флаг `teams`; `captaincy_transfers` и `team_captaincy_claims` — `0033` (план teams 2) (спека teams §5, `backend/migrations/README.md`) |
 | matches, results | колонка `version` у `matches` и `match_reports`; реестр «отдал / не отдал» — один источник: `payment_notes` (`reputation`) vs `match_participants.paid` — решение в спеке `reputation` |
 | chat | новые таблицы — в спеке `chat` |
 
@@ -988,7 +992,10 @@ geo 2/2: UI-фундамент админки (план `plans/2026-11-03-ui-fou
 в спеках `players`/`teams`/`matches` не выкидываются: описываются точкой проверки права, реализация — в `economy`.
 `players` сделан первым (спека `docs/superpowers/specs/2026-12-01-players-design.md`, план
 `docs/superpowers/plans/2026-12-01-players.md`), `pitches` — вторым (спека `docs/superpowers/specs/2026-12-03-pitches-design.md`,
-план `docs/superpowers/plans/2026-12-03-pitches.md`; пару `matches → pitches/intx` вводит план `matches`, §4.4).
+план `docs/superpowers/plans/2026-12-03-pitches.md`; пару `matches → pitches/intx` вводит план `matches`, §4.4),
+`teams` — третьим (спека `docs/superpowers/specs/2026-12-09-teams-design.md`, одна спека — два плана и два PR подряд:
+план 1 — ядро, `docs/superpowers/plans/2026-12-09-teams-1-core.md`; план 2 — капитанство: передача, пауза, «капитан
+пропал», смена города и правки `identity/intx`). Дальше — `matches`.
 
 **Мобильный клиент (wf-native) не ждёт реализации: контракт первым.** Чтобы нативщик начал работу раньше кода:
 
