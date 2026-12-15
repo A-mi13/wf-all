@@ -105,7 +105,39 @@
   background: var(--wf-color-accent-hover);
 }
 
+/* «Повторить» после сбоя — в оформлении кнопок магазинов */
+.retry {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--wf-size-touch-min);
+  margin-block-start: var(--wf-space-5);
+  padding-inline: var(--wf-space-4);
+  border: 0;
+  border-radius: var(--wf-radius-button);
+  background: var(--wf-color-accent);
+  color: var(--wf-color-text-inverse);
+  font: inherit;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: var(--wf-color-accent-hover);
+}
+
+/* загрузка: строка состояния до ответа обработчика превью */
+.status {
+  margin: 0;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 500;
+  color: var(--wf-color-text-muted);
+}
+
 .store:focus-visible,
+.retry:focus-visible,
 .home:focus-visible {
   outline: 2px solid var(--wf-color-focus);
   outline-offset: 2px;

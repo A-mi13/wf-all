@@ -215,6 +215,12 @@
       "title": "",
       "text": "",
       "home": ""
+    },
+    "loading": "",
+    "error": {
+      "title": "",
+      "text": "",
+      "retry": ""
     }
   }
 }

@@ -1,8 +1,64 @@
 import { describe, expect, test } from 'vitest';
 import type { TeamInvitePreview } from '../../../api/server';
-import { ageLabel, inviteParam, inviteView, unexpected } from './invite';
+import { ageLabel, inviteCode, inviteFromHash, inviteView, unexpected } from './invite';
 
 const CODE = 'Qm9vdHN0cmFwLWNvZGUtMQ';
+
+describe('inviteFromHash — код из фрагмента адреса', () => {
+  test.each([
+    ['фрагмента нет', ''],
+    ['пустой фрагмент', '#'],
+    ['другие параметры без invite', '#utm_source=chat&x=1'],
+    ['фрагмент — не параметры', '#top'],
+  ])('%s — без кода', (_n, hash) => {
+    expect(inviteFromHash(hash)).toEqual({ kind: 'none' });
+  });
+
+  test.each([
+    ['#invite=<22 знака>', `#invite=${CODE}`],
+    ['все знаки алфавита', '#invite=AZaz09_-AZaz09_-AZaz09'],
+    ['лишние параметры фрагмента вокруг', `#utm_source=chat&invite=${CODE}&x=1`],
+  ])('%s — код', (_n, hash) => {
+    expect(inviteFromHash(hash)).toEqual({ kind: 'code', code: hash.match(/invite=([^&]*)/)![1] });
+  });
+
+  test.each([
+    ['#invite= пусто', '#invite='],
+    ['#invite без значения', '#invite'],
+    ['21 знак', `#invite=${CODE.slice(1)}`],
+    ['23 знака', `#invite=${CODE}A`],
+    ['паддинг', `#invite=${CODE.slice(2)}==`],
+    ['обычный base64: + (в параметрах — пробел)', `#invite=${CODE.slice(1)}+`],
+    ['обычный base64: %2B', `#invite=${CODE.slice(1)}%2B`],
+    ['обычный base64: /', `#invite=${CODE.slice(1)}/`],
+    ['кириллица', `#invite=${CODE.slice(1)}я`],
+    ['символ вне BMP — 22 позиции UTF-16 не в счёт', `#invite=${CODE.slice(2)}𝔸`],
+    ['перевод строки в конце (%0A)', `#invite=${CODE}%0A`],
+    ['повтор параметра', `#invite=${CODE}&invite=${CODE}`],
+  ])('%s — недействительна', (_n, hash) => {
+    expect(inviteFromHash(hash)).toEqual({ kind: 'invalid' });
+  });
+});
+
+describe('inviteCode — код из тела запроса обработчика', () => {
+  test('годная строка — код', () => {
+    expect(inviteCode(CODE)).toBe(CODE);
+  });
+
+  test.each([
+    ['не строка: число', 42],
+    ['null', null],
+    ['undefined', undefined],
+    ['массив', [CODE]],
+    ['объект', { code: CODE }],
+    ['пусто', ''],
+    ['21 знак', CODE.slice(1)],
+    ['23 знака', `${CODE}A`],
+    ['перевод строки в конце', `${CODE}\n`],
+  ])('%s — нет кода', (_n, raw) => {
+    expect(inviteCode(raw)).toBeNull();
+  });
+});
 
 const preview: TeamInvitePreview = {
   team: {
@@ -17,35 +73,6 @@ const preview: TeamInvitePreview = {
   mode: 'request',
   valid: true,
 };
-
-describe('inviteParam — форма кода', () => {
-  test('нет параметра — без кода', () => {
-    expect(inviteParam(undefined)).toEqual({ kind: 'none' });
-  });
-
-  test.each([
-    ['22 знака base64url', CODE],
-    ['все знаки алфавита', 'AZaz09_-AZaz09_-AZaz09'],
-  ])('%s — код', (_n, raw) => {
-    expect(inviteParam(raw)).toEqual({ kind: 'code', code: raw });
-  });
-
-  test.each([
-    ['пусто', ''],
-    ['21 знак', CODE.slice(1)],
-    ['23 знака', `${CODE}A`],
-    ['паддинг', `${CODE.slice(2)}==`],
-    ['обычный base64: +', `${CODE.slice(1)}+`],
-    ['обычный base64: /', `${CODE.slice(1)}/`],
-    ['пробел', `${CODE.slice(1)} `],
-    ['кириллица', `${CODE.slice(1)}я`],
-    ['символ вне BMP — 22 позиции UTF-16 не в счёт', `${CODE.slice(2)}𝔸`],
-    ['перевод строки в конце', `${CODE}\n`],
-    ['повтор параметра', [CODE, CODE]],
-  ])('%s — недействительна', (_n, raw) => {
-    expect(inviteParam(raw)).toEqual({ kind: 'invalid' });
-  });
-});
 
 describe('inviteView — разбор ответа превью', () => {
   test('200 — команда только из полей превью и режим', () => {

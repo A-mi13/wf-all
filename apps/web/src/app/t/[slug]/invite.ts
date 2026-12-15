@@ -1,5 +1,7 @@
-// Ссылка-приглашение в команду /t/<slug>?invite=<код> (спека teams §3.4, §7.4, Р28): форма кода из адреса и разбор
-// ответа превью. Без server-only и next-intl — чистые функции; типы ответа — только импортом типов.
+// Ссылка-приглашение в команду /t/<slug>#invite=<код> (спека teams §3.4, §7.4, Р28): форма кода из фрагмента адреса
+// и разбор ответа превью. Код — во фрагменте: браузер не шлёт его на сервер (журналы CDN и хостинга, Referer, кэш).
+// Без server-only и next-intl — чистые функции (их зовут и клиентский компонент, и обработчик превью); типы ответа —
+// только импортом типов.
 import type { TeamInviteMode, TeamInvitePreviewResult, TeamPreview } from '../../../api/server';
 
 // Код ссылки — 128 бит в base64url без паддинга: ровно 22 знака (контракт TeamJoinByInvite.code)
@@ -7,12 +9,18 @@ const INVITE_CODE = /^[A-Za-z0-9_-]{22}$/;
 
 export type InviteParam = { kind: 'none' } | { kind: 'invalid' } | { kind: 'code'; code: string };
 
-// Параметр invite: нет — страница «Откройте приложение»; другая форма (пусто, длина, алфавит, повтор параметра) —
-// «Ссылка недействительна» без запроса к API.
-export function inviteParam(raw: string | string[] | undefined): InviteParam {
-  if (raw === undefined) return { kind: 'none' };
-  if (typeof raw !== 'string' || !INVITE_CODE.test(raw)) return { kind: 'invalid' };
-  return { kind: 'code', code: raw };
+// Фрагмент location.hash («#invite=<код>&…», разбор — как параметры): invite нет — «Откройте приложение»; другая
+// форма (пусто, длина, алфавит, повтор параметра) — «Ссылка недействительна» без запроса. Query адреса не читается.
+export function inviteFromHash(hash: string): InviteParam {
+  const values = new URLSearchParams(hash.replace(/^#/, '')).getAll('invite');
+  if (values.length === 0) return { kind: 'none' };
+  const code = values.length === 1 ? inviteCode(values[0]) : null;
+  return code === null ? { kind: 'invalid' } : { kind: 'code', code };
+}
+
+// Код из недоверенного значения (тело запроса обработчика превью): строка ровно формы кода — код, иначе null.
+export function inviteCode(raw: unknown): string | null {
+  return typeof raw === 'string' && INVITE_CODE.test(raw) ? raw : null;
 }
 
 // Поля, которые страница показывает: без людей (спека §3.4); прочее из ответа до разметки не доходит.
@@ -66,8 +74,8 @@ export function ageLabel(min: number | null, max: number | null): AgeLabel {
   return { key: 'ageAny' };
 }
 
-// Ответ API, кроме 404 teams.invite_invalid, — сбой: страница падает в 500; в тексте только статус — ни кода
-// ссылки, ни адреса страницы (логи веба).
+// Ответ API, кроме 404 teams.invite_invalid, — сбой: обработчик превью отвечает 502 и пишет в лог только статус —
+// ни кода ссылки, ни адреса страницы (логи веба).
 export function unexpected(status: number): Error {
   return new Error(`teams: превью приглашения — ответ API ${status}`);
 }
