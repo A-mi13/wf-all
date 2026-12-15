@@ -184,3 +184,30 @@ paths:
   `CardAccess: teams.RelatedAccess()`; команда `api teams rekey [--dry-run]` (`teams/rekey.Run`, итог — `printTeamsRekey`,
   нечитаемые — код выхода 1). Сквозные тесты на сборке процесса — `cmd/api/teams_test.go` (`!wf_e2e`: порты условий
   капитанства прод-сборки).
+
+## Админка (Task 10)
+
+- **Устройство.** Корень — `AdminService`, `AdminDeps{DB, Clock, Geo, StaffLinks}`, `NewAdmin`, `ErrSelfAction`
+  (`admin.go`, `adminError`: `app.ErrForbidden` → 403 `auth.forbidden`, `ErrBadQuery` → 400 `query.q`, прочее —
+  `clientError`); сценарии — `internal/app/{admin_read,admin_decide}.go` (`app.Admin` без кольца ссылок: код сотруднику
+  не нужен); SQL — `queries/admin.sql` (код ссылки не выбирается никогда: роль `admin` видит у `team_invite_links` только
+  `team_id, mode, created_at, expires_at, revoked_at`, R22); ручки — `teams/admin` (`New(svc)`, нулевой — 501, часть 2 —
+  501 всегда до плана teams-2, `pendingTeams2`); сборка — `cmd/admin-api` `assemble` (`assembly.teams`, `Options.Teams`).
+- **Права.** Чтение — `teams.teams.read`, решения — `teams.teams.moderate`; права нет вовсе или сессия не active — 403;
+  модератор чужого города — `404 teams.not_found` (карточка и решения; проверка под замком — раньше версии и U5);
+  фильтр чужого города в таблице — пустая страница; `can_moderate` — `Grant(moderate) != Deny`.
+- **Таблица и карточка.** Поиск `q` — `strpos(name_normalized, normalize_text(NFKC q))` (NUL выбрасывается, невалидный
+  UTF-8 и пустая форма — 400 `query.q`), курсор page v2 `teams.admin(name_normalized,id)`; город — `cityView` (название
+  на языке страны), город не виден geo — каноническое из `geo_read_city_settings`. Карточка — снимок REPEATABLE READ:
+  весь активный состав со скрытыми (`hidden`, Р48), капитан удалён — `deleted` и псевдоним, история slug новыми
+  первыми (R16), открытые непросроченные заявки и приглашения числом, `link_active`; возраста нет.
+- **Решения** (`moderate`): одна `db.InTx` — `LockTeam` → право в городе → U5 (`StaffLinks.LinkedUser` после замка
+  команды; связанная учётка — активный член, скрытый тоже, — `409 self_action`; версия учётки ≠ `st.Version` — 403) →
+  версия → действие, событие и аудит (`scope_city_id` = город; `reason_code`, `version`, `status`, `fields` — без
+  текстов). Ответ — карточка после коммита. Статус archived — по контракту: архив архивной — 200 без записи (проверка
+  раньше версии); очистка и переименование архивной разрешены (карточку распущенной видят все). Очистка — пусто — 200
+  без записи; переименование — `claimSlug` (строка истории раньше `teams.slug`), `renamed_at = now`, лимит 90 дней не
+  проверяется, то же название — без записи, 23505 — `name_taken`. Архив — `archiveLocked` (общий с `Disband`):
+  `moderator`, члены `left/team_archived`, обращения `cancelled/team_archived`, ссылка гаснет, `disbanded` и
+  `member_left`. Стражи — `TestAdminTeamsScope`, `TestAdminSelfAction` (барьер), `TestAdminForceRename`,
+  `TestAdminArchive`, `TestAdminClearDescription`, `TestAdminTeamCard`.
