@@ -952,6 +952,8 @@ components:
       $ref: './identity/schemas.yaml#/IdentityCheckState'
     IdentityAuthMethodKind:
       $ref: './identity/schemas.yaml#/IdentityAuthMethodKind'
+    IdentityCaptainTeamHandover:
+      $ref: './identity/schemas.yaml#/IdentityCaptainTeamHandover'
     IdentityCaptainApplication:
       $ref: './identity/schemas.yaml#/IdentityCaptainApplication'
     IdentityCaptainApplicationPage:

@@ -569,7 +569,7 @@ AdminCaptaincyClaimPage:
   properties:
     items:
       type: array
-      description: Запросы, старые первыми
+      description: Запросы страницы — ожидающие старые первыми, решённые по `decided_at` новые первыми
       items:
         $ref: '../root.yaml#/components/schemas/AdminCaptaincyClaim'
     next_cursor:

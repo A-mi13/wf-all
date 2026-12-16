@@ -2052,6 +2052,42 @@ me-captain-applications:
           application/json:
             schema:
               $ref: '../root.yaml#/components/schemas/CaptainApplicationPage'
+            examples:
+              with_team_handover:
+                summary: Заявка при принятии команды и прошлая обычная заявка
+                value:
+                  items:
+                    - id: 0193c3f0-1a2b-7c3d-8e4f-5a6b7c8d9e01
+                      city_id: 7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d
+                      status: pending
+                      proposed_format: null
+                      proposed_pitch: null
+                      play_frequency: null
+                      contact_link: null
+                      note: null
+                      has_phone: false
+                      created_at: '2026-12-10T18:35:00Z'
+                      decided_at: null
+                      rejection_code: null
+                      comment: null
+                      team_handover:
+                        transfer_id: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+                        team_id: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                    - id: 0193a1c9-7f80-7d91-8a1b-2c3d4e5f6a78
+                      city_id: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                      status: rejected
+                      proposed_format: 6×6 по средам
+                      proposed_pitch: Динамо, искусственное поле
+                      play_frequency: раз в неделю
+                      contact_link: https://t.me/kosta_10
+                      note: Собираю ребят с работы третий год
+                      has_phone: true
+                      created_at: '2026-11-13T09:00:00Z'
+                      decided_at: '2026-11-14T10:20:00Z'
+                      rejection_code: insufficient_info
+                      comment: Расскажите, где и когда собираете игры
+                      team_handover: null
+                  next_cursor: null
       default:
         $ref: '../root.yaml#/components/responses/Problem'
 

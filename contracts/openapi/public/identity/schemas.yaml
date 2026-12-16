@@ -1565,6 +1565,22 @@ CaptainEligibility:
       nullable: true
       description: Когда закончится пауза после отказа (UTC) или null, если паузы нет
       example: null
+CaptainTeamHandover:
+  type: object
+  description: Передача капитанства команды, при принятии которой подана заявка (teams)
+  required: [transfer_id, team_id]
+  additionalProperties: false
+  properties:
+    transfer_id:
+      type: string
+      format: uuid
+      description: Id передачи капитанства
+      example: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды, которую принимает заявитель
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
 CaptainApplication:
   type: object
   description: Заявка в капитаны — как её видит заявитель
@@ -1582,6 +1598,7 @@ CaptainApplication:
     - decided_at
     - rejection_code
     - comment
+    - team_handover
   properties:
     id:
       type: string
@@ -1591,7 +1608,9 @@ CaptainApplication:
     city_id:
       type: string
       format: uuid
-      description: Город заявки — текущий город игрока на момент подачи
+      description: >-
+        Город заявки: обычно текущий город игрока на момент подачи; у заявки с `team_handover` — город команды (может
+        отличаться от вашего, смена города такую заявку не отзывает)
       example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
     status:
       $ref: '../root.yaml#/components/schemas/CaptainApplicationStatus'
@@ -1646,6 +1665,14 @@ CaptainApplication:
       nullable: true
       description: Комментарий модератора к решению или null
       example: null
+    team_handover:
+      type: object
+      nullable: true
+      description: >-
+        Заявка подана при принятии передачи капитанства команды (teams); название команды — `getTeam`; `null` —
+        обычная заявка
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/CaptainTeamHandover'
 Captaincy:
   type: object
   description: Капитанство игрока — экран «Стать капитаном»

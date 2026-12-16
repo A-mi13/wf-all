@@ -886,6 +886,8 @@ components:
       $ref: './identity/schemas.yaml#/CaptainPermit'
     CaptainEligibility:
       $ref: './identity/schemas.yaml#/CaptainEligibility'
+    CaptainTeamHandover:
+      $ref: './identity/schemas.yaml#/CaptainTeamHandover'
     CaptainApplication:
       $ref: './identity/schemas.yaml#/CaptainApplication'
     Captaincy:

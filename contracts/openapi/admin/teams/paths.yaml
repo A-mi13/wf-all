@@ -1,6 +1,6 @@
 # Операции модуля teams контракта admin (спека teams §7.2): список и карточка команды, очистка описания,
-# принудительное переименование и архив (часть 1); запросы «капитан пропал» и решения по ним (часть 2, план teams-2: до
-# реализации — 501 http.not_implemented, первая строка описания — «Ещё не построено»). Тег teams — реализует
+# принудительное переименование и архив (часть 1); запросы «капитан пропал» и решения по ним (часть 2, план teams-2;
+# до реализации — 501 http.not_implemented, список pendingTeams2 бэкенда). Тег teams — реализует
 # internal/teams/admin (встроен в internal/httpapi/admin.Server). Город команды не в пути: скоуп модератора (право
 # scoped) проверяет сценарий — команда чужого города — 404 teams.not_found. Решения требуют версию команды
 # (409 teams.version_conflict — «Данные устарели», перечитать).
@@ -231,9 +231,9 @@ captaincy-claims:
     x-error-codes: [validation.failed]
     summary: Запросы капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
-      Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал», старые первыми. Модератору — только его города.
+      Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал». Порядок: ожидающие (`pending`) — старые первыми;
+      решённые — по `decided_at`, новые первыми. Модератору — только его города: фильтр `city_id` или `team_id` вне
+      ваших городов — пустая страница.
 
       Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный.
     parameters:
@@ -252,6 +252,14 @@ captaincy-claims:
         schema:
           $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimStatus'
         example: pending
+      - name: team_id
+        in: query
+        required: false
+        description: Только запросы этой команды (карточка команды); без параметра — запросы всех команд
+        schema:
+          type: string
+          format: uuid
+        example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
       - $ref: '../root.yaml#/components/parameters/Cursor'
       - $ref: '../root.yaml#/components/parameters/Limit'
     responses:
@@ -275,8 +283,6 @@ captaincy-claim-approve:
     x-error-codes: [teams.not_found, teams.request_closed, teams.self_action, teams.transfer_exists]
     summary: Одобрить запрос капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
       станет, только подтвердив её в приложении. Ответ — запрос `approved`.
 
@@ -310,8 +316,6 @@ captaincy-claim-reject:
     x-error-codes: [teams.not_found, teams.request_closed, teams.self_action, validation.failed]
     summary: Отклонить запрос капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
 
       Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):

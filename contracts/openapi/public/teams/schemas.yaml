@@ -1346,7 +1346,8 @@ CaptaincyTransfer:
       nullable: true
       description: >-
         Почему передача failed — машинный код (application_withdrawn — заявку в капитаны отозвали; not_member,
-        captain_elsewhere_in_city, banned — условия при завершении); список открытый; null — не failed
+        captain_elsewhere_in_city, banned, restricted — условия при завершении; no_permit — допуск капитана отозвали
+        до завершения); список открытый; null — не failed
       example: null
     expires_at:
       type: string

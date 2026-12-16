@@ -13,7 +13,8 @@ captain-applications:
     summary: Очередь заявок в капитаны
     description: |
       Раздел «Капитаны»: заявки игроков с ником, городом, возрастом и стажем аккаунта. По умолчанию —
-      ожидающие решения (`status=pending`), старые сверху. Модератору — только заявки его городов:
+      ожидающие решения (`status=pending`): сначала поданные при принятии передачи команды (`team_handover` не `null`),
+      внутри каждой группы — старые сверху. Решённые и отозванные (другой `status`) — новые решения сверху. Модератору — только заявки его городов:
       заявок чужих городов в списке нет, фильтр `city_id` чужого города даёт пустую страницу.
       Владелец, админ и поддержка видят все города. Страницы по курсору; испорченный курсор — 400
       `validation.failed` по полю `query.cursor`.
@@ -45,6 +46,52 @@ captain-applications:
           application/json:
             schema:
               $ref: '../root.yaml#/components/schemas/IdentityCaptainApplicationPage'
+            examples:
+              with_team_handover:
+                summary: Заявка при принятии команды и обычная заявка
+                value:
+                  items:
+                    - id: 0193c3f0-1a2b-7c3d-8e4f-5a6b7c8d9e01
+                      user_id: 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+                      nickname: vova_9
+                      city_id: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                      age_years: 24
+                      account_age_days: 410
+                      status: pending
+                      proposed_format: null
+                      proposed_pitch: null
+                      play_frequency: null
+                      contact_link: null
+                      note: null
+                      has_phone: false
+                      created_at: '2026-12-10T18:35:00Z'
+                      decided_at: null
+                      decided_by_label: null
+                      rejection_code: null
+                      comment: null
+                      team_handover:
+                        transfer_id: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+                        team_id: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                    - id: 0193a1c9-7f80-7d91-8a1b-2c3d4e5f6a78
+                      user_id: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+                      nickname: kosta_10
+                      city_id: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                      age_years: 28
+                      account_age_days: 256
+                      status: pending
+                      proposed_format: 6×6 по средам
+                      proposed_pitch: Динамо, искусственное поле
+                      play_frequency: раз в неделю
+                      contact_link: https://t.me/kosta_10
+                      note: Собираю ребят с работы третий год
+                      has_phone: true
+                      created_at: '2026-11-13T09:00:00Z'
+                      decided_at: null
+                      decided_by_label: null
+                      rejection_code: null
+                      comment: null
+                      team_handover: null
+                  next_cursor: null
       default:
         $ref: '../root.yaml#/components/responses/Problem'
 
@@ -76,6 +123,49 @@ captain-application:
           application/json:
             schema:
               $ref: '../root.yaml#/components/schemas/IdentityCaptainApplicationCard'
+            examples:
+              with_team_handover:
+                summary: Заявка подана при принятии передачи капитанства команды
+                value:
+                  application:
+                    id: 0193c3f0-1a2b-7c3d-8e4f-5a6b7c8d9e01
+                    user_id: 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+                    nickname: vova_9
+                    city_id: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                    age_years: 24
+                    account_age_days: 410
+                    status: pending
+                    proposed_format: null
+                    proposed_pitch: null
+                    play_frequency: null
+                    contact_link: null
+                    note: null
+                    has_phone: false
+                    created_at: '2026-12-10T18:35:00Z'
+                    decided_at: null
+                    decided_by_label: null
+                    rejection_code: null
+                    comment: null
+                    team_handover:
+                      transfer_id: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+                      team_id: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                  applicant:
+                    user_id: 0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d01
+                    nickname: vova_9
+                    city_id: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                    age_years: 24
+                    account_age_days: 410
+                  checks:
+                    - check: age
+                      state: ok
+                    - check: restrictions
+                      state: ok
+                    - check: profile
+                      state: ok
+                    - check: captaincy
+                      state: ok
+                  history: []
+                  linked_accounts: 0
       default:
         $ref: '../root.yaml#/components/responses/Problem'
 

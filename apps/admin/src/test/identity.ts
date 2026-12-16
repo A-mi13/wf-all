@@ -65,6 +65,7 @@ export function captainApplication(over: Partial<Application> = {}): Application
     decided_by_label: null,
     rejection_code: null,
     comment: null,
+    team_handover: null,
     ...over,
   };
 }

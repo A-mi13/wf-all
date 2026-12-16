@@ -1505,7 +1505,8 @@ export interface paths {
         /**
          * Очередь заявок в капитаны
          * @description Раздел «Капитаны»: заявки игроков с ником, городом, возрастом и стажем аккаунта. По умолчанию —
-         *     ожидающие решения (`status=pending`), старые сверху. Модератору — только заявки его городов:
+         *     ожидающие решения (`status=pending`): сначала поданные при принятии передачи команды (`team_handover` не `null`),
+         *     внутри каждой группы — старые сверху. Решённые и отозванные (другой `status`) — новые решения сверху. Модератору — только заявки его городов:
          *     заявок чужих городов в списке нет, фильтр `city_id` чужого города даёт пустую страницу.
          *     Владелец, админ и поддержка видят все города. Страницы по курсору; испорченный курсор — 400
          *     `validation.failed` по полю `query.cursor`.
@@ -2391,9 +2392,9 @@ export interface paths {
         };
         /**
          * Запросы капитанства
-         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
-         *
-         *     Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал», старые первыми. Модератору — только его города.
+         * @description Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал». Порядок: ожидающие (`pending`) — старые первыми;
+         *     решённые — по `decided_at`, новые первыми. Модератору — только его города: фильтр `city_id` или `team_id` вне
+         *     ваших городов — пустая страница.
          *
          *     Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный.
          */
@@ -2417,9 +2418,7 @@ export interface paths {
         put?: never;
         /**
          * Одобрить запрос капитанства
-         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
-         *
-         *     Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
+         * @description Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
          *     станет, только подтвердив её в приложении. Ответ — запрос `approved`.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
@@ -2446,9 +2445,7 @@ export interface paths {
         put?: never;
         /**
          * Отклонить запрос капитанства
-         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
-         *
-         *     Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
+         * @description Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — запроса нет или команда в чужом для модератора городе.
@@ -4267,6 +4264,21 @@ export interface components {
          * @enum {string}
          */
         IdentityAuthMethodKind: "apple" | "google" | "passkeys";
+        /** @description Передача капитанства команды, при принятии которой подана заявка (teams) */
+        IdentityCaptainTeamHandover: {
+            /**
+             * Format: uuid
+             * @description Id передачи капитанства
+             * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+             */
+            transfer_id: string;
+            /**
+             * Format: uuid
+             * @description Id команды, которую принимает заявитель
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+        };
         /** @description Заявка в капитаны — строка очереди и решённая заявка */
         IdentityCaptainApplication: {
             /**
@@ -4357,10 +4369,12 @@ export interface components {
              * @example null
              */
             comment: string | null;
+            /** @description Заявка подана при принятии передачи капитанства команды (teams); название команды — `getTeam`; `null` — обычная заявка */
+            team_handover: components["schemas"]["IdentityCaptainTeamHandover"] | null;
         };
         /** @description Страница очереди заявок */
         IdentityCaptainApplicationPage: {
-            /** @description Заявки страницы (по умолчанию — старые сверху) */
+            /** @description Заявки страницы: ожидающие — сначала с `team_handover`, внутри групп старые сверху; решённые — новые решения сверху */
             items: components["schemas"]["IdentityCaptainApplication"][];
             /**
              * @description Курсор следующей страницы; null — страниц больше нет
@@ -6141,7 +6155,7 @@ export interface components {
         };
         /** @description Страница запросов «капитан пропал» */
         AdminCaptaincyClaimPage: {
-            /** @description Запросы, старые первыми */
+            /** @description Запросы страницы — ожидающие старые первыми, решённые по `decided_at` новые первыми */
             items: components["schemas"]["AdminCaptaincyClaim"][];
             /**
              * @description Курсор следующей страницы; null — страниц больше нет
@@ -9820,6 +9834,11 @@ export interface operations {
                  * @example pending
                  */
                 status?: components["schemas"]["TeamCaptaincyClaimStatus"];
+                /**
+                 * @description Только запросы этой команды (карточка команды); без параметра — запросы всех команд
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                team_id?: string;
                 /**
                  * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
                  * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0

@@ -1,5 +1,6 @@
-// Контракт модуля teams (спека teams §6, §7.1–§7.2, §8; план teams 1, Task 2, R1, R4–R6, R13, R15, R19, R20): операции
-// public (33 части 1 + 10 части 2) и admin (5 + 3) — пути, тег, ответы, классы лимитов, коды, Idempotency-Key, кэш;
+// Контракт модуля teams (спека teams §6, §7.1–§7.2, §8; план teams 1, Task 2, R1, R4–R6, R13, R15, R19, R20; план
+// teams 2, Task 2, R15, R17, R19): операции public (43) и admin (8), все построены — пути, тег, ответы, классы лимитов,
+// коды, Idempotency-Key, кэш;
 // ключевые схемы (без людей в превью, без возраста нигде, перечисления и их копии в admin). Проверяется собранный бандл.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -30,7 +31,7 @@ const PART2 = 'Ещё не построено (план teams-2): 501 http.not_i
 const V = 'validation.failed';
 const t = (...names) => names.map((n) => (n.includes('.') ? n : `teams.${n}`)).sort();
 
-// operationId → [метод, путь, статусы 2xx, схема ответа (null — без тела), класс лимита, коды, часть]
+// operationId → [метод, путь, статусы 2xx, схема ответа (null — без тела), класс лимита, коды]
 const PUBLIC = {
   createTeam: [
     'post',
@@ -48,10 +49,9 @@ const PUBLIC = {
       'consent_outdated',
       V,
     ),
-    1,
   ],
-  getTeam: ['get', '/v1/teams/{teamId}', ['200'], 'Team', undefined, t('not_found'), 1],
-  getTeamBySlug: ['get', '/v1/teams/by-slug/{slug}', ['200'], 'Team', undefined, t('not_found'), 1],
+  getTeam: ['get', '/v1/teams/{teamId}', ['200'], 'Team', undefined, t('not_found')],
+  getTeamBySlug: ['get', '/v1/teams/by-slug/{slug}', ['200'], 'Team', undefined, t('not_found')],
   getTeamCaptainConsent: [
     'get',
     '/v1/teams/captain-consent',
@@ -59,7 +59,6 @@ const PUBLIC = {
     'TeamCaptainConsent',
     undefined,
     [],
-    1,
   ],
   updateTeam: [
     'put',
@@ -76,7 +75,6 @@ const PUBLIC = {
       'team_not_active',
       V,
     ),
-    1,
   ],
   renameTeam: [
     'post',
@@ -93,7 +91,6 @@ const PUBLIC = {
       'team_not_active',
       V,
     ),
-    1,
   ],
   disbandTeam: [
     'post',
@@ -102,19 +99,10 @@ const PUBLIC = {
     'Team',
     'team_write',
     t('not_found', 'forbidden_role', 'version_conflict', 'team_not_active', V),
-    1,
   ],
-  listCityTeams: [
-    'get',
-    '/v1/cities/{cityId}/teams',
-    ['200'],
-    'TeamSummaryPage',
-    undefined,
-    [V],
-    1,
-  ],
-  listMyTeams: ['get', '/v1/me/teams', ['200'], 'TeamSummaryList', undefined, [], 1],
-  listMyTeamHistory: ['get', '/v1/me/team-history', ['200'], 'TeamHistoryPage', undefined, [V], 1],
+  listCityTeams: ['get', '/v1/cities/{cityId}/teams', ['200'], 'TeamSummaryPage', undefined, [V]],
+  listMyTeams: ['get', '/v1/me/teams', ['200'], 'TeamSummaryList', undefined, []],
+  listMyTeamHistory: ['get', '/v1/me/team-history', ['200'], 'TeamHistoryPage', undefined, [V]],
   getTeamMembers: [
     'get',
     '/v1/teams/{teamId}/members',
@@ -122,7 +110,6 @@ const PUBLIC = {
     'TeamMembers',
     undefined,
     t('not_found'),
-    1,
   ],
   setTeamCaptainVisibility: [
     'put',
@@ -131,7 +118,6 @@ const PUBLIC = {
     'Team',
     'team_write',
     t('not_found', 'forbidden_role', 'consent_outdated', 'team_not_active', V),
-    1,
   ],
   updateTeamMember: [
     'put',
@@ -140,7 +126,6 @@ const PUBLIC = {
     'TeamMemberView',
     'team_manage',
     t('not_found', 'forbidden_role', 'shirt_number_taken', 'team_not_active', V),
-    1,
   ],
   removeTeamMember: [
     'post',
@@ -149,7 +134,6 @@ const PUBLIC = {
     null,
     'team_manage',
     t('not_found', 'forbidden_role', 'team_not_active', V),
-    1,
   ],
   leaveTeam: [
     'post',
@@ -158,7 +142,6 @@ const PUBLIC = {
     null,
     'team_join',
     t('not_found', 'captain_cannot_leave'),
-    1,
   ],
   setTeamViceCaptain: [
     'put',
@@ -167,7 +150,6 @@ const PUBLIC = {
     'Team',
     'team_manage',
     t('not_found', 'forbidden_role', 'version_conflict', 'team_not_active', V),
-    1,
   ],
   issueTeamInviteLink: [
     'post',
@@ -176,7 +158,6 @@ const PUBLIC = {
     'TeamInviteLink',
     'team_invite',
     t('not_found', 'forbidden_role', 'team_not_active', V),
-    1,
   ],
   getTeamInviteLink: [
     'get',
@@ -185,7 +166,6 @@ const PUBLIC = {
     'TeamInviteLink',
     undefined,
     t('not_found', 'forbidden_role', 'invite_invalid'),
-    1,
   ],
   revokeTeamInviteLink: [
     'delete',
@@ -194,7 +174,6 @@ const PUBLIC = {
     null,
     'team_invite',
     t('not_found', 'forbidden_role'),
-    1,
   ],
   previewTeamInvite: [
     'get',
@@ -203,7 +182,6 @@ const PUBLIC = {
     'TeamInvitePreview',
     'team_invite_preview',
     t('invite_invalid', V),
-    1,
   ],
   joinTeamByInvite: [
     'post',
@@ -220,7 +198,6 @@ const PUBLIC = {
       'team_not_active',
       V,
     ),
-    1,
   ],
   inviteToTeam: [
     'post',
@@ -240,7 +217,6 @@ const PUBLIC = {
       'feature_disabled',
       V,
     ),
-    1,
   ],
   listTeamInvitations: [
     'get',
@@ -249,7 +225,6 @@ const PUBLIC = {
     'TeamInvitationPage',
     undefined,
     t('not_found', 'forbidden_role', V),
-    1,
   ],
   cancelTeamInvitation: [
     'post',
@@ -258,7 +233,6 @@ const PUBLIC = {
     'TeamInvitation',
     'team_invite',
     t('not_found', 'forbidden_role', 'request_closed'),
-    1,
   ],
   listMyTeamInvitations: [
     'get',
@@ -267,7 +241,6 @@ const PUBLIC = {
     'TeamInvitationPage',
     undefined,
     [V],
-    1,
   ],
   acceptTeamInvitation: [
     'post',
@@ -276,7 +249,6 @@ const PUBLIC = {
     'TeamMembership',
     'team_join',
     t('not_found', 'request_closed', 'join_ineligible', 'roster_full', 'feature_disabled'),
-    1,
   ],
   declineTeamInvitation: [
     'post',
@@ -285,7 +257,6 @@ const PUBLIC = {
     'TeamInvitation',
     'team_join',
     t('not_found', 'request_closed'),
-    1,
   ],
   requestToJoinTeam: [
     'post',
@@ -303,7 +274,6 @@ const PUBLIC = {
       'feature_disabled',
       V,
     ),
-    1,
   ],
   listTeamJoinRequests: [
     'get',
@@ -312,7 +282,6 @@ const PUBLIC = {
     'TeamJoinRequestPage',
     undefined,
     t('not_found', 'forbidden_role', V),
-    1,
   ],
   acceptTeamJoinRequest: [
     'post',
@@ -328,7 +297,6 @@ const PUBLIC = {
       'roster_full',
       'feature_disabled',
     ),
-    1,
   ],
   declineTeamJoinRequest: [
     'post',
@@ -337,7 +305,6 @@ const PUBLIC = {
     'TeamJoinRequest',
     'team_manage',
     t('not_found', 'forbidden_role', 'request_closed', V),
-    1,
   ],
   listMyTeamJoinRequests: [
     'get',
@@ -346,7 +313,6 @@ const PUBLIC = {
     'TeamJoinRequestPage',
     undefined,
     [V],
-    1,
   ],
   withdrawTeamJoinRequest: [
     'post',
@@ -355,7 +321,6 @@ const PUBLIC = {
     'TeamJoinRequest',
     'team_join',
     t('not_found', 'request_closed'),
-    1,
   ],
   // часть 2 (план teams-2): в контракте с плана 1, до реализации — 501
   startCaptaincyTransfer: [
@@ -365,7 +330,6 @@ const PUBLIC = {
     'CaptaincyTransfer',
     'team_write',
     t('not_found', 'forbidden_role', 'transfer_exists', 'team_not_active', V),
-    2,
   ],
   cancelCaptaincyTransfer: [
     'post',
@@ -374,7 +338,6 @@ const PUBLIC = {
     'CaptaincyTransfer',
     'team_write',
     t('not_found', 'forbidden_role', 'transfer_closed'),
-    2,
   ],
   acceptCaptaincyTransfer: [
     'post',
@@ -383,7 +346,6 @@ const PUBLIC = {
     'CaptaincyTransfer',
     'team_join',
     t('not_found', 'transfer_closed', 'handover_ineligible', 'consent_outdated', V),
-    2,
   ],
   declineCaptaincyTransfer: [
     'post',
@@ -392,7 +354,6 @@ const PUBLIC = {
     'CaptaincyTransfer',
     'team_join',
     t('not_found', 'transfer_closed'),
-    2,
   ],
   getTeamCaptaincy: [
     'get',
@@ -401,7 +362,6 @@ const PUBLIC = {
     'TeamCaptaincy',
     undefined,
     t('not_found', 'forbidden_role'),
-    2,
   ],
   claimTeamCaptaincy: [
     'post',
@@ -410,7 +370,6 @@ const PUBLIC = {
     'TeamCaptaincyClaim',
     'team_write',
     t('not_found', 'forbidden_role', 'claim_not_allowed', 'claim_exists', 'consent_outdated', V),
-    2,
   ],
   withdrawTeamCaptaincyClaim: [
     'post',
@@ -419,7 +378,6 @@ const PUBLIC = {
     'TeamCaptaincyClaim',
     'team_write',
     t('not_found', 'request_closed'),
-    2,
   ],
   resumeTeam: [
     'post',
@@ -428,7 +386,6 @@ const PUBLIC = {
     'Team',
     'team_write',
     t('not_found', 'forbidden_role', 'team_not_active'),
-    2,
   ],
   previewCityChange: [
     'get',
@@ -437,7 +394,6 @@ const PUBLIC = {
     'CityChangePreview',
     undefined,
     [V],
-    2,
   ],
   changeMyCity: [
     'patch',
@@ -446,21 +402,19 @@ const PUBLIC = {
     'Me',
     'team_write',
     t('city_change_needs_choices', 'choice_unavailable', V),
-    2,
   ],
 };
 
 const pubOps = opsOf(pub);
 
-test('public: операции тега teams — ровно 33 части 1 и 10 части 2 (спека §6.2)', () => {
+test('public: операции тега teams — ровно 43, все построены (спека §6.2; план teams 2)', () => {
   const tagged = operations(pub).filter((o) => o.op.tags?.includes('teams'));
   assert.equal(Object.keys(PUBLIC).length, 43);
-  assert.equal(Object.values(PUBLIC).filter((r) => r[6] === 1).length, 33);
   assert.deepEqual(tagged.map((o) => o.op.operationId).sort(), Object.keys(PUBLIC).sort());
   assert.ok(pub.tags.find((x) => x.name === 'teams')?.description, 'тег teams в корне public');
 });
 
-for (const [id, [verb, path, statuses, ok, rate, codes, part]] of Object.entries(PUBLIC)) {
+for (const [id, [verb, path, statuses, ok, rate, codes]] of Object.entries(PUBLIC)) {
   test(`public ${id}: ${verb.toUpperCase()} ${path}`, () => {
     const o = pubOps.get(id);
     assert.ok(o, `нет операции ${id}`);
@@ -484,7 +438,7 @@ for (const [id, [verb, path, statuses, ok, rate, codes, part]] of Object.entries
     assert.equal(key, verb !== 'get', `${id}: Idempotency-Key у мутаций`);
     if (id === 'previewTeamInvite') assert.deepEqual(o.op.security, [], `${id}: анонимно`);
     else assert.equal(o.op.security, undefined, `${id}: с сессией игрока`);
-    assert.equal(o.op.description.startsWith(PART2), part === 2, `${id}: пометка части 2`);
+    assert.ok(!o.op.description.startsWith(PART2), `${id}: пометки «Ещё не построено» нет`);
   });
 }
 
@@ -987,17 +941,16 @@ test('MatchFormat в модуле не продублирован — поля �
 const READ = 'teams.teams.read';
 const MOD = 'teams.teams.moderate';
 const DECIDE = 'teams.captaincy.decide';
-// operationId → [метод, путь, x-permission, схема ответа, коды, часть]
+// operationId → [метод, путь, x-permission, схема ответа, коды]
 const ADMIN = {
-  listTeams: ['get', '/v1/teams', READ, 'AdminTeamPage', [V], 1],
-  getTeam: ['get', '/v1/teams/{teamId}', READ, 'AdminTeam', t('not_found'), 1],
+  listTeams: ['get', '/v1/teams', READ, 'AdminTeamPage', [V]],
+  getTeam: ['get', '/v1/teams/{teamId}', READ, 'AdminTeam', t('not_found')],
   clearTeamDescription: [
     'post',
     '/v1/teams/{teamId}/clear-description',
     MOD,
     'AdminTeam',
     t('not_found', 'self_action', 'version_conflict', V),
-    1,
   ],
   forceRenameTeam: [
     'post',
@@ -1005,7 +958,6 @@ const ADMIN = {
     MOD,
     'AdminTeam',
     t('not_found', 'self_action', 'version_conflict', 'name_taken', V),
-    1,
   ],
   archiveTeam: [
     'post',
@@ -1013,16 +965,14 @@ const ADMIN = {
     MOD,
     'AdminTeam',
     t('not_found', 'self_action', 'version_conflict', V),
-    1,
   ],
-  listCaptaincyClaims: ['get', '/v1/captaincy-claims', READ, 'AdminCaptaincyClaimPage', [V], 2],
+  listCaptaincyClaims: ['get', '/v1/captaincy-claims', READ, 'AdminCaptaincyClaimPage', [V]],
   approveCaptaincyClaim: [
     'post',
     '/v1/captaincy-claims/{claimId}/approve',
     DECIDE,
     'AdminCaptaincyClaim',
     t('not_found', 'request_closed', 'self_action', 'transfer_exists'),
-    2,
   ],
   rejectCaptaincyClaim: [
     'post',
@@ -1030,20 +980,19 @@ const ADMIN = {
     DECIDE,
     'AdminCaptaincyClaim',
     t('not_found', 'request_closed', 'self_action', V),
-    2,
   ],
 };
 
 const admOps = opsOf(adm);
 
-test('admin: операции тега teams — ровно спека §7.2 (5 + 3)', () => {
+test('admin: операции тега teams — ровно спека §7.2 (8), все построены', () => {
   const tagged = operations(adm).filter((o) => o.op.tags?.includes('teams'));
   assert.equal(Object.keys(ADMIN).length, 8);
   assert.deepEqual(tagged.map((o) => o.op.operationId).sort(), Object.keys(ADMIN).sort());
   assert.ok(adm.tags.find((x) => x.name === 'teams')?.description, 'тег teams в корне admin');
 });
 
-for (const [id, [verb, path, perm, ok, codes, part]] of Object.entries(ADMIN)) {
+for (const [id, [verb, path, perm, ok, codes]] of Object.entries(ADMIN)) {
   test(`admin ${id}: ${verb.toUpperCase()} ${path}, ${perm}`, () => {
     const o = admOps.get(id);
     assert.ok(o, `нет операции ${id}`);
@@ -1065,7 +1014,7 @@ for (const [id, [verb, path, perm, ok, codes, part]] of Object.entries(ADMIN)) {
       .map((p) => p.name)
       .sort();
     assert.deepEqual(hdr, verb === 'get' ? [] : ['Idempotency-Key', 'X-WF-Admin'], id);
-    assert.equal(o.op.description.startsWith(PART2), part === 2, `${id}: пометка части 2`);
+    assert.ok(!o.op.description.startsWith(PART2), `${id}: пометки «Ещё не построено» нет`);
   });
 }
 
@@ -1080,6 +1029,49 @@ test('admin listTeams: city_id, q, status, курсор, limit ≤ 100', () => {
   assert.deepEqual(Object.keys(p).sort(), ['city_id', 'cursor', 'limit', 'q', 'status']);
   assert.equal(p.limit.schema.maximum, 100);
   assert.equal(refName(p.status.schema), 'TeamStatus');
+});
+
+test('admin listCaptaincyClaims (R17): city_id, status, team_id (uuid, не обязателен), курсор, limit', () => {
+  const p = Object.fromEntries(
+    paramsOf(adm, admOps.get('listCaptaincyClaims')).map((x) => [x.name, x]),
+  );
+  assert.deepEqual(Object.keys(p).sort(), ['city_id', 'cursor', 'limit', 'status', 'team_id']);
+  assert.equal(p.team_id.in, 'query');
+  assert.equal(p.team_id.required, false);
+  assert.equal(p.team_id.schema.format, 'uuid');
+  assert.match(p.team_id.example, /^[0-9a-f-]{36}$/);
+  assert.match(p.team_id.description, /карточка команды/);
+  const d = admOps.get('listCaptaincyClaims').op.description;
+  const flat = d.replace(/\s+/g, ' ');
+  assert.match(
+    flat,
+    /ожидающие \(`pending`\) — старые первыми; решённые — по `decided_at`, новые первыми/,
+  );
+  assert.match(flat, /`city_id` или `team_id` вне ваших городов — пустая страница/);
+});
+
+test('public CaptaincyTransfer.failure_code (R15): описание называет все 6 кодов', () => {
+  const d = pub.components.schemas.CaptaincyTransfer.properties.failure_code.description;
+  for (const c of [
+    'application_withdrawn',
+    'not_member',
+    'captain_elsewhere_in_city',
+    'banned',
+    'restricted',
+    'no_permit',
+  ]) {
+    assert.ok(d.includes(c), c);
+  }
+});
+
+test('public changeMyCity (R19): 422 по body.captaincy_choices и 409 без списка — перечитать preview', () => {
+  const d = pubOps.get('changeMyCity').op.description;
+  assert.match(d, /422 `validation\.failed` по `body\.captaincy_choices`/);
+  assert.match(
+    d,
+    /city_change_needs_choices` — [^\n]*\n[^\n]*без списка команд — перечитайте `previewCityChange`/,
+  );
+  assert.match(d, /Тот же город — `200` без изменений, ответы не нужны/);
 });
 
 test('admin AdminTeam (R16): состав без возраста, история slug, счётчики; тела решений с причиной', () => {

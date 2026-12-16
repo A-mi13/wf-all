@@ -1,6 +1,6 @@
 # Операции модуля teams публичного контракта (спека teams §6.2): команды, состав, ссылка-приглашение, приглашения по
 # нику, заявки, вице-капитан (часть 1) и капитанство — передача, «капитан пропал», пауза, смена города (часть 2, план
-# teams-2: до реализации операция отвечает 501 http.not_implemented, первая строка описания — «Ещё не построено»).
+# teams-2; пока сценарий не реализован, сервер отвечает 501 http.not_implemented — список pendingTeams2 бэкенда).
 # Тег teams — реализует internal/teams/httpapi (встроен в internal/httpapi/public.Server). Все операции — с сессией
 # игрока, кроме превью ссылки (previewTeamInvite, security: []). Cache-Control — у каждого ответа с телом: код ссылки —
 # no-store, прочее — private, no-store. Несуществующая команда и чужое обращение — один 404 teams.not_found.
@@ -1356,8 +1356,6 @@ team-captaincy-transfers:
       - validation.failed
     summary: Начать передачу капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Капитан предлагает капитанство активному члену состава (§3.10, Р33): открытая передача на команду одна, срок — 7
       дней, отменяет инициатор. Команда работает с прежним капитаном до подтверждения. Ответ — передача `pending`.
 
@@ -1398,8 +1396,6 @@ captaincy-transfer-cancel:
     x-error-codes: [teams.not_found, teams.forbidden_role, teams.transfer_closed]
     summary: Отменить передачу капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Капитан отменяет открытую передачу — `pending` или `awaiting_permit` (Р51: пометка заявки в капитаны снимается).
       Ответ — передача `cancelled`.
 
@@ -1436,8 +1432,6 @@ captaincy-transfer-accept:
       - validation.failed
     summary: Принять капитанство
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Принимающий подтверждает передачу (§3.10, П3, Р53): может стать капитаном (живой допуск в городе команды, не
       капитан другой неархивной команды там, не заблокирован) — роль переходит сразу (`accepted`); допуска нет —
       передача `awaiting_permit` и заявка в капитаны в городе команды с пометкой «принимает команду» (Р42), команду
@@ -1482,8 +1476,6 @@ captaincy-transfer-decline:
     x-error-codes: [teams.not_found, teams.transfer_closed]
     summary: Отказаться от капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Принимающий отказывается от открытой передачи (`declined`). Ответ — передача после отказа.
 
       Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
@@ -1512,8 +1504,6 @@ team-captaincy:
     x-error-codes: [teams.not_found, teams.forbidden_role]
     summary: Капитанство команды
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Открытая передача (в том числе `awaiting_permit`) и открытый запрос «капитан пропал» команды — для членов
       состава (§6.2, §10.5). Нет открытых — `null` в поле.
 
@@ -1549,8 +1539,6 @@ team-captaincy-claims:
       - validation.failed
     summary: Запросить капитанство («капитан пропал»)
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Вице (или любой активный член, если вице нет) просит модератора города передать ему капитанство (§3.12, Р35):
       команда на паузе `captain_banned`, `captain_deleted` или `captain_permit_revoked` (основание `team_paused`) или
       капитан не заходил больше 60 дней (основание `captain_inactive`). Открытый запрос на команду один. Одобрение
@@ -1594,8 +1582,6 @@ team-captaincy-claim-withdraw:
     x-error-codes: [teams.not_found, teams.request_closed]
     summary: Отозвать запрос капитанства
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Заявитель отзывает свой открытый запрос «капитан пропал» (`withdrawn`). Ответ — запрос после отзыва.
 
       Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
@@ -1625,8 +1611,6 @@ team-resume:
     x-error-codes: [teams.not_found, teams.forbidden_role, teams.team_not_active]
     summary: Снять паузу команды
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Капитан снимает паузу, которую выбрал сам при смене города (`captain_away`, §3.11, Р44). Статус пересчитывается
       из текущих фактов (Р49): другая причина паузы остаётся — команда остаётся `paused` с ней; без паузы — `200` с
       текущим состоянием. Ответ — карточка команды.
@@ -1658,8 +1642,6 @@ me-city-change-preview:
     x-error-codes: [validation.failed]
     summary: Что будет с командами при смене города
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Перед сменой города (§3.14, Р36): команды, где вы капитан в текущем городе, и для каждой — есть ли вице и может
       ли он стать капитаном (`vice.available`, функция Р53). `choices_required: true` — `changeMyCity` потребует ответ
       на каждую такую команду. Тот же город — пустой список.
@@ -1695,17 +1677,19 @@ me-city:
     x-error-codes: [teams.city_change_needs_choices, teams.choice_unavailable, validation.failed]
     summary: Сменить свой город
     description: |
-      Ещё не построено (план teams-2): 501 http.not_implemented.
-
       Игрок меняет свой город (§3.14, спека бэкенда §4.3): на каждую команду, где он капитан в текущем городе, — ответ
       `stay_remote` (ничего), `transfer_to_vice` (вице становится капитаном; вице без живого согласия показан скрытым,
       Р43) или `pause` (команда на паузе `captain_away`). Вице и рядовой член не спрашиваются. Открытая заявка в
-      капитаны прежнего города отзывается. Ответ — аккаунт `Me` с новым городом.
+      капитаны прежнего города отзывается (кроме заявки с `team_handover` — она подана в город команды). Ответ —
+      аккаунт `Me` с новым городом. Тот же город — `200` без изменений, ответы не нужны.
 
       Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
-      - 409 `teams.city_change_needs_choices` — ответов не на все команды: перечитайте `previewCityChange`.
+      - 409 `teams.city_change_needs_choices` — ответов не на все команды (и на ту, где вы стали капитаном после
+        превью); без списка команд — перечитайте `previewCityChange`.
       - 409 `teams.choice_unavailable` — `transfer_to_vice`, а вице нет или он не может стать капитаном.
       - 422 `validation.failed` по `body.city_id` — города нет или его страна выключена.
+      - 422 `validation.failed` по `body.captaincy_choices` — лишний `team_id` (вы не капитан этой команды в текущем
+        городе) или повторный `team_id`.
     parameters:
       - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
     requestBody:
