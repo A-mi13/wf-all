@@ -205,7 +205,8 @@
 (`role_assignments`) — одна модель: одобрение пишет обе таблицы одной транзакцией. Поэтому таблица переходит к
 `identity`, а пара `teams → identity/intx.GrantRoleInTx` из §4.4 спеки бэкенда не нужна. Испытательный срок остаётся
 свойством допуска: `captain_applications.is_probationary` читает `teams` через представление
-`identity_read_captain_permits` (§5.6); как и когда срок снимается — спека `teams`. Черновое право
+`identity_read_captain_permits` (§5.6); снимает срок `results` позже («до 3 матчей»), `teams` его только читает
+(спека teams Р15). Черновое право
 `teams.captains.approve` заменяется правами `identity.captain_applications.*` (§7.2).
 
 ## 3. Сценарии
@@ -561,8 +562,10 @@ deletion_restore`) → прежний статус из `status_before_deletion`
 3. Причины (открытый enum `CaptainIneligibility`): `too_young`, `restricted`, `profile_incomplete` (порт `players`),
    `captain_elsewhere_in_city` (порт `teams`), `already_permitted`, `checks_unavailable` (порт не подключён — модуль
    ещё не построен: до модулей `players` и `teams` порты подключены реализацией «недоступно», заявку подать нельзя,
-   честно, а не в обход правила — решение контроллера 13.11, К1, §10.3; с плана players порт `players` настоящий,
-   «недоступно» — только `teams.city_captaincy`).
+   честно, а не в обход правила — решение контроллера 13.11, К1, §10.3; с плана players порт `players` настоящий;
+   с плана teams 1 настоящий и порт `teams.city_captaincy` — `captain_elsewhere_in_city` выдаёт модуль `teams`, в
+   прод-сборках «недоступно» больше нет. `checks_unavailable` остаётся защитой сборки без портов и ответом, когда
+   возраст проверить нельзя: города заявки нет, страна выключена или у города битый часовой пояс (`evaluateCaptaincy`)).
 4. `withdrawCaptainApplication {applicationId}` — только `pending`; иначе `409 identity.application_closed`.
 5. `listMyCaptainApplications` — история (решения, код причины, комментарий модератора).
 6. Модератор (§7): одобрить — допуск `role_assignments (captain, city)` и заявка `approved` одной транзакцией, условия
@@ -571,7 +574,8 @@ deletion_restore`) → прежний статус из `status_before_deletion`
 7. Повторная подача после отказа — не раньше 7 дней после решения (решение контроллера 13.11, В3); раньше →
    `409 identity.application_cooldown {available_at}`; одна открытая заявка на город. Отзыв своей заявки паузы не
    ставит. `getMyCaptaincy.eligibility` показывает `available_at`.
-8. Испытательный срок — `is_probationary = true` у одобренной заявки; снимает `teams` (спека `teams`).
+8. Испытательный срок — `is_probationary = true` у одобренной заявки; снимает `results` позже, `teams` только читает
+   (спека teams Р15).
 
 Уточнения плана I-4 (§0.2):
 
@@ -1458,8 +1462,8 @@ Payload — только идентификаторы, `v = 1`, без почт�
 | `identity.ban_expired` (план I-4, R12) | `system` | user | бан истёк в чистке или при отмене удаления |
 | `identity.city_changed` (план I-4) | игрок | user | смена города через `ChangeCityInTx` |
 
-`RevokeRoleInTx` и `SetRestrictionsInTx` аудит не пишут — запись своего действия делает вызывающий (`teams`,
-`moderation`); исключение — смена города: её автор — сам игрок, запись пишет `ChangeCityInTx`.
+`RevokeRoleInTx` и `SetRestrictionsInTx` аудит не пишут — запись своего действия делает вызывающий (`moderation`;
+`teams` допуски не отзывает — спека teams Р41); исключение — смена города: её автор — сам игрок, запись пишет `ChangeCityInTx`.
 
 `security_events` — журнал безопасности аккаунта (виды: `signup`, `login`, `login_failed`, `new_device`,
 `refresh_reuse`, `password_changed`, `password_reset`, `email_changed`, `mfa_*`, `recovery_code_used`, `identity_*`,
@@ -1572,11 +1576,14 @@ Payload — только идентификаторы, `v = 1`, без почт�
 
 | Метод | Вызывающий | Что |
 | --- | --- | --- |
-| `RevokeRoleInTx(ctx, tx, userID, cityID, by RevokeBy, reason)` | `teams`, `moderation` | отзыв допуска капитана; событие `captain_permit_revoked` |
+| `RevokeRoleInTx(ctx, tx, userID, cityID, by RevokeBy, reason)` | `moderation` (`teams` допуски не отзывает никогда — спека teams Р41, §1.5) | отзыв допуска капитана; событие `captain_permit_revoked` |
 | `SetRestrictionsInTx(ctx, tx, userID, RestrictionsChange) (RestrictionsResult, error)` | `moderation` (спека `moderation`; в этом этапе только интерфейс и реализация с тестами, вызовов из admin-api нет — решение контроллера 13.11, К2) | статус (`active\|suspended\|banned`) и ограничения возможностей; бан отзывает все сессии; событие `restrictions_changed` |
-| `ChangeCityInTx(ctx, tx, userID, cityID)` | `teams` | смена города; событие `city_changed` |
+| `ChangeCityInTx(ctx, tx, userID, cityID)` | `teams` (план teams 2) | смена города; событие `city_changed` |
+| `SubmitHandoverApplicationInTx(tx, userID, cityID, transferID)` | `teams` (план teams 2, спека teams §10.5) | заявка в капитаны «принимает команду» в **городе команды** (параметр, Р42) с пометкой `team_handover`; условия — для этого города; уже есть открытая заявка — она получает пометку; смена города игроком такую заявку не отзывает |
+| `ClearHandoverInTx(tx, applicationID)` | `teams` (план teams 2) | снять пометку `team_handover` при отмене или неудаче передачи, роспуске и архиве команды |
 
-`GrantRoleInTx` из §4.4 удаляется (одобрение — внутри identity, §2.3). Страж §12.3 сверяет пары.
+`GrantRoleInTx` из §4.4 удаляется (одобрение — внутри identity, §2.3). Страж §12.3 сверяет пары. `teams` вызывает
+`identity/intx` только после своих замков (порядок «`teams` → `users`», спека teams §3.16, спека бэкенда §4.4).
 
 Реализация плана I-4 (`identity/intx`, сборка `intx.New(Deps{Pool, Clock, Geo, River, Log})`; вызывающих пока нет,
 кроме тестов):
@@ -1619,7 +1626,11 @@ players (R6):** прод-сборка (`cmd/api/captaincy_prod.go`, `cmd/admin-a
 `players.ProfileCompleteCheck()` — реальная проверка `players.profile_complete` (нет строки профиля или основной
 позиции → `profile_incomplete`), — и «недоступно» для `teams.city_captaincy` до модуля `teams`: заявка по-прежнему не
 проходит целиком. Страж `TestCaptainChecksProdBuild` (оба бинарника) проверяет `players.profile_complete` на транзакции
-тестовой базы, `teams.city_captaincy` — «недоступно»; сборка `wf_e2e` — без изменений. Импорта identity → players/teams нет — archtest не нарушается. Стражи: сборка
+тестовой базы, `teams.city_captaincy` — «недоступно»; сборка `wf_e2e` — без изменений. **С плана teams 1 (Task 8):**
+прод-сборки подключают и `teams.CityCaptaincyCheck()` — настоящая проверка `teams.city_captaincy` (капитан неархивной
+команды города → `captain_elsewhere_in_city`, кроме паузы `captain_permit_revoked`, спека teams §10.1, Р50); в
+прод-сборках `identity.UnavailableCheck` больше нет, страж `TestCaptainChecksProdBuild` (оба бинарника) проверяет оба
+порта на транзакции тестовой базы. Импорта identity → players/teams нет — archtest не нарушается. Стражи: сборка
 регистрирует ровно имена из `RequiredCaptainChecks` (опечатка или пропуск — отказ старта); тест «порты „недоступно“ —
 подача 409 `checks_unavailable`, одобрение 409».
 

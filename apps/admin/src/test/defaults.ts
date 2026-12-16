@@ -7,7 +7,8 @@ type Http = ReturnType<typeof createOpenApiHttp<paths>>;
 // тестовый (src/test/server.ts, msw/node) и браузерный режима shots (src/shots/server.ts). Счётчик
 // «Подтверждений» в каркасе (Task 15) опрашивает GET /v1/approvals на любом разделе — по умолчанию
 // входящих нет. Так же счётчик «Капитаны» (I-4) — GET /v1/identity/captain-applications (ожидающих нет; у сотрудника
-// с правом чтения заявок) и счётчик «Площадки» — GET /v1/pitches/queue. Тест раздела ставит свой (server.use важнее).
+// с правом чтения заявок) и счётчик «Площадки» — GET /v1/pitches/queue; таблица «Команд» — GET /v1/teams (пусто). Тест
+// раздела ставит свой (server.use важнее).
 export function defaultHandlers(http: Http) {
   return [
     http.get('/v1/approvals', ({ response }) =>
@@ -20,5 +21,7 @@ export function defaultHandlers(http: Http) {
     http.get('/v1/pitches/queue', ({ response }) =>
       response(200).json({ items: [], next_cursor: null, photos_available: true }),
     ),
+    // таблица «Команд» (план teams 1, Task 11): команд нет — раздел без своего мока не роняет тест и снимок
+    http.get('/v1/teams', ({ response }) => response(200).json({ items: [], next_cursor: null })),
   ];
 }

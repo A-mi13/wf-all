@@ -666,13 +666,14 @@ test('секреты и кэш: ответ с токенами — Cache-Control
   assert.ok(checked >= 6, `ответов с токенами ${checked} — страж проверяет вхолостую`);
 });
 
-// R6: x-idempotency на public — ровно у трёх операций с секретами и только no-store (другое значение middleware не
-// узнаёт и молча сохранил бы тело).
-test('x-idempotency: no-store — ровно у трёх операций с секретами (setupTotp, confirmTotp, regenerateRecoveryCodes)', () => {
+// R6: x-idempotency на public — ровно у четырёх операций с секретами и только no-store (другое значение middleware не
+// узнаёт и молча сохранил бы тело): три identity и выпуск ссылки-приглашения teams (код ссылки, план teams 1 R20).
+test('x-idempotency: no-store — ровно у четырёх операций с секретами (setupTotp, confirmTotp, regenerateRecoveryCodes, issueTeamInviteLink)', () => {
   const marked = [...ops.values()].filter(({ op }) => op['x-idempotency'] !== undefined);
   for (const { op } of marked) assert.equal(op['x-idempotency'], 'no-store', op.operationId);
   assert.deepEqual(marked.map(({ op }) => op.operationId).sort(), [
     'confirmTotp',
+    'issueTeamInviteLink',
     'regenerateRecoveryCodes',
     'setupTotp',
   ]);

@@ -44,6 +44,8 @@ import (
 	"wf/backend/internal/platform/token"
 	"wf/backend/internal/players"
 	playershttp "wf/backend/internal/players/httpapi"
+	"wf/backend/internal/teams"
+	teamshttp "wf/backend/internal/teams/httpapi"
 )
 
 func main() {
@@ -97,6 +99,15 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// teams: кольцо кодов ссылок и текст согласия капитана — до базы (спека teams §11.1a, R6, R18): битое — отказ старта
+	inviteKeys, err := keys.NewRing(cfg.Teams.InviteKeys)
+	if err != nil {
+		return fmt.Errorf("API_TEAMS_INVITE_KEYS: %w", err)
+	}
+	captainConsent, err := teams.ParseConsent(cfg.Teams.CaptainConsent)
+	if err != nil {
+		return err
+	}
 	// /.well-known до веба (К4): битый API_WELLKNOWN_ANDROID — отказ старта здесь, до базы
 	wellKnown, err := identityhttp.WellKnown(cfg.WellKnown.AppleAppIDs, cfg.WellKnown.Android)
 	if err != nil {
@@ -130,7 +141,7 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 		}
 		tokens := token.NewIssuer(jwtKeys, clock.System)
 		limiter := ratelimit.NewPG(pool, clock.System, ratelimit.Players)
-		// один справочник городов на сборку: geo-ручки, identity, карточки players и поля pitches
+		// один справочник городов на сборку: geo-ручки, identity, карточки players, поля pitches и команды teams
 		g := geo.New(pool)
 		idh, err := buildIdentity(log, pool, identity.Deps{Clock: clock.System, Secrets: secrets, Devices: devices,
 			Limiter: limiter, LimiterTx: func(tx pgx.Tx) ratelimit.Limiter { return ratelimit.NewPG(tx, clock.System, ratelimit.Players) },
@@ -150,11 +161,10 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 			DB:             pool,
 			Tokens:         tokens,
 			Identity:       idh,
-			// порты «по делу» (CardAccess) появятся с teams и matches (план players R5)
-			Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g, Consent: consent,
-				WebOrigin: webOrigin})),
-			Pitches:   newPitches(pool, clock.System, g, mk),
-			WellKnown: wellKnown,
+			Players:        newPlayers(pool, clock.System, g, consent, webOrigin),
+			Pitches:        newPitches(pool, clock.System, g, mk),
+			Teams:          newTeams(log, pool, clock.System, g, captainConsent, webOrigin, inviteKeys),
+			WellKnown:      wellKnown,
 			// загрузчик identity (статус, отзыв, сроки, ограничения, допуски) под кэшем 5 с: отзыв действует ≤ 5 с
 			Sessions:    auth.NewCachedLoader(identity.NewSessionLoader(pool, clock.System), 5*time.Second, clock.System, 100_000),
 			Limiter:     limiter,
@@ -196,6 +206,25 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 			return workerhost.Run(ctx, p, wpool, wlog, embeddedStop())
 		}}, nil
 	})
+}
+
+// newPlayers — ручки players на пуле api (спека players §6): тот же справочник городов; порты «по делу» (CardAccess,
+// спека teams §10.2) — teams.related (соигроки и капитан с заявкой игрока); matches добавит свой.
+func newPlayers(pool *pgxpool.Pool, clk clock.Clock, g geo.Service, consent players.ConsentText,
+	webOrigin string,
+) playershttp.Handler {
+	return playershttp.New(players.New(players.Deps{DB: pool, Clock: clk, Geo: g, Consent: consent, WebOrigin: webOrigin,
+		CardAccess: []players.CardAccess{teams.RelatedAccess()}}))
+}
+
+// newTeams — ручки teams на пуле api (спека teams §6.2): тот же справочник городов, origin веба — для готовой ссылки
+// приглашения (тот же API_WEB_PUBLIC_ORIGIN, что у карточки игрока), кольцо кодов ссылок, журнал api — ошибки ключа
+// ссылки (team_id, key_id). Подписчик удаления аккаунта у встроенного воркера — через workerhost, здесь не нужен.
+func newTeams(log *slog.Logger, pool *pgxpool.Pool, clk clock.Clock, g geo.Service, consent teams.ConsentText,
+	webOrigin string, ring *keys.Ring,
+) teamshttp.Handler {
+	return teamshttp.New(teams.New(teams.Deps{DB: pool, Clock: clk, Geo: g, Consent: consent, WebOrigin: webOrigin,
+		InviteKeys: ring, Log: log}))
 }
 
 // newPitches — ручки pitches на пуле api (спека pitches §6.2): тот же справочник городов, что у geo-ручек и players,

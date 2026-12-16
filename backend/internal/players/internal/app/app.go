@@ -35,10 +35,11 @@ var (
 	ErrProfileIncomplete = errors.New("players: профиль не заполнен")
 )
 
-// Access — порт «по делу» (спека §10.1); корень players.CardAccess с тем же набором методов.
+// Access — порт «по делу» (спека players §10.1, teams §10.2): уровень AccessNone | AccessCore | AccessRelated; корень
+// players.CardAccess с тем же набором методов.
 type Access interface {
 	Name() string
-	Related(ctx context.Context, q pgx.Tx, viewerID, playerID uuid.UUID) (bool, error)
+	Access(ctx context.Context, q pgx.Tx, viewerID, playerID uuid.UUID) (string, error)
 }
 
 // ConsentText — текущая версия и ссылка текста согласия (план R7); пустая версия — текст не опубликован.
@@ -113,8 +114,10 @@ type VisibilityInput struct {
 	Client         string
 }
 
-// Значения access карточки (PlayerCardAccess).
+// Значения access карточки (PlayerCardAccess) и ответа порта Access. AccessNone наружу не уходит (это 404).
 const (
+	AccessNone    = ""
+	AccessCore    = "core"
 	AccessOwn     = "own"
 	AccessRelated = "related"
 	AccessPublic  = "public"

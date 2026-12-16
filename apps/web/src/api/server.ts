@@ -17,6 +17,14 @@ export type PublicPlayerCardResult =
 export type AppMinVersionResult =
   { ok: true; version: AppMinVersion } | { ok: false; status: number };
 
+export type TeamInvitePreview = components['schemas']['TeamInvitePreview'];
+export type TeamPreview = components['schemas']['TeamPreview'];
+export type TeamInviteMode = components['schemas']['TeamInviteMode'];
+
+// code — поле code из тела problem, если оно разобралось (странице нужен 404 именно teams.invite_invalid)
+export type TeamInvitePreviewResult =
+  { ok: true; preview: TeamInvitePreview } | { ok: false; status: number; code?: string };
+
 // Длина ника в пути у API — 1–64 символа после раскодирования (длиннее — 400 validation.failed, контракт
 // getPublicPlayerCard). Странице нужен единый 404, поэтому длиннее — 404 без запроса к API.
 const MAX_NICKNAME = 64;
@@ -57,7 +65,30 @@ export function apiServer(locale: Locale) {
       }
       return { ok: true, version: (await res.json()) as AppMinVersion };
     },
+
+    // Превью команды по коду ссылки (спека teams §3.4, previewTeamInvite): код — только в заголовке
+    // X-WF-Invite-Code, не в пути и не в query — адрес запроса попадает в журналы доступа (Р56).
+    async previewTeamInvite(code: string): Promise<TeamInvitePreviewResult> {
+      const h = await bffHeaders(locale);
+      h.set('X-WF-Invite-Code', code);
+      const res = await fetch(`${apiOrigin()}/v1/team-invites/preview`, {
+        cache: 'no-store',
+        headers: h,
+      });
+      if (!res.ok) return { ok: false, status: res.status, ...problemCode(await res.text()) };
+      return { ok: true, preview: (await res.json()) as TeamInvitePreview };
+    },
   };
+}
+
+// Код ошибки из тела problem; тело дочитывается целиком (как arrayBuffer() выше), не JSON — без кода.
+function problemCode(body: string): { code?: string } {
+  try {
+    const code: unknown = (JSON.parse(body) as { code?: unknown } | null)?.code;
+    return typeof code === 'string' ? { code } : {};
+  } catch {
+    return {};
+  }
 }
 
 async function bffHeaders(locale: Locale): Promise<Headers> {

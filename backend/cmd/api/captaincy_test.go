@@ -16,12 +16,14 @@ import (
 	"wf/backend/internal/identity"
 	"wf/backend/internal/platform/db"
 	"wf/backend/internal/platform/testkit/dbtest"
+	"wf/backend/internal/teams/teamstest"
 )
 
-// Прод-сборка (без тега wf_e2e) подключает ровно RequiredCaptainChecks (спека players §10.2, план R6):
+// Прод-сборка (без тега wf_e2e) подключает ровно RequiredCaptainChecks (спека players §10.2, спека teams §10.1):
 // players.profile_complete — настоящая проверка в транзакции заявки под ролью api (нет профиля — profile_incomplete,
-// основная позиция задана — выполнено); teams.city_captaincy — «недоступно» до модуля teams. Пакет identitytest в
-// зависимостях бинарника отсутствует.
+// основная позиция задана — выполнено); teams.city_captaincy — настоящая проверка teams (капитан команды города —
+// captain_elsewhere_in_city, без команды — выполнено). Пакеты identitytest и teamstest в зависимостях бинарника
+// отсутствуют.
 func TestCaptainChecksProdBuild(t *testing.T) {
 	t.Parallel()
 	cs := captainChecks()
@@ -43,9 +45,13 @@ func TestCaptainChecksProdBuild(t *testing.T) {
 		VALUES ($1, 'MID', now(), now())`, complete); err != nil {
 		t.Fatal(err)
 	}
-	check := func(c identity.CaptainCheck, user uuid.UUID) (reason string, ok bool, err error) {
+	check := func(c identity.CaptainCheck, user uuid.UUID, city ...uuid.UUID) (reason string, ok bool, err error) {
+		cityID := uuid.New()
+		if len(city) > 0 {
+			cityID = city[0]
+		}
 		err = db.InTx(ctx, pools.As, func(ctx context.Context, tx pgx.Tx) error {
-			reason, ok, err = c.Check(ctx, tx, user, uuid.New())
+			reason, ok, err = c.Check(ctx, tx, user, cityID)
 			return err
 		})
 		return reason, ok, err
@@ -62,9 +68,12 @@ func TestCaptainChecksProdBuild(t *testing.T) {
 				t.Errorf("%s с основной позицией: %q %v %v — ждали выполнено", c.Name(), reason, ok, err)
 			}
 		case identity.CheckCityCaptaincy:
-			reason, ok, err := c.Check(ctx, nil, uuid.New(), uuid.New())
-			if err != nil || ok || reason != "checks_unavailable" {
-				t.Errorf("%s: %q %v %v — до teams только «недоступно»", c.Name(), reason, ok, err)
+			city, capID := seedCaptainTeam(t, pools.Owner, "CA")
+			if reason, ok, err := check(c, capID, city); err != nil || ok || reason != "captain_elsewhere_in_city" {
+				t.Errorf("%s капитана команды города: %q %v %v — ждали captain_elsewhere_in_city", c.Name(), reason, ok, err)
+			}
+			if reason, ok, err := check(c, empty, city); err != nil || !ok || reason != "" {
+				t.Errorf("%s без команды: %q %v %v — ждали выполнено", c.Name(), reason, ok, err)
 			}
 		default:
 			t.Errorf("неизвестный порт %s", c.Name())
@@ -86,7 +95,26 @@ func TestCaptainChecksProdBuild(t *testing.T) {
 	if !slices.Contains(deps, "wf/backend/internal/identity") {
 		t.Fatal("go list не вернул identity — проверка вхолостую")
 	}
-	if slices.Contains(deps, "wf/backend/internal/identity/identitytest") {
-		t.Fatal("прод-бинарник тянет identity/identitytest")
+	for _, bad := range []string{"wf/backend/internal/identity/identitytest", "wf/backend/internal/teams/teamstest"} {
+		if slices.Contains(deps, bad) {
+			t.Fatalf("прод-бинарник тянет %s", bad)
+		}
 	}
+}
+
+// seedCaptainTeam — страна code с городом и команда в нём с капитаном посевом (пул владельца); город и капитан.
+func seedCaptainTeam(t *testing.T, owner teamstest.Execer, code string) (city, capID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	city, err := teamstest.SeedCity(ctx, owner, teamstest.City{Code: code, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capID, err = teamstest.SeedUser(ctx, owner, teamstest.User{Nick: "cap_team_" + code, CityID: city}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := teamstest.SeedTeam(ctx, owner, teamstest.Team{CityID: city, CaptainID: capID}); err != nil {
+		t.Fatal(err)
+	}
+	return city, capID
 }

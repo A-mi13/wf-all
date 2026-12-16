@@ -60,7 +60,10 @@ type Options struct {
 	// Pitches — операции тега pitches (план pitches, Task 8–10; действие pitches.merge — RegisterApprovals в том же
 	// реестре до Validate). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Pitches *pitchesHandler
-	Clock   clock.Clock // негативный кэш сессий
+	// Teams — операции тега teams (teamsadmin.New(teams.NewAdmin(…)), план teams 1, Task 10; часть 2 — 501 до плана
+	// teams-2, pendingTeams2). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
+	Teams *teamsHandler
+	Clock clock.Clock // негативный кэш сессий
 	// Approvals — подтверждения вдвоём (*approvals.Service после RegisterApprovals модулей, сборка 10c):
 	// операции тега platform listApprovals, approve, reject, cancel. Обязателен вместе с собранным Staff
 	// (подпись решившего — Staff.Label) и только с ним: nil при нулевом Staff — эти операции отвечают 501.
@@ -199,8 +202,14 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	if pch == nil {
 		pch = &pitchesHandler{}
 	}
+	// teams — собранный хендлер или нулевой (501 на каждую операцию до Task 10; часть 2 — до плана teams-2)
+	th := o.Teams
+	if th == nil {
+		th = &teamsHandler{}
+	}
 	srv := Server{staffHandler: o.Staff, geoHandler: o.Geo, identityHandler: idh, playersHandler: ph, pitchesHandler: pch,
-		approvals: o.Approvals, audit: o.DB, clock: o.Clock, flags: flags.NewStore(o.DB),
+		teamsHandler: th,
+		approvals:    o.Approvals, audit: o.DB, clock: o.Clock, flags: flags.NewStore(o.DB),
 		cities: geo.New(o.DB).ExistingCityIDs}
 	if o.Approvals != nil {
 		srv.label = o.Staff.Label

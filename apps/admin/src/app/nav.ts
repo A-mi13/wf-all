@@ -37,6 +37,14 @@ export const NAV: NavGroup[] = [
         icon: 'pitch',
         countLabelKey: 'nav.counts.pitches',
       },
+      // команды (план teams 1, Task 11): таблица, карточка и действия модератора; значок формы — «команда» уже у
+      // «Игроков»
+      {
+        path: paths.teams,
+        labelKey: 'nav.teams',
+        permission: 'teams.teams.read',
+        icon: 'kit',
+      },
       // поддержка: поиск игрока по почте и сброс 2FA (R20); moderation расширит раздел карточкой игрока
       {
         path: paths.players,

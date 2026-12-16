@@ -89,7 +89,7 @@ paths:
   MAC устройства (`API_IDENTITY_DEVICE_KEYS`) переписывается текущим ключом лениво — при refresh (`rekeyDevice`) и
   входе (`upsertDevice`). Порядок ротации — `docs/deploy-dev.md`.
 - **Капитанство (план I-4, спека §3.12, §7, §10; решения плана R1–R42).** Порты условий — на этапе сборки, не env:
-  прод (`captaincy_prod.go`, `!wf_e2e`) — `players.ProfileCompleteCheck()` и `UnavailableCheck(teams.city_captaincy)` (план players R6), тег `wf_e2e` (`captaincy_e2e.go` в
+  прод (`captaincy_prod.go`, `!wf_e2e`) — `players.ProfileCompleteCheck()` и `teams.CityCaptaincyCheck()` (план players R6, план teams 1 Task 8; `UnavailableCheck` в прод-сборках больше нет), тег `wf_e2e` (`captaincy_e2e.go` в
   `cmd/api`, `cmd/admin-api`) — тестовые; набор сверяет `ValidateCaptainChecks` при старте; в `backend/Dockerfile` тега
   нет. Проверка файлов с тегом — `go vet -tags wf_e2e ./cmd/api ./cmd/admin-api` (в `backend:lint`), тесты —
   `go test -tags wf_e2e -run TestCaptainChecksE2EBuild ./cmd/api ./cmd/admin-api` (в `backend:test`). Условия — одно правило `evaluateCaptaincy` (экран, подача, карточка, одобрение);

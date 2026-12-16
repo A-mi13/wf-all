@@ -20,11 +20,13 @@ const (
 	FieldAge            PublicField = "age" // в карточке — age_years, и только при show_age
 )
 
-// Access — уровень доступа смотрящего к карточке (спека §3.3).
+// Access — уровень доступа смотрящего к карточке (спека players §3.3, спека teams П10). Порядок констант —
+// старшинство: из нескольких уровней действует наибольший.
 type Access int
 
 const (
 	AccessNone    Access = iota // карточки нет: вызывающий отвечает 404 players.not_found
+	AccessCore                  // только ядро (П10: взрослый ↔ несовершеннолетний через команду; порт CardAccess)
 	AccessPublic                // гость или посторонний, игрок публичен: ядро + public_fields
 	AccessRelated               // «по делу» (порт CardAccess): ядро + всё заполненное
 	AccessOwn                   // сам игрок: всё, возраст всегда
@@ -67,16 +69,17 @@ var publicFields = []PublicField{FieldDisplayName, FieldPreferredFoot, FieldHeig
 //   - AccessOwn — ядро, всё заполненное и возраст всегда;
 //   - AccessRelated — ядро, всё заполненное, возраст — только при ShowAge;
 //   - AccessPublic — ядро и поля из public; возраст — только если age в public и ShowAge;
+//   - AccessCore — только ядро (П10): ни необязательных полей, ни возраста, что бы ни было в public и ShowAge;
 //   - AccessNone и неизвестный уровень — пустая карточка (вызывающий отвечает 404 и Project не зовёт).
 //
 // Дата рождения в карточку не попадает никогда: возраст приходит уже числом лет (ageYears; nil — неизвестен).
 // Значения копируются — карточка не делит указатели и срезы с состоянием.
 func Project(s State, nickname string, city *CityRef, ageYears *int, a Access, public []PublicField) Card {
-	if a != AccessOwn && a != AccessRelated && a != AccessPublic {
+	if a != AccessOwn && a != AccessRelated && a != AccessPublic && a != AccessCore {
 		return Card{}
 	}
 	open := func(f PublicField) bool {
-		return a == AccessOwn || a == AccessRelated || slices.Contains(public, f)
+		return a == AccessOwn || a == AccessRelated || a == AccessPublic && slices.Contains(public, f)
 	}
 	c := Card{
 		Nickname: nickname, Primary: clone(s.Primary), Secondary: clone(s.Secondary), Claimed: clone(s.Claimed),

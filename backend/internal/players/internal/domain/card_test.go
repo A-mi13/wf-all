@@ -39,7 +39,7 @@ func keysOf(t *testing.T, c domain.Card) []string {
 	return slices.Sorted(maps.Keys(m))
 }
 
-// Матрица: 4 уровня × show_age × все 256 наборов публичных полей × заполненный и пустой профиль × возраст есть
+// Матрица: 5 уровней × show_age × все 256 наборов публичных полей × заполненный и пустой профиль × возраст есть
 // и нет — ровно ожидаемые JSON-ключи карточки. Ожидание считается от правил §3.3–3.4, а не от кода Project.
 func TestProjectMatrix(t *testing.T) {
 	city := &domain.CityRef{ID: uuid.MustParse("01930000-0000-7000-8000-000000000001"), Slug: "msk", Name: "Москва"}
@@ -60,8 +60,8 @@ func TestProjectMatrix(t *testing.T) {
 					s := base
 					s.ShowAge = showAge
 					filled := sname == "заполненный"
-					for _, a := range []domain.Access{domain.AccessNone, domain.AccessPublic, domain.AccessRelated,
-						domain.AccessOwn} {
+					for _, a := range []domain.Access{domain.AccessNone, domain.AccessCore, domain.AccessPublic,
+						domain.AccessRelated, domain.AccessOwn} {
 						got := domain.Project(s, "ivan", city, age, a, public)
 						if a == domain.AccessNone {
 							if !reflect.DeepEqual(got, domain.Card{}) {
@@ -69,8 +69,17 @@ func TestProjectMatrix(t *testing.T) {
 							}
 							continue
 						}
+						// ядро заполнено значениями, а не пустая карточка с теми же ключами
+						if got.Nickname != "ivan" || !reflect.DeepEqual(got.City, city) ||
+							!reflect.DeepEqual(got.Primary, s.Primary) {
+							t.Fatalf("уровень %d: ядро %+v", a, got)
+						}
 						want := slices.Clone(coreKeys)
+						// AccessCore (П10) — только ядро: ни необязательных полей, ни возраста даже при show_age
 						for _, f := range allPublic {
+							if a == domain.AccessCore {
+								break
+							}
 							open := a != domain.AccessPublic || slices.Contains(public, f)
 							switch {
 							case f == domain.FieldAge:

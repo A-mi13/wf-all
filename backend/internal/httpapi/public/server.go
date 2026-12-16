@@ -9,6 +9,7 @@ import (
 	pitcheshttp "wf/backend/internal/pitches/httpapi"
 	"wf/backend/internal/platform/appversion"
 	playershttp "wf/backend/internal/players/httpapi"
+	teamshttp "wf/backend/internal/teams/httpapi"
 )
 
 // Server собирает публичный API: встраивает хендлеры модулей (internal/<модуль>/httpapi),
@@ -22,15 +23,19 @@ type Server struct {
 	playersHandler
 	// тег pitches: поля города, карточка, добавление, предложения, фото; нулевое значение — 501 на каждую операцию
 	pitchesHandler
+	// тег teams: команды, состав, обращения, капитанство; нулевое значение — 501 на каждую операцию, часть 2 — 501 до
+	// плана teams-2 (pendingTeams2)
+	teamsHandler
 	versions appversion.Reader
 }
 
-// identityHandler, playersHandler, pitchesHandler — имена встроенных полей: хендлеры модулей называются одинаково (Handler), а второй
+// identityHandler, playersHandler, pitchesHandler, teamsHandler — имена встроенных полей: хендлеры модулей называются одинаково (Handler), а второй
 // встроенный Handler — ошибка компиляции «duplicate field». Модуль-реализатора apitest.Owners берёт из пакета типа.
 type (
 	identityHandler = identityhttp.Handler
 	playersHandler  = playershttp.Handler
 	pitchesHandler  = pitcheshttp.Handler
+	teamsHandler    = teamshttp.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

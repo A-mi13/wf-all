@@ -9,6 +9,7 @@ import { KEYS as CITIES_KEYS, parseCitiesSearch } from '../features/geo/search';
 import { KEYS as IMPORTS_KEYS, parseImportsSearch } from '../features/geo/importsSearch';
 import { KEYS as PITCHES_KEYS, parsePitchesSearch } from '../features/pitches/search';
 import { KEYS as STAFF_KEYS, parseStaffSearch } from '../features/staff/search';
+import { KEYS as TEAMS_KEYS, parseTeamsSearch } from '../features/teams/search';
 import { FILTER_SEARCH_KEYS } from './filterKeys';
 import { AUTH_PATHS, PANEL_SEARCH_KEYS, paths } from './paths';
 import { routeTree } from './routes';
@@ -60,6 +61,7 @@ describe('ключи панелей и фильтров', () => {
       [paths.approvals]: ['box'],
       [paths.captains]: ['status', 'city'],
       [paths.pitches]: ['tab', 'city', 'flag', 'q'],
+      [paths.teams]: ['status', 'city', 'q'],
       [paths.cities]: ['q', 'status', 'country', 'region_id'],
       [paths.imports]: ['country', 'job'],
       [paths.flags]: ['q', 'status', 'flag'],
@@ -127,6 +129,12 @@ describe('парсер возвращает только свои KEYS (n7)', ()
         flag: 'no_photo',
         q: 'школа',
       },
+    },
+    {
+      name: '/teams',
+      keys: TEAMS_KEYS,
+      parse: parseTeamsSearch,
+      input: { status: 'paused', city: '0192f1c4-0000-7b21-9c5d-0000000000ad', q: 'быки' },
     },
     {
       name: '/geo/cities',
@@ -199,6 +207,7 @@ describe('маршруты с search-параметрами — в FILTER_SEARCH
         paths.imports,
         paths.pitches,
         paths.staff,
+        paths.teams,
       ].sort(),
     );
   });

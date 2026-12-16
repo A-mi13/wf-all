@@ -221,7 +221,8 @@ export function cleanEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
 // База воркера (WF_E2E_WORKER_DATABASE_URL) — так же: только воркеру, под именем WORKER_DATABASE_URL; кольцо
 // identity (WF_E2E_IDENTITY_SECRET_KEYS, план I-2) — воркеру и api (одно кольцо: письма с кодами api собирает воркер)
 // под именами WORKER_IDENTITY_SECRET_KEYS и API_IDENTITY_SECRET_KEYS. База, сид токенов, ключи антибота и устройств
-// api (план I-4, Task 11) — только api, под именами API_*.
+// api (план I-4, Task 11) и кольцо кодов ссылок teams (WF_E2E_TEAMS_INVITE_KEYS, план teams 1, Task 9) — только api,
+// под именами API_*.
 // Ключи dev-Garage (WF_TEST_S3_<роль>_*_KEY) — так же: каждому процессу только его ключ под именем *_BLOB_S3_*.
 const RUN_SECRETS: Readonly<Record<string, string>> = {
   WF_E2E_STAFF_SECRET_KEYS: '',
@@ -232,6 +233,7 @@ const RUN_SECRETS: Readonly<Record<string, string>> = {
   WF_E2E_JWT_SEEDS: '',
   WF_E2E_HUMANCHECK_KEYS: '',
   WF_E2E_DEVICE_KEYS: '',
+  WF_E2E_TEAMS_INVITE_KEYS: '',
   ...Object.fromEntries(S3_KEY_NAMES.map((k) => [k, ''])),
 };
 
@@ -347,6 +349,7 @@ export function apiEnv(): NodeJS.ProcessEnv {
     API_HUMANCHECK_KEYS: runKey('WF_E2E_HUMANCHECK_KEYS'),
     API_IDENTITY_SECRET_KEYS: runKey('WF_E2E_IDENTITY_SECRET_KEYS'),
     API_IDENTITY_DEVICE_KEYS: runKey('WF_E2E_DEVICE_KEYS'),
+    API_TEAMS_INVITE_KEYS: runKey('WF_E2E_TEAMS_INVITE_KEYS'),
     API_IDENTITY_TOTP_ISSUER: 'WF e2e',
     API_LEGAL_DOCUMENTS: E2E_LEGAL_DOCUMENTS,
     API_EMBED_WORKER: 'false',

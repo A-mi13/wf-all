@@ -341,6 +341,8 @@ var apiIdentity = []string{
 	"API_IDENTITY_SECRET_KEYS=s1,s0", "API_IDENTITY_DEVICE_KEYS=d1",
 	"API_IDENTITY_TOTP_ISSUER=WF dev",
 	"API_LEGAL_DOCUMENTS=terms=0.1.0|https://example.com/terms,privacy=0.1.0|https://example.com/privacy",
+	// кольцо кодов ссылок teams — тоже обязательно (план teams 1, Task 9; TestTeamsConfig)
+	"API_TEAMS_INVITE_KEYS=t1",
 }
 
 // Ключи identity у api (план I-2, Task 4): без любого из четырёх обязательных или с пустым значением — отказ старта
@@ -381,6 +383,36 @@ func TestAPIIdentityRequired(t *testing.T) {
 	c, err = config.Load[config.API]("API_", append(append([]string{}, base...), apiIdentity...))
 	if err != nil || c.IPGeoDB != "" || len(c.WellKnown.AppleAppIDs) != 0 || c.WellKnown.Android != "" {
 		t.Fatalf("необязательные по умолчанию пусты: %v %+v", err, c)
+	}
+}
+
+// Ключи teams у api (спека teams §11.1a, план teams 1, R6, R18): кольцо кодов ссылок обязательно — без него или пустое
+// — отказ старта с именем ключа (одни запятые — keys.NewRing в cmd/api); первый — текущий. Текст согласия — необязательная
+// строка (пусто — все капитаны скрыты); её форму проверяет teams.ParseConsent в cmd/api до базы (config модули не
+// импортирует) — TestRunRejectsBadTeamsConfig.
+func TestTeamsConfig(t *testing.T) {
+	base := []string{"API_HTTP_ADDR=:8080", "API_DATABASE_URL=postgres://api@localhost/wf", "API_JWT_SEEDS=a",
+		"API_HUMANCHECK_KEYS=k"}
+	var identityOnly []string
+	for _, kv := range apiIdentity {
+		if !strings.HasPrefix(kv, "API_TEAMS_") {
+			identityOnly = append(identityOnly, kv)
+		}
+	}
+	for _, ring := range [][]string{nil, {"API_TEAMS_INVITE_KEYS="}} {
+		env := append(append(append([]string{}, base...), identityOnly...), ring...)
+		if _, err := config.Load[config.API]("API_", env); err == nil || !strings.Contains(err.Error(), "API_TEAMS_INVITE_KEYS") {
+			t.Errorf("кольцо %q: err = %v", ring, err)
+		}
+	}
+	env := append(append(append([]string{}, base...), identityOnly...), "API_TEAMS_INVITE_KEYS=t1,t0")
+	c, err := config.Load[config.API]("API_", env)
+	if err != nil || !reflect.DeepEqual(c.Teams.InviteKeys, []string{"t1", "t0"}) || c.Teams.CaptainConsent != "" {
+		t.Fatalf("кольцо и согласие по умолчанию: %v %+v", err, c.Teams)
+	}
+	c, err = config.Load[config.API]("API_", append(env, "API_TEAMS_CAPTAIN_CONSENT=draft-1|https://wf.example/legal/captain"))
+	if err != nil || c.Teams.CaptainConsent != "draft-1|https://wf.example/legal/captain" {
+		t.Fatalf("согласие: %v %+v", err, c.Teams)
 	}
 }
 

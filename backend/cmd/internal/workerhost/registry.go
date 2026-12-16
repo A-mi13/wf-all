@@ -24,17 +24,19 @@ import (
 	"wf/backend/internal/platform/ratelimit"
 	playersjobs "wf/backend/internal/players/jobs"
 	playerssubs "wf/backend/internal/players/subscribers"
+	teamssubs "wf/backend/internal/teams/subscribers"
 )
 
 // Subscriptions — подписчики модулей на события: реестр relay и доставки (Run) и переигровки (cmd/worker events
 // replay). Каждая спека модуля добавляет сюда свои Subscription (internal/<модуль>/subscribers); log — журнал
 // подписчиков (итоги — только числа).
 func Subscriptions(log *slog.Logger) (*events.Registry, error) {
-	// удаление аккаунта: media (спека media §3.10) и players (спека players §3.8); отклонение и снятие фото поля:
-	// pitches (спека pitches §3.5)
+	// удаление аккаунта: media (спека media §3.10), players (спека players §3.8) и teams (спека teams §3.15, часть 1);
+	// отклонение и снятие фото поля: pitches (спека pitches §3.5)
 	return events.NewRegistry(slices.Concat(mediasubs.Subscriptions(mediasubs.Deps{Log: log}),
 		playerssubs.Subscriptions(playerssubs.Deps{Log: log}),
-		pitchessubs.Subscriptions(pitchessubs.Deps{Log: log}))...)
+		pitchessubs.Subscriptions(pitchessubs.Deps{Log: log}),
+		teamssubs.Subscriptions(teamssubs.Deps{Log: log}))...)
 }
 
 // mails — виды писем модулей: identity (коды, уведомления безопасности, удаление, сброс 2FA — план I-2, Task 19).

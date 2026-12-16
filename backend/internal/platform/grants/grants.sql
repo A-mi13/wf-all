@@ -8,8 +8,10 @@ DECLARE
   r       record;
   who     text;
   privs   text;
-  colpriv text;
-  cols    text[];
+  colpriv   text;
+  cols      text[];
+  colgrants text[];
+  colgrant  text;
 BEGIN
   FOREACH who IN ARRAY ARRAY['api', 'admin', 'worker'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = who) THEN
@@ -156,6 +158,21 @@ BEGIN
                                                            WHEN 'admin' THEN 'SELECT, UPDATE' ELSE 'SELECT' END
         WHEN r.name = 'pitch_photo_reports' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT'
                                                           WHEN 'admin' THEN 'SELECT, UPDATE' ELSE 'SELECT' END
+        -- teams (план teams-1, R22; план 2 расширяет): DELETE — только worker на журнале согласий (удаление аккаунта);
+        -- команды, составы и обращения не удаляет никто (архив, «надгробия»). worker — подписчик: замок команды и снятие
+        -- вице (колоночный UPDATE ниже), уход из состава и закрытие обращений; admin — модерация команды и закрытие при
+        -- архиве; ссылку admin только видит без кода и отзывает (колоночно ниже), worker её не видит.
+        -- teams_read_* — ветка представлений ниже
+        WHEN r.name = 'teams' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
+                                            WHEN 'admin' THEN 'SELECT, UPDATE' ELSE 'SELECT' END
+        WHEN r.name = 'team_slug_history' THEN CASE who WHEN 'worker' THEN 'SELECT' ELSE 'SELECT, INSERT' END
+        WHEN r.name IN ('team_members', 'team_join_requests') THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
+                                                                            ELSE 'SELECT, UPDATE' END
+        WHEN r.name = 'team_invite_links' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE' END
+        WHEN r.name = 'team_captain_consents' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT'
+                                                            WHEN 'worker' THEN 'SELECT, DELETE' ELSE 'SELECT' END
+        -- передачи капитанства переделывает 0033 (план 2); до него — только чтение (ELSE дал бы DML всем)
+        WHEN r.name = 'captaincy_transfers' THEN 'SELECT'
         WHEN r.kind IN ('v', 'm') THEN 'SELECT'
         ELSE 'SELECT, INSERT, UPDATE, DELETE'
       END;
@@ -165,35 +182,47 @@ BEGIN
       -- Колоночные права (спека identity §5.5): DELETE … WHERE user_id = $1 требует SELECT на колонки из WHERE;
       -- воркер стирает адрес для писем (К6); admin видит, есть ли у игрока 2FA, но не секрет. REVOKE ALL выше
       -- снимает и колоночные права, поэтому выдача идемпотентна. Нет хоть одной колонки (схема до 0025) —
-      -- нечего выдавать.
-      colpriv := NULL;
-      cols := NULL;
+      -- нечего выдавать. Пар «право — колонки» на роль и объект может быть несколько: элемент colgrants —
+      -- '<право>:<колонка>,<колонка>…', каждая пара проверяется и выдаётся отдельно.
+      colgrants := ARRAY[]::text[];
       IF who = 'worker' AND r.name = 'user_mfa' THEN
         -- есть ли подтверждённая 2FA (письмо отмены сброса и исполнение сброса); confirmed_at — не секрет
-        colpriv := 'SELECT'; cols := ARRAY['user_id', 'confirmed_at'];
+        colgrants := ARRAY['SELECT:user_id,confirmed_at'];
       ELSIF who = 'worker' AND r.name IN ('credentials', 'user_recovery_codes', 'passkeys', 'consents') THEN
-        colpriv := 'SELECT'; cols := ARRAY['user_id'];
+        colgrants := ARRAY['SELECT:user_id'];
       ELSIF who = 'worker' AND r.name = 'auth_challenges' THEN
-        colpriv := 'SELECT'; cols := ARRAY['expires_at', 'consumed_at'];
+        colgrants := ARRAY['SELECT:expires_at,consumed_at'];
       ELSIF who = 'worker' AND r.name = 'security_events' THEN
-        colpriv := 'UPDATE'; cols := ARRAY['meta_enc'];
+        colgrants := ARRAY['UPDATE:meta_enc'];
       ELSIF who = 'admin' AND r.name = 'user_mfa' THEN
-        colpriv := 'SELECT'; cols := ARRAY['user_id', 'confirmed_at'];
+        colgrants := ARRAY['SELECT:user_id,confirmed_at'];
       ELSIF who = 'admin' AND r.name = 'player_profiles' THEN
         -- очистка свободного текста сотрудником (спека players §7): позиции, видимость и согласие admin не меняет
-        colpriv := 'UPDATE'; cols := ARRAY['display_name', 'favourite_club', 'motto', 'version', 'updated_at'];
+        colgrants := ARRAY['UPDATE:display_name,favourite_club,motto,version,updated_at'];
       ELSIF who = 'worker' AND r.name = 'pitches' THEN
         -- только ради замка FOR UPDATE подписчика media; строки поля воркер не меняет (спека pitches §5.3:
         -- SELECT … FOR UPDATE требует права UPDATE хотя бы на одну колонку)
-        colpriv := 'UPDATE'; cols := ARRAY['updated_at'];
+        colgrants := ARRAY['UPDATE:updated_at'];
+      ELSIF who = 'worker' AND r.name = 'teams' THEN
+        -- план teams-1, R22; план 2 расширяет: подписчик снимает вице под замком команды (FOR UPDATE требует UPDATE
+        -- хотя бы на одну колонку); статус, название и прочее воркер не меняет
+        colgrants := ARRAY['UPDATE:vice_captain_id,version,updated_at'];
+      ELSIF who = 'admin' AND r.name = 'team_invite_links' THEN
+        -- план teams-1, R22; план 2 расширяет: сотрудник видит, есть ли живая ссылка, и отзывает её; хэш и
+        -- шифротекст кода ему не нужны
+        colgrants := ARRAY['SELECT:team_id,mode,created_at,expires_at,revoked_at', 'UPDATE:revoked_at'];
       END IF;
-      IF colpriv IS NOT NULL AND (
-           SELECT count(*) FROM pg_attribute a
-           WHERE a.attrelid = r.oid AND a.attname = ANY (cols) AND a.attnum > 0 AND NOT a.attisdropped
-         ) = cardinality(cols) THEN
-        EXECUTE format('GRANT %s (%s) ON %I TO %I', colpriv,
-                       (SELECT string_agg(quote_ident(c), ', ') FROM unnest(cols) AS c), r.name, who);
-      END IF;
+      FOREACH colgrant IN ARRAY colgrants LOOP
+        colpriv := split_part(colgrant, ':', 1);
+        cols := string_to_array(split_part(colgrant, ':', 2), ',');
+        IF (
+             SELECT count(*) FROM pg_attribute a
+             WHERE a.attrelid = r.oid AND a.attname = ANY (cols) AND a.attnum > 0 AND NOT a.attisdropped
+           ) = cardinality(cols) THEN
+          EXECUTE format('GRANT %s (%s) ON %I TO %I', colpriv,
+                         (SELECT string_agg(quote_ident(c), ', ') FROM unnest(cols) AS c), r.name, who);
+        END IF;
+      END LOOP;
     END LOOP;
   END LOOP;
 END

@@ -56,6 +56,8 @@ import (
 	"wf/backend/internal/staff"
 	staffadmin "wf/backend/internal/staff/admin"
 	"wf/backend/internal/staff/jobs"
+	teamsmod "wf/backend/internal/teams"
+	teamsadmin "wf/backend/internal/teams/admin"
 	"wf/backend/locales"
 )
 
@@ -218,8 +220,10 @@ type assembly struct {
 	// видна тестам). Командам оператора не собирается.
 	pitches     *pitchesadmin.Handler
 	pitchesDeps pitchesmod.AdminDeps
-	reg         *approvals.Registry
-	approvals   *approvals.Service
+	// teams — хендлер teams на пуле admin (план teams 1, Task 10): таблица, карточка, решения модератора; U5 — staffLinks
+	teams     *teamsadmin.Handler
+	reg       *approvals.Registry
+	approvals *approvals.Service
 }
 
 // assemble — сборка staff, geo и identity для сервера и команд оператора. Deps.River — клиент только для вставки: сценарии и
@@ -265,7 +269,12 @@ func assemble(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, ring *keys
 	// players (план players, Task 6): поиск по нику, профиль, очистка текста на пуле admin; связь «сотрудник → игрок»
 	// под замком очистки — тот же staffLinks (U5)
 	ph := playersadmin.New(playersmod.NewAdmin(playersmod.AdminDeps{DB: pool, Clock: d.Clock, StaffLinks: staffLinks{}}))
-	return assembly{deps: d, staff: h, geo: gh, geoDeps: gd, identity: ih, players: ph, reg: reg, approvals: svc}, nil
+	// teams (план teams 1, Task 10): таблица, карточка, очистка описания, переименование, архив на пуле admin; связь
+	// «сотрудник → игрок» в tx решения — тот же staffLinks (U5, R17)
+	th := teamsadmin.New(teamsmod.NewAdmin(teamsmod.AdminDeps{DB: pool, Clock: d.Clock, Geo: geo.New(pool),
+		StaffLinks: staffLinks{}}))
+	return assembly{deps: d, staff: h, geo: gh, geoDeps: gd, identity: ih, players: ph, teams: th, reg: reg,
+		approvals: svc}, nil
 }
 
 // wirePitches — сборка pitches на пуле admin-api и media-ките сервера (R17: newMedia требует часы, лимитер и River
@@ -629,7 +638,9 @@ func newAdminHandler(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, pc 
 		Players: a.players,
 		// pitches (план pitches, Task 8–10): собран wirePitches на media-ките сервера
 		Pitches: a.pitches,
-		Clock:   a.deps.Clock,
+		// teams (план teams 1, Task 10): часть 2 — 501 до плана teams-2
+		Teams: a.teams,
+		Clock: a.deps.Clock,
 		// побудка wf-api (dev-стенд): команды оператора её не получают
 		Wake: admin.NewWaker(cfg.WakeAPIURL, nil, log),
 		// домен медиа — в img-src CSP статики (none — без него); тестовые ручки — только сборка wf_e2e

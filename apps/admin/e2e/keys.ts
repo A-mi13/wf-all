@@ -126,6 +126,7 @@ export const KEYS = [
   'captains.title',
   'players.title',
   'nav.pitches',
+  'nav.teams',
   // фото площадок на dev-Garage (pitches.spec.ts): очередь, карточка, решения по полю и фото
   'pitches.table.label',
   'pitches.table.open_label', // «Открыть: {name}»

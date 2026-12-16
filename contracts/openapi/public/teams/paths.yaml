@@ -1,0 +1,1729 @@
+# Операции модуля teams публичного контракта (спека teams §6.2): команды, состав, ссылка-приглашение, приглашения по
+# нику, заявки, вице-капитан (часть 1) и капитанство — передача, «капитан пропал», пауза, смена города (часть 2, план
+# teams-2: до реализации операция отвечает 501 http.not_implemented, первая строка описания — «Ещё не построено»).
+# Тег teams — реализует internal/teams/httpapi (встроен в internal/httpapi/public.Server). Все операции — с сессией
+# игрока, кроме превью ссылки (previewTeamInvite, security: []). Cache-Control — у каждого ответа с телом: код ссылки —
+# no-store, прочее — private, no-store. Несуществующая команда и чужое обращение — один 404 teams.not_found.
+
+teams:
+  post:
+    operationId: createTeam
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.forbidden_role
+      - identity.restricted
+      - teams.captain_elsewhere_in_city
+      - teams.name_taken
+      - teams.roster_limit_invalid
+      - teams.feature_disabled
+      - teams.consent_outdated
+      - validation.failed
+    summary: Создать команду
+    description: |
+      Капитан с живым допуском в своём текущем городе создаёт команду этого города (§3.2, Р16): город — текущий город
+      игрока, `slug` и `display_name` сервер строит сам, капитан сразу становится членом состава. Выбор о показе ника
+      капитана в карточке — `captain_visibility` равными кнопками «показывать / не показывать» (П7): взрослому —
+      обязателен, если текст согласия есть (`getTeamCaptainConsent`, `current_version` непуст); несовершеннолетнему
+      поле не передаётся — сервер его игнорирует, капитан скрыт всегда (R6). Ответ — карточка новой команды и
+      `Location`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 403 `teams.forbidden_role` — нет живого допуска капитана в вашем текущем городе или город не выбран (R19).
+      - 403 `identity.restricted` — действует ограничение капитана.
+      - 409 `teams.captain_elsewhere_in_city` — вы уже капитан неархивной команды этого города.
+      - 409 `teams.name_taken` — команда с таким названием уже есть в городе (без учёта регистра, ё/е и латинских
+        двойников кириллицы).
+      - 409 `teams.roster_limit_invalid` — лимит состава вне пределов формата (5x5 — 5–12, 6x6 — 6–14, 7x7 — 7–16,
+        8x8 — 8–18, 9x9 — 9–20, 11x11 — 11–25).
+      - 409 `teams.feature_disabled` — команды в вашем городе выключены (флаг `teams`, R7).
+      - 422 `teams.consent_outdated` — `captain_visibility.visible: true` с версией текста, которая уже не текущая:
+        перечитайте `getTeamCaptainConsent` и спросите снова.
+      - 422 `validation.failed` по полю `body.<поле>` — правило поля: название (`length`, `content`), описание
+        (`length`, `format`, `content`), пороги (`range`: `min_age` ниже `min_signup_age` страны, `min_age` больше
+        `max_age`), цвета (`conflict` — два одинаковых), нет `captain_visibility` у взрослого при непустой версии
+        текста (`required`); 400 `validation.failed` — неизвестное поле, значение вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - name: Accept-Language
+        in: header
+        required: false
+        description: >-
+          Язык интерфейса, на котором капитан видел текст согласия о показе ника (RFC 9110 с q-весами; ru, en, регион
+          отбрасывается) — пишется в журнал согласий вместе с версией текста. Без заголовка или без поддерживаемого
+          языка — язык страны города. Названия в ответе от него не зависят (город — на языке страны)
+        schema:
+          type: string
+        example: 'ru-RU,ru;q=0.9,en;q=0.8'
+    requestBody:
+      required: true
+      description: Новая команда
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamCreate'
+    responses:
+      '201':
+        description: Команда создана
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+          Location:
+            description: Адрес карточки новой команды
+            required: true
+            schema:
+              type: string
+            example: /v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-captain-consent:
+  get:
+    operationId: getTeamCaptainConsent
+    tags: [teams]
+    x-error-codes: []
+    summary: Текст согласия на показ ника капитана
+    description: |
+      Текущая версия текста согласия на показ ника капитана в карточке команды и ссылка на сам текст (R6) — перед
+      экраном создания команды, принятия передачи и запроса «капитан пропал». `current_version` пуст — текста нет:
+      выбор не показывайте и `captain_visibility` не передавайте (все капитаны скрыты, «Капитан скрыл профиль»).
+      Текст называет подпись «организатор» (Р45). Своих ошибок нет.
+    responses:
+      '200':
+        description: Версия и ссылка на текст согласия
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamCaptainConsent'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-by-slug:
+  get:
+    operationId: getTeamBySlug
+    tags: [teams]
+    x-error-codes: [teams.not_found]
+    summary: Карточка команды по адресу
+    description: |
+      Карточка команды по `slug` — для ссылок вида `/t/<slug>`. Прежний `slug` (после переименования) тоже открывает
+      команду: в теле — текущий `slug`, клиент заменяет адрес (Р19, Р57). Видимость — как у `getTeam`.
+
+      Коды ошибок: 404 `teams.not_found` — команды с таким адресом нет или она вам не видна.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamSlug'
+    responses:
+      '200':
+        description: Карточка команды с текущим slug
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team:
+  parameters:
+    - $ref: '../root.yaml#/components/parameters/TeamId'
+  get:
+    operationId: getTeam
+    tags: [teams]
+    x-error-codes: [teams.not_found]
+    summary: Карточка команды
+    description: |
+      Карточка команды для любого вошедшего из любого города (§3.8, Р6). Посторонний видит название, формат, город,
+      число игроков, пороги, описание и капитана — ник, только если капитан взрослый и дал живое согласие (Р43), иначе
+      `captain.hidden: true` («Капитан скрыл профиль»); `captain.organizer: true` — капитан вне порогов команды (Р45).
+      Члену — `my_role`; капитану и вице — `over_limit`, `thresholds_available_at`; капитану —
+      `captain_visibility_needed`, `captain_consent`, `rename_available_at` (остальным эти поля — `false` или `null`).
+      Распущенную команду (`archived`) видят бывшие члены и все по прямой ссылке. Права — на каждый запрос.
+
+      Коды ошибок: 404 `teams.not_found` — команды нет или она вам не видна — один ответ без различий.
+    responses:
+      '200':
+        description: Карточка команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  put:
+    operationId: updateTeam
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.version_conflict
+      - teams.roster_limit_invalid
+      - teams.thresholds_too_soon
+      - teams.team_not_active
+      - validation.failed
+    summary: Изменить команду
+    description: |
+      Капитан или вице правит формат, лимит состава, возрастные пороги, описание и цвета (§3.3, R4): тело — все поля
+      сразу, `null` — очистить необязательное. Название — `renameTeam`. Смена формата пересчитывает допустимый лимит;
+      лимит не ниже числа активных игроков (Р22, R9). Изменение порогов никого не выкидывает: ответ несёт
+      `no_longer_eligible` — id членов, которые перестали подходить (только признак, без возраста; капитан и вице в
+      список не входят, П6). Ответ — карточка после правки.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения: перечитайте карточку.
+      - 409 `teams.roster_limit_invalid` — лимит вне пределов формата или ниже числа активных игроков.
+      - 409 `teams.thresholds_too_soon` — пороги уже меняли за последние сутки (Р46); поле `available_at` ошибки —
+        когда можно снова.
+      - 409 `teams.team_not_active` — команда распущена или на паузе без капитана (Р60).
+      - 422 `validation.failed` по полю `body.<поле>` — правило поля (как у `createTeam`); 400 `validation.failed` —
+        нет обязательного поля, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Все редактируемые поля команды и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamUpdate'
+    responses:
+      '200':
+        description: Карточка после правки и кто перестал подходить по порогам
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamUpdateResult'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-rename:
+  post:
+    operationId: renameTeam
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.version_conflict
+      - teams.name_taken
+      - teams.rename_too_soon
+      - teams.team_not_active
+      - validation.failed
+    summary: Переименовать команду
+    description: |
+      Только капитан, не чаще раза в 90 дней (Р19). Сервер пересчитывает `display_name` и `slug`; прежний `slug`
+      остаётся в истории и открывает команду навсегда (Р57). Когда можно снова — `rename_available_at` карточки.
+      Исправление написания (то же название с точностью до регистра, ё/е, диакритики и знаков: «фк спартак» → «ФК
+      Спартак») применяется в любой момент и срок 90 дней не тратит; `slug` при этом не меняется. Название,
+      совпадающее с текущим в точности, — `200` с карточкой без изменений.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан этой команды.
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+      - 409 `teams.name_taken` — такое название уже есть в городе.
+      - 409 `teams.rename_too_soon` — прошло меньше 90 дней с прошлого переименования; поле `available_at` ошибки —
+        когда можно снова.
+      - 409 `teams.team_not_active` — команда распущена или на паузе без капитана.
+      - 422 `validation.failed` по `body.name` — длина 2–40 (`length`) или недопустимый текст (`content`).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новое название и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamRename'
+    responses:
+      '200':
+        description: Карточка с новым названием и slug
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-disband:
+  post:
+    operationId: disbandTeam
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.version_conflict
+      - teams.team_not_active
+      - validation.failed
+    summary: Распустить команду
+    description: |
+      Только капитан, необратимо (§3.13, Р32): команда `archived` (`archive_reason: disbanded`), открытые заявки,
+      приглашения и ссылка закрываются, активные члены выходят с причиной `team_disbanded`. История и `slug`
+      остаются, название и место капитана в городе освобождаются. `confirm_name` — текущее название (защита от
+      промаха). Ответ — карточка распущенной команды.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан этой команды.
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+      - 409 `teams.team_not_active` — команда уже распущена.
+      - 422 `validation.failed` по `body.confirm_name` (правило `mismatch`) — не совпало с текущим названием (R19).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Версия и подтверждение названием
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamDisband'
+    responses:
+      '200':
+        description: Карточка распущенной команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+city-teams:
+  get:
+    operationId: listCityTeams
+    tags: [teams]
+    x-error-codes: [validation.failed]
+    summary: Команды города
+    description: |
+      Команды города — `active` и `paused` (пауза — с пометкой статусом), без распущенных; порядок — по названию, у
+      тёзок — по id (§3.8, Р7). Фильтры складываются (И). Город, которого нет или чья страна выключена, — пустая
+      страница: своего кода «город не найден» у команд нет (R19).
+
+      Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный или от другого списка.
+    parameters:
+      - name: cityId
+        in: path
+        required: true
+        description: Id города
+        schema:
+          type: string
+          format: uuid
+        example: 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+      - name: format
+        in: query
+        required: false
+        description: Только команды с этим основным форматом
+        schema:
+          $ref: '../root.yaml#/components/schemas/MatchFormat'
+        example: 6x6
+      - name: fits_my_age
+        in: query
+        required: false
+        description: >-
+          true — только команды, чьи пороги вы проходите (возраст неизвестен — только команды без порогов); без
+          параметра или false — все
+        schema:
+          type: boolean
+        example: true
+      - name: recruiting
+        in: query
+        required: false
+        description: true — только команды со свободными местами до лимита; без параметра или false — все
+        schema:
+          type: boolean
+        example: true
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница команд города
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamSummaryPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-teams:
+  get:
+    operationId: listMyTeams
+    tags: [teams]
+    x-error-codes: []
+    summary: Мои команды
+    description: |
+      Команды, где вы сейчас активный член (в том числе капитан и вице), по названию. Игрок состоит в немногих командах
+      — список без страниц. Своих ошибок нет.
+    responses:
+      '200':
+        description: Мои текущие команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamSummaryList'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-team-history:
+  get:
+    operationId: listMyTeamHistory
+    tags: [teams]
+    x-error-codes: [validation.failed]
+    summary: Моя история в командах
+    description: |
+      Все ваши членства — текущие и прошлые, с датами, ролью и причиной ухода; новые первыми (§3.7). Чужая история —
+      позже, в статистике игрока. Негодный курсор — 400 `validation.failed` по `query.cursor`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница истории членств
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamHistoryPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-members:
+  get:
+    operationId: getTeamMembers
+    tags: [teams]
+    x-error-codes: [teams.not_found]
+    summary: Состав команды
+    description: |
+      Состав по роли смотрящего (§3.8, R21): посторонний — капитан (как в карточке) и члены, открывшие карточку всем
+      (ник, роль), прочие — числом `hidden_count`; член — весь активный состав (ник, роль); капитан и вице — плюс
+      позиция, номер и дата вступления. Человек в периоде удаления аккаунта не виден никому и не считается (Р48, R9).
+      Скрытый член приходит без `user_id` и ника.
+
+      Коды ошибок: 404 `teams.not_found` — команды нет или она вам не видна.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+    responses:
+      '200':
+        description: Состав команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamMembers'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-captain-visibility:
+  put:
+    operationId: setTeamCaptainVisibility
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.consent_outdated
+      - teams.team_not_active
+      - validation.failed
+    summary: Показывать ли мой ник капитана
+    description: |
+      Капитан даёт согласие на показ ника в карточке или отзывает его (П7, Р43, R6): `visible: true` — с текущей
+      `text_version` из `getTeamCaptainConsent`; `visible: false` — сразу «Капитан скрыл профиль». Каждое изменение —
+      строка журнала согласий с версией текста, на которую дан ответ: пока сервер пишет строку (капитан взрослый и
+      `current_version` непуста), `text_version` обязательна и непуста при любом visible. Текста нет (`current_version`
+      пуст) или капитан несовершеннолетний — `200` без записи, `text_version` игнорируется (капитан скрыт всегда).
+      Ответ — карточка команды (`captain_visibility_needed` после этого — `false`).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан этой команды.
+      - 422 `teams.consent_outdated` — `visible: true` с версией, которая уже не текущая: перечитайте текст.
+      - 409 `teams.team_not_active` — команда распущена.
+      - 422 `validation.failed` по `body.text_version` (правило `required`) — нет версии, а строка журнала пишется
+        (при любом `visible`).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - name: Accept-Language
+        in: header
+        required: false
+        description: >-
+          Язык интерфейса, на котором капитан видел текст согласия о показе ника (RFC 9110 с q-весами; ru, en, регион
+          отбрасывается) — пишется в журнал согласий вместе с версией текста. Без заголовка или без поддерживаемого
+          языка — язык страны города. Названия в ответе от него не зависят (город — на языке страны)
+        schema:
+          type: string
+        example: 'ru-RU,ru;q=0.9,en;q=0.8'
+    requestBody:
+      required: true
+      description: Выбор о показе ника
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamCaptainVisibilityInput'
+    responses:
+      '200':
+        description: Карточка команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-member:
+  put:
+    operationId: updateTeamMember
+    tags: [teams]
+    x-rate-limit: team_manage
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.shirt_number_taken
+      - teams.team_not_active
+      - validation.failed
+    summary: Позиция и номер игрока в команде
+    description: |
+      Капитан или вице задаёт позицию и номер на футболке члену состава (Р12, R4): тело — оба поля, `null` — снять.
+      Номер — 1–99, уникален среди активных. Без версии: при одновременной правке капитаном и вице побеждает последняя
+      запись (R4). Ответ — строка состава с позицией и номером.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет, она вам не видна или игрок не активный член.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 409 `teams.shirt_number_taken` — этот номер уже у другого игрока команды.
+      - 409 `teams.team_not_active` — команда распущена.
+      - 400 `validation.failed` — номер вне 1–99, позиция вне перечисления, нет поля.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/TeamUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Позиция и номер
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamMemberUpdate'
+    responses:
+      '200':
+        description: Строка состава после правки
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamMemberView'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-member-remove:
+  post:
+    operationId: removeTeamMember
+    tags: [teams]
+    x-rate-limit: team_manage
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.team_not_active
+      - validation.failed
+    summary: Удалить игрока из состава
+    description: |
+      Капитан или вице удаляет члена с кодом причины (§3.7, Р5): членство `removed`, строка остаётся в истории. Вице не
+      удаляет капитана и себя; капитан удаляет любого, кроме себя (уйти капитан может только передачей или роспуском).
+      Удалённый вице перестаёт быть вице. Ответ без тела.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет, она вам не видна или игрок не активный член.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице, вице удаляет капитана или себя, капитан — себя.
+      - 409 `teams.team_not_active` — команда распущена.
+      - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `TeamRemoveReason`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/TeamUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Причина удаления
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamMemberRemove'
+    responses:
+      '204':
+        description: Игрок удалён из состава
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-leave:
+  post:
+    operationId: leaveTeam
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes: [teams.not_found, teams.captain_cannot_leave]
+    summary: Выйти из команды
+    description: |
+      Член состава уходит сам (§3.7): членство `left` с причиной `self`, строка остаётся в истории; вице перестаёт
+      быть вице. Выйти можно и из команды на паузе. Ответ без тела.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет, она вам не видна или вы не активный член.
+      - 409 `teams.captain_cannot_leave` — капитан не выходит: передайте капитанство или распустите команду.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '204':
+        description: Вы вышли из команды
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-vice-captain:
+  put:
+    operationId: setTeamViceCaptain
+    tags: [teams]
+    x-rate-limit: team_manage
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.version_conflict
+      - teams.team_not_active
+      - validation.failed
+    summary: Назначить или снять вице-капитана
+    description: |
+      Только капитан, одна операция назначает, меняет и снимает (§3.9, Р30): `user_id` — активный член, не капитан;
+      `null` — вице больше нет. Пороги возраста к вице не применяются (П6). Ответ — карточка команды.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет, она вам не видна или кандидат не активный член.
+      - 403 `teams.forbidden_role` — вы не капитан этой команды.
+      - 409 `teams.version_conflict` — команду изменили после вашего чтения.
+      - 409 `teams.team_not_active` — команда распущена.
+      - 422 `validation.failed` по `body.user_id` (правило `conflict`) — капитан не может быть вице.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новый вице или null и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamViceInput'
+    responses:
+      '200':
+        description: Карточка команды
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invite-link:
+  parameters:
+    - $ref: '../root.yaml#/components/parameters/TeamId'
+  post:
+    operationId: issueTeamInviteLink
+    tags: [teams]
+    x-rate-limit: team_invite
+    x-idempotency: no-store
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.team_not_active
+      - validation.failed
+    summary: Выпустить ссылку-приглашение
+    description: |
+      Капитан или вице выпускает ссылку-приглашение (§3.4, Р1, Р2): живая ссылка у команды одна — выпуск гасит прежнюю
+      (её код больше не действует), срок — 30 дней. `mode: request` — по ссылке подаётся заявка (капитан одобряет),
+      `direct` — сразу в состав. Ссылка не обходит правил вступления (лимит, возраст, пауза, ограничения).
+      Ответ несёт код — он не сохраняется в ключах идемпотентности (Р56): повтор с тем же `Idempotency-Key` после
+      обрыва — 409 idempotency.replay_unavailable, тогда перечитайте ссылку `getTeamInviteLink`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 409 `teams.team_not_active` — команда на паузе или распущена: новых людей нет (R10).
+      - 400 `validation.failed` по `body.mode` — режим вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Режим ссылки
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamInviteLinkCreate'
+    responses:
+      '201':
+        description: Новая ссылка с кодом
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CacheNoStore'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInviteLink'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  get:
+    operationId: getTeamInviteLink
+    tags: [teams]
+    x-error-codes: [teams.not_found, teams.forbidden_role, teams.invite_invalid]
+    summary: Текущая ссылка-приглашение
+    description: |
+      Капитан или вице видит живую ссылку с кодом в любой момент (П8): код хранится зашифрованным и показывается
+      снова, перевыпуск — только по желанию (`issueTeamInviteLink`).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 404 `teams.invite_invalid` — живой ссылки нет (не выпускали, отозвана, истекла): выпустите новую.
+    responses:
+      '200':
+        description: Живая ссылка с кодом
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CacheNoStore'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInviteLink'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  delete:
+    operationId: revokeTeamInviteLink
+    tags: [teams]
+    x-rate-limit: team_invite
+    x-error-codes: [teams.not_found, teams.forbidden_role]
+    summary: Отозвать ссылку-приглашение
+    description: |
+      Капитан или вице гасит живую ссылку: её код больше не действует. Живой ссылки нет — тоже `204`. Ответ без тела.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '204':
+        description: Ссылка отозвана
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invite-preview:
+  get:
+    operationId: previewTeamInvite
+    tags: [teams]
+    security: []
+    x-rate-limit: team_invite_preview
+    x-error-codes: [teams.invite_invalid, validation.failed]
+    summary: Превью команды по коду ссылки
+    description: |
+      Анонимно — для веба `/t/<slug>#invite=<код>` и экрана приложения до входа (§3.4, §7.4, Р28): название, город,
+      формат, число игроков и пороги — без людей. Код — только в заголовке `X-WF-Invite-Code`, не в пути и не в query
+      (журналы доступа, Р56); в ссылке он во фрагменте `#invite=` — его читает клиент, на сервер веба браузер фрагмент
+      не отправляет. Лимит частоты по адресу — против перебора кодов.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.invite_invalid` — код недействителен: нет такого, отозван, истёк, погашен перевыпуском, команда не
+        `active` или код неверной формы — один ответ для всех случаев.
+      - 400 `validation.failed` по `header.X-WF-Invite-Code` — заголовка нет или он длиннее 64 знаков.
+    parameters:
+      - name: X-WF-Invite-Code
+        in: header
+        required: true
+        description: Код ссылки-приглашения — 22 знака base64url из фрагмента `#invite=` ссылки
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+        example: Qm9vdHN0cmFwLWNvZGUtMQ
+    responses:
+      '200':
+        description: Превью команды без людей
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInvitePreview'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invite-join:
+  post:
+    operationId: joinTeamByInvite
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes:
+      - teams.invite_invalid
+      - teams.join_ineligible
+      - teams.roster_full
+      - teams.request_cooldown
+      - teams.feature_disabled
+      - teams.team_not_active
+      - validation.failed
+    summary: Вступить по ссылке-приглашению
+    description: |
+      Вошедший игрок вступает по коду ссылки (§3.4): код — в теле. Проверки вступления — одни для всех путей (§3.7):
+      профиль заполнен, возраст в порогах, нет бана и периода удаления. Режим `request` — заявка капитану (`201`,
+      `outcome: request`, источник `link`); `direct` — сразу в состав (`200`, `outcome: member`). Открытое приглашение
+      этой команды вам — принимается им (`200`, `outcome: member`, Р55). Режим `request`, а ваша открытая заявка в эту
+      команду уже есть — `200`, `outcome: request` с ней, как у `requestToJoinTeam` (новой заявки нет, сообщение не
+      меняется). Уже в составе — `200` с текущим членством.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.invite_invalid` — код недействителен (как у `previewTeamInvite`).
+      - 409 `teams.join_ineligible` — вступить нельзя; поле `reasons` ошибки — причины из `TeamJoinIneligibility`
+        (`profile_incomplete`, `too_young`, `too_old`, `age_unknown`, `account_restricted`), без возраста.
+      - 409 `teams.roster_full` — состав полон (режим `direct` или принятие приглашения).
+      - 409 `teams.request_cooldown` — ваша заявка в эту команду отклонена меньше 7 дней назад; поле `available_at`
+        ошибки — когда можно снова.
+      - 409 `teams.feature_disabled` — команды в городе команды выключены (R7).
+      - 409 `teams.team_not_active` — команда на паузе: новых людей сейчас нет (R10); распущенная — `invite_invalid`.
+      - 422 `validation.failed` по `body.message` (правило `format`) — перевод строки или управляющие символы.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Код ссылки и сообщение капитану
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamJoinByInvite'
+    responses:
+      '200':
+        description: Вы в составе (outcome member)
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinOutcome'
+      '201':
+        description: Заявка капитану создана (outcome request)
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinOutcome'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invitations:
+  parameters:
+    - $ref: '../root.yaml#/components/parameters/TeamId'
+  post:
+    operationId: inviteToTeam
+    tags: [teams]
+    x-rate-limit: team_invite
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.player_not_found
+      - teams.already_member
+      - teams.invite_cooldown
+      - teams.team_not_active
+      - teams.join_ineligible
+      - teams.roster_full
+      - teams.feature_disabled
+      - validation.failed
+    summary: Пригласить игрока по нику
+    description: |
+      Капитан или вице приглашает игрока по точному нику (§3.5, Р3, Р24): поиска по части нет. При создании возраст и
+      профиль не проверяются (Р46: иначе ответ выдал бы возраст) — проверка при принятии, отказ видит сам игрок. Срок
+      — 14 дней. Ответ: `201`, `outcome: invitation` — приглашение создано; `200`, `outcome: invitation` — открытое
+      приглашение этому игроку уже есть; у игрока открытая заявка в эту команду — приглашение принимает её с проверками
+      вступления (`200`, `outcome: member`, Р55).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 404 `teams.player_not_found` — ника нет, ник прежний (в карантине), игрок заблокирован, удалён или в периоде
+        удаления — один ответ (Р3, Р58).
+      - 409 `teams.already_member` — игрок уже в составе.
+      - 409 `teams.invite_cooldown` — игрок отклонил приглашение меньше 7 дней назад; поле `available_at` ошибки —
+        когда можно снова.
+      - 409 `teams.team_not_active` — команда на паузе или распущена.
+      - 409 `teams.join_ineligible`, `teams.roster_full` — только при принятии открытой заявки (Р55); поле `reasons` —
+        причины без `account_restricted` (заблокированный и в периоде удаления — `teams.player_not_found`).
+      - 409 `teams.feature_disabled` — команды в городе выключены (R7).
+      - 400 `validation.failed` по `body.nickname` — пусто или длиннее 64.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Ник приглашаемого
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamInvitationCreate'
+    responses:
+      '200':
+        description: Открытое приглашение уже есть или открытая заявка игрока принята
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinOutcome'
+      '201':
+        description: Приглашение создано
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinOutcome'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  get:
+    operationId: listTeamInvitations
+    tags: [teams]
+    x-error-codes: [teams.not_found, teams.forbidden_role, validation.failed]
+    summary: Приглашения команды
+    description: |
+      Капитан или вице видит приглашения команды всех статусов, новые первыми; просроченное открытое приходит
+      `expired` (R3). Ник приглашённого — в `user`. Приглашения игрока, который заблокирован или в периоде удаления, не видны
+      (спека §3.15).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 400 `validation.failed` по `query.cursor` — курсор негодный.
+    parameters:
+      - name: status
+        in: query
+        required: false
+        description: Только приглашения с этим статусом; без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/TeamRequestStatus'
+        example: pending
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница приглашений
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInvitationPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invitation-cancel:
+  post:
+    operationId: cancelTeamInvitation
+    tags: [teams]
+    x-rate-limit: team_invite
+    x-error-codes: [teams.not_found, teams.forbidden_role, teams.request_closed]
+    summary: Отменить приглашение
+    description: |
+      Капитан или вице отменяет открытое приглашение (`cancelled`). Ответ — приглашение после отмены.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — приглашения нет, оно не вашей команды или приглашённый заблокирован или в периоде удаления (такое приглашение
+        вам не видно — тот же 404 `teams.not_found`).
+      - 403 `teams.forbidden_role` — вы не капитан и не вице команды приглашения.
+      - 409 `teams.request_closed` — приглашение уже принято, отклонено, отменено или истекло.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamInvitationId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Приглашение отменено
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInvitation'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-team-invitations:
+  get:
+    operationId: listMyTeamInvitations
+    tags: [teams]
+    x-error-codes: [validation.failed]
+    summary: Мои приглашения в команды
+    description: |
+      Приглашения вам всех статусов, новые первыми; просроченное открытое приходит `expired` (R3). Негодный курсор —
+      400 `validation.failed` по `query.cursor`.
+    parameters:
+      - name: status
+        in: query
+        required: false
+        description: Только приглашения с этим статусом; без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/TeamRequestStatus'
+        example: pending
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница моих приглашений
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInvitationPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invitation-accept:
+  post:
+    operationId: acceptTeamInvitation
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes:
+      - teams.not_found
+      - teams.request_closed
+      - teams.join_ineligible
+      - teams.roster_full
+      - teams.feature_disabled
+    summary: Принять приглашение
+    description: |
+      Приглашённый принимает открытое приглашение с проверками вступления (§3.7): команда активна или на паузе (Р44,
+      R10), профиль заполнен, возраст в порогах, есть место. Повтор «принять» уже принятого — `200` с текущим
+      членством (Б-04). Ответ — членство.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — приглашения нет или оно не вам.
+      - 409 `teams.request_closed` — приглашение отменено, отклонено или истекло.
+      - 409 `teams.join_ineligible` — вступить нельзя; поле `reasons` ошибки — причины `TeamJoinIneligibility`, в том
+        числе `account_restricted` (видите только вы, без возраста).
+      - 409 `teams.roster_full` — состав полон.
+      - 409 `teams.feature_disabled` — команды в городе команды выключены (R7).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamInvitationId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Вы в составе
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamMembership'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-invitation-decline:
+  post:
+    operationId: declineTeamInvitation
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes: [teams.not_found, teams.request_closed]
+    summary: Отклонить приглашение
+    description: |
+      Приглашённый отклоняет открытое приглашение (`declined`); повторно пригласить его можно через 7 дней. Ответ —
+      приглашение после отказа.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — приглашения нет или оно не вам.
+      - 409 `teams.request_closed` — приглашение уже принято, отменено, отклонено или истекло.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamInvitationId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Приглашение отклонено
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamInvitation'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-join-requests:
+  parameters:
+    - $ref: '../root.yaml#/components/parameters/TeamId'
+  post:
+    operationId: requestToJoinTeam
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes:
+      - teams.not_found
+      - teams.join_ineligible
+      - teams.already_member
+      - teams.request_cooldown
+      - teams.team_not_active
+      - teams.roster_full
+      - teams.feature_disabled
+      - validation.failed
+    summary: Подать заявку в команду
+    description: |
+      Игрок просится в команду с карточки (§3.6, Р23) с необязательным сообщением капитану; проверки вступления — как
+      у всех путей (§3.7). Срок заявки — 30 дней, открытая на пару одна. Ответ: `201`, `outcome: request` — заявка
+      создана; ваша открытая заявка в эту команду уже есть (подана с карточки или по ссылке) — `200`, `outcome: request`
+      с ней (новой заявки нет, сообщение не меняется); открытое приглашение этой команды вам — заявка принимает его
+      (`200`, `outcome: member`, Р55).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 409 `teams.join_ineligible` — вступить нельзя; поле `reasons` ошибки — причины `TeamJoinIneligibility`
+        (`profile_incomplete`, `too_young`, `too_old`, `age_unknown`, `account_restricted`), без возраста.
+      - 409 `teams.already_member` — вы уже в составе.
+      - 409 `teams.request_cooldown` — ваша заявка отклонена меньше 7 дней назад; поле `available_at` ошибки — когда
+        можно снова.
+      - 409 `teams.team_not_active` — команда на паузе или распущена: новых людей нет (R10).
+      - 409 `teams.roster_full` — состав полон (только при принятии приглашения, Р55).
+      - 409 `teams.feature_disabled` — команды в городе выключены (R7).
+      - 422 `validation.failed` по `body.message` (правило `format`) — перевод строки или управляющие символы.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Сообщение капитану (может быть пустым объектом)
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamJoinRequestCreate'
+    responses:
+      '200':
+        description: Открытая заявка уже есть или приглашение принято
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinOutcome'
+      '201':
+        description: Заявка создана
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinOutcome'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  get:
+    operationId: listTeamJoinRequests
+    tags: [teams]
+    x-error-codes: [teams.not_found, teams.forbidden_role, validation.failed]
+    summary: Заявки в команду
+    description: |
+      Капитан или вице видит заявки всех статусов, новые первыми; просроченная открытая приходит `expired` (R3). У
+      каждой заявки (её подаёт сам игрок — с карточки или по ссылке, `source` `request` и `link`) — признак
+      `fits_age` (без возраста) и ссылка на его карточку «по делу» через `getPlayerCard` по `user.user_id` (Р27,
+      §10.2). Заявки игрока, который заблокирован или в периоде удаления, не видны (спека §3.15).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан и не вице этой команды.
+      - 400 `validation.failed` по `query.cursor` — курсор негодный.
+    parameters:
+      - name: status
+        in: query
+        required: false
+        description: Только заявки с этим статусом; без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/TeamRequestStatus'
+        example: pending
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница заявок
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinRequestPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-join-request-accept:
+  post:
+    operationId: acceptTeamJoinRequest
+    tags: [teams]
+    x-rate-limit: team_manage
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.request_closed
+      - teams.join_ineligible
+      - teams.roster_full
+      - teams.feature_disabled
+    summary: Принять заявку
+    description: |
+      Капитан или вице принимает открытую заявку с проверками вступления заново (§3.6, §3.7): команда активна или на
+      паузе (Р44, R10), есть место. Повтор «принять» уже принятой — `200` с текущим членством (Б-04, §8). Ответ —
+      членство игрока.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — заявки нет, она не в вашу команду или заявитель заблокирован или в периоде удаления (такая заявка вам
+        не видна — тот же 404 `teams.not_found`).
+      - 403 `teams.forbidden_role` — вы не капитан и не вице команды заявки.
+      - 409 `teams.request_closed` — заявка отозвана, отклонена или истекла (Б-04).
+      - 409 `teams.join_ineligible` — игрок больше не проходит условия; поле `reasons` ошибки — причины
+        `TeamJoinIneligibility` без `account_restricted` (её капитан не получает никогда, спека §3.15), без возраста.
+      - 409 `teams.roster_full` — состав полон.
+      - 409 `teams.feature_disabled` — команды в городе выключены (R7).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamJoinRequestId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Игрок в составе
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamMembership'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-join-request-decline:
+  post:
+    operationId: declineTeamJoinRequest
+    tags: [teams]
+    x-rate-limit: team_manage
+    x-error-codes: [teams.not_found, teams.forbidden_role, teams.request_closed, validation.failed]
+    summary: Отклонить заявку
+    description: |
+      Капитан или вице отклоняет открытую заявку с кодом причины (`declined`); повторно подать её игрок сможет через 7
+      дней. Комментариев нет — только код (Р38). Ответ — заявка после отказа.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — заявки нет, она не в вашу команду или заявитель заблокирован или в периоде удаления (такая заявка вам
+        не видна — тот же 404 `teams.not_found`).
+      - 403 `teams.forbidden_role` — вы не капитан и не вице команды заявки.
+      - 409 `teams.request_closed` — заявка уже принята, отозвана, отклонена или истекла.
+      - 400 `validation.failed` по `body.reason_code` — причина вне перечисления `TeamDeclineReason`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamJoinRequestId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Причина отказа
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamJoinRequestDecline'
+    responses:
+      '200':
+        description: Заявка отклонена
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinRequest'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-team-join-requests:
+  get:
+    operationId: listMyTeamJoinRequests
+    tags: [teams]
+    x-error-codes: [validation.failed]
+    summary: Мои заявки в команды
+    description: |
+      Ваши заявки всех статусов, новые первыми; просроченная открытая приходит `expired` (R3), у отклонённой — код
+      причины. Негодный курсор — 400 `validation.failed` по `query.cursor`.
+    parameters:
+      - name: status
+        in: query
+        required: false
+        description: Только заявки с этим статусом; без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/TeamRequestStatus'
+        example: pending
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница моих заявок
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinRequestPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-join-request-withdraw:
+  post:
+    operationId: withdrawTeamJoinRequest
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes: [teams.not_found, teams.request_closed]
+    summary: Отозвать заявку
+    description: |
+      Игрок отзывает свою открытую заявку (`withdrawn`). Ответ — заявка после отзыва.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — заявки нет или она не ваша.
+      - 409 `teams.request_closed` — заявка уже принята, отклонена, отозвана или истекла.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamJoinRequestId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Заявка отозвана
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamJoinRequest'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+# --- Часть 2 (план teams-2): капитанство ---
+
+team-captaincy-transfers:
+  post:
+    operationId: startCaptaincyTransfer
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.transfer_exists
+      - teams.team_not_active
+      - validation.failed
+    summary: Начать передачу капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Капитан предлагает капитанство активному члену состава (§3.10, Р33): открытая передача на команду одна, срок — 7
+      дней, отменяет инициатор. Команда работает с прежним капитаном до подтверждения. Ответ — передача `pending`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет, она вам не видна или принимающий не активный член.
+      - 403 `teams.forbidden_role` — вы не капитан этой команды.
+      - 409 `teams.transfer_exists` — открытая передача уже есть.
+      - 409 `teams.team_not_active` — команда распущена.
+      - 422 `validation.failed` по `body.to_user_id` (правило `conflict`) — передать самому себе нельзя.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Кому передать
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/CaptaincyTransferStart'
+    responses:
+      '201':
+        description: Передача создана
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/CaptaincyTransfer'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+captaincy-transfer-cancel:
+  post:
+    operationId: cancelCaptaincyTransfer
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes: [teams.not_found, teams.forbidden_role, teams.transfer_closed]
+    summary: Отменить передачу капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Капитан отменяет открытую передачу — `pending` или `awaiting_permit` (Р51: пометка заявки в капитаны снимается).
+      Ответ — передача `cancelled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — передачи нет или она не вашей команды.
+      - 403 `teams.forbidden_role` — вы не инициатор передачи.
+      - 409 `teams.transfer_closed` — передача уже завершена, отклонена, отменена или истекла.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/CaptaincyTransferId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Передача отменена
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/CaptaincyTransfer'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+captaincy-transfer-accept:
+  post:
+    operationId: acceptCaptaincyTransfer
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes:
+      - teams.not_found
+      - teams.transfer_closed
+      - teams.handover_ineligible
+      - teams.consent_outdated
+      - validation.failed
+    summary: Принять капитанство
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Принимающий подтверждает передачу (§3.10, П3, Р53): может стать капитаном (живой допуск в городе команды, не
+      капитан другой неархивной команды там, не заблокирован) — роль переходит сразу (`accepted`); допуска нет —
+      передача `awaiting_permit` и заявка в капитаны в городе команды с пометкой «принимает команду» (Р42), команду
+      до решения ведёт прежний капитан. Выбор о показе ника — `captain_visibility` в теле (Р43, как у `createTeam`).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — передачи нет или она не вам.
+      - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена.
+      - 409 `teams.handover_ineligible` — заявку в капитаны подать нельзя; поля ошибки `reasons` (значения
+        `CaptainIneligibility` identity) и `available_at` (Р54).
+      - 422 `teams.consent_outdated` — версия текста согласия устарела.
+      - 422 `validation.failed` по `body.captain_visibility` (правило `required`) — нет выбора у взрослого при
+        непустой версии текста.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/CaptaincyTransferId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Выбор о показе ника (может быть пустым объектом)
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/CaptaincyTransferAccept'
+    responses:
+      '200':
+        description: Передача принята или ждёт допуска
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/CaptaincyTransfer'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+captaincy-transfer-decline:
+  post:
+    operationId: declineCaptaincyTransfer
+    tags: [teams]
+    x-rate-limit: team_join
+    x-error-codes: [teams.not_found, teams.transfer_closed]
+    summary: Отказаться от капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Принимающий отказывается от открытой передачи (`declined`). Ответ — передача после отказа.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — передачи нет или она не вам.
+      - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/CaptaincyTransferId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Передача отклонена
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/CaptaincyTransfer'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-captaincy:
+  get:
+    operationId: getTeamCaptaincy
+    tags: [teams]
+    x-error-codes: [teams.not_found, teams.forbidden_role]
+    summary: Капитанство команды
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Открытая передача (в том числе `awaiting_permit`) и открытый запрос «капитан пропал» команды — для членов
+      состава (§6.2, §10.5). Нет открытых — `null` в поле.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не член состава.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+    responses:
+      '200':
+        description: Открытая передача и запрос
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamCaptaincy'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-captaincy-claims:
+  post:
+    operationId: claimTeamCaptaincy
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes:
+      - teams.not_found
+      - teams.forbidden_role
+      - teams.claim_not_allowed
+      - teams.claim_exists
+      - teams.consent_outdated
+      - validation.failed
+    summary: Запросить капитанство («капитан пропал»)
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Вице (или любой активный член, если вице нет) просит модератора города передать ему капитанство (§3.12, Р35):
+      команда на паузе `captain_banned`, `captain_deleted` или `captain_permit_revoked` (основание `team_paused`) или
+      капитан не заходил больше 60 дней (основание `captain_inactive`). Открытый запрос на команду один. Одобрение
+      создаёт передачу `pending` заявителю (Р52). Выбор о показе ника — `captain_visibility` (Р43).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не активный член или вице есть, а вы не вице.
+      - 409 `teams.claim_not_allowed` — основания нет; поле `available_at` ошибки — с точностью до суток (Р59).
+      - 409 `teams.claim_exists` — открытый запрос уже есть.
+      - 422 `teams.consent_outdated` — версия текста согласия устарела.
+      - 400 `validation.failed` по `body.reason_code` — причина вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Причина и выбор о показе ника
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaimCreate'
+    responses:
+      '201':
+        description: Запрос отправлен модератору
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaim'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-captaincy-claim-withdraw:
+  post:
+    operationId: withdrawTeamCaptaincyClaim
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes: [teams.not_found, teams.request_closed]
+    summary: Отозвать запрос капитанства
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Заявитель отзывает свой открытый запрос «капитан пропал» (`withdrawn`). Ответ — запрос после отзыва.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — запроса нет или он не ваш.
+      - 409 `teams.request_closed` — запрос уже одобрен, отклонён или отозван.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamCaptaincyClaimId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Запрос отозван
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/TeamCaptaincyClaim'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+team-resume:
+  post:
+    operationId: resumeTeam
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes: [teams.not_found, teams.forbidden_role, teams.team_not_active]
+    summary: Снять паузу команды
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Капитан снимает паузу, которую выбрал сам при смене города (`captain_away`, §3.11, Р44). Статус пересчитывается
+      из текущих фактов (Р49): другая причина паузы остаётся — команда остаётся `paused` с ней; без паузы — `200` с
+      текущим состоянием. Ответ — карточка команды.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `teams.not_found` — команды нет или она вам не видна.
+      - 403 `teams.forbidden_role` — вы не капитан этой команды.
+      - 409 `teams.team_not_active` — команда распущена.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/TeamId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка команды после пересчёта статуса
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Team'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-city-change-preview:
+  get:
+    operationId: previewCityChange
+    tags: [teams]
+    x-error-codes: [validation.failed]
+    summary: Что будет с командами при смене города
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Перед сменой города (§3.14, Р36): команды, где вы капитан в текущем городе, и для каждой — есть ли вице и может
+      ли он стать капитаном (`vice.available`, функция Р53). `choices_required: true` — `changeMyCity` потребует ответ
+      на каждую такую команду. Тот же город — пустой список.
+
+      Коды ошибок: 422 `validation.failed` по `query.city_id` — города нет или его страна выключена.
+    parameters:
+      - name: city_id
+        in: query
+        required: true
+        description: Город, в который вы переезжаете
+        schema:
+          type: string
+          format: uuid
+        example: 7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d
+    responses:
+      '200':
+        description: Команды, которым нужен ответ
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/CityChangePreview'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-city:
+  patch:
+    operationId: changeMyCity
+    tags: [teams]
+    x-rate-limit: team_write
+    x-error-codes: [teams.city_change_needs_choices, teams.choice_unavailable, validation.failed]
+    summary: Сменить свой город
+    description: |
+      Ещё не построено (план teams-2): 501 http.not_implemented.
+
+      Игрок меняет свой город (§3.14, спека бэкенда §4.3): на каждую команду, где он капитан в текущем городе, — ответ
+      `stay_remote` (ничего), `transfer_to_vice` (вице становится капитаном; вице без живого согласия показан скрытым,
+      Р43) или `pause` (команда на паузе `captain_away`). Вице и рядовой член не спрашиваются. Открытая заявка в
+      капитаны прежнего города отзывается. Ответ — аккаунт `Me` с новым городом.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 409 `teams.city_change_needs_choices` — ответов не на все команды: перечитайте `previewCityChange`.
+      - 409 `teams.choice_unavailable` — `transfer_to_vice`, а вице нет или он не может стать капитаном.
+      - 422 `validation.failed` по `body.city_id` — города нет или его страна выключена.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новый город и ответы по командам
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/CityChangeInput'
+    responses:
+      '200':
+        description: Аккаунт с новым городом
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Me'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

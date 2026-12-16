@@ -269,7 +269,7 @@ func TestWorkerSubscriptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sub := range []string{"media.uploaders", "players.profiles"} {
+	for _, sub := range []string{"media.uploaders", "players.profiles", "teams.members"} {
 		if _, ok := reg.Get(sub, "identity.user_deleted"); !ok {
 			t.Fatalf("подписки %s на identity.user_deleted нет в реестре воркера", sub)
 		}

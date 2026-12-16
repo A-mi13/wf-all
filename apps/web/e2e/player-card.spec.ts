@@ -249,14 +249,16 @@ test('ник длиннее 64 символов — 404 без запроса к
   expect(await mock.requests()).toHaveLength(0);
 });
 
-test('/.well-known/apple-app-site-association — из WEB_IOS_APP_IDS, только /p/*', async ({
+test('/.well-known/apple-app-site-association — из WEB_IOS_APP_IDS, пути /p/* и /t/*', async ({
   request,
 }) => {
   const res = await request.get('/.well-known/apple-app-site-association');
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toBe('application/json');
   expect(await res.json()).toStrictEqual({
-    applinks: { details: [{ appIDs: [IOS_APP_ID], components: [{ '/': '/p/*' }] }] },
+    applinks: {
+      details: [{ appIDs: [IOS_APP_ID], components: [{ '/': '/p/*' }, { '/': '/t/*' }] }],
+    },
   });
 });
 

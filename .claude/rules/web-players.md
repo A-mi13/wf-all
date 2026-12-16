@@ -2,13 +2,14 @@
 paths:
   - "apps/web/src/api/**"
   - "apps/web/src/app/p/**"
+  - "apps/web/src/app/t/**"
   - "apps/web/src/app/.well-known/**"
   - "apps/web/src/proxy.ts"
   - "apps/web/e2e/**"
   - "apps/web/playwright.prod-card.config.ts"
 ---
 
-# Веб: карточка игрока /p/<ник>, превью, ссылки в приложение
+# Веб: карточка игрока /p/<ник>, приглашение в команду /t/<slug>, превью, ссылки в приложение
 
 Спека — `docs/superpowers/specs/2026-12-01-players-design.md` §3.6, §8; проверки Next 16.4 (шаг 1) — отчёт Task 9
 `.superpowers/sdd/2026-12-01-players/task-9-report.md`.
@@ -64,16 +65,41 @@ paths:
 ## Ссылки в приложение
 `/.well-known/apple-app-site-association` (`WEB_IOS_APP_IDS`) и `/.well-known/assetlinks.json` (`WEB_ANDROID_APPS`,
 `package|sha256`): конфиг читается на запросе, пусто — 404, битая запись Android — ошибка (500), а не урезанный файл.
-Пути — только `/p/*`.
+Пути — `/p/*` и `/t/*` (Android — `handle_all_urls` покрывает оба).
+
+## Приглашение в команду `/t/<slug>#invite=<код>`
+Спека teams §3.4, §7.4, Р28, R11; решение пользователя 14.12 — код во **фрагменте** адреса: браузер не шлёт его на
+сервер (журналы CDN и хостинга, Referer, кэш). Страница — `src/app/t/[slug]/`, разбор — `invite.ts` (чистые функции,
+тест рядом), клиент — `invite-client.tsx`, обработчик превью — `src/app/api/team-invite-preview/route.ts`.
+- Сервер (`page.tsx`) отдаёт оболочку без данных команды: общий заголовок «Приглашение в команду» и состояние
+  загрузки. Кнопки магазинов (`loadStoreLinks` из `p/[nickname]/card.ts` — импортом, не копией) рисует сервер, но в
+  HTML сервера их нет: клиент ставит их слотом `stores` только в превью и в «Откройте приложение», то есть после
+  гидратации. Без JS видна только загрузка (m3 ревью «фрагмента»). Query адреса не читается вовсе: `?invite=` — «Откройте приложение», к API не ходит. Статус
+  страницы — 200 и для недействительного кода (сервер кода не видит). Кнопки «Открыть в приложении» нет.
+- Клиент читает `location.hash` (`useSyncExternalStore`, перечитывает на `hashchange`), разбор — как параметры
+  (`inviteFromHash`). Код — 22 знака base64url; другая форма (пусто, длина, алфавит, повтор параметра) — «Ссылка
+  недействительна» без запроса; нет `invite` — «Откройте приложение» (анонимной ручки по slug нет). Годный код —
+  `POST /api/team-invite-preview` с телом `{code}` (не в адресе); ответ привязан к коду, прошлый запрос отменяется
+  (`AbortController`). 404 — «недействительна», иное и обрыв — общий текст ошибки с «Повторить».
+- Обработчик: только `POST`; форма кода — до API (иначе 404 без запроса); к API код уходит **только заголовком**
+  `X-WF-Invite-Code` (`apiServer.previewTeamInvite`: IP гостя, язык — `getLocale()`). Ответ — только поля экрана
+  (`inviteView`): 200 — превью, 404 — `teams.invite_invalid`, 502 — иной ответ API или обрыв; всегда
+  `Cache-Control: no-store`. В лог — только статус (`unexpected`): ни кода, ни адреса страницы.
+- `src/proxy.ts` на `/t/*` — `X-Robots-Tag: noindex, nofollow` и `Referrer-Policy: no-referrer` (защита в глубину);
+  `Cache-Control` страницы ставит Next (`no-store`). `/api/*` proxy не покрывает — `no-store` обработчик ставит сам.
+  CSP в вебе нет (запрос на свой origin ничем не ограничен). Шрифты и сброс body — `src/app/t/layout.tsx`.
 
 ## Тесты
 - Vitest: `client-ip.test.ts`, `server.test.ts` (заглушки `server-only` и `next/headers`), `app/well-known.test.ts`
-  (каталоги с точкой глоб Vitest не обходит).
-- e2e — `playwright.prod-card.config.ts` (второй шаг `./task web:e2e`): мок API `e2e/mock-api.ts` (порт 3191; карточки
-  и ручка версий), та же сборка без `WEB_PUBLIC_ORIGIN` (порт 3192) и
+  (каталоги с точкой глоб Vitest не обходит), `app/api/team-invite-preview/route.test.ts` (плюс заглушка
+  `next-intl/server`), `t/[slug]/invite-client.test.tsx` (адрес — `history.replaceState`, гонки — промис-ворота в MSW).
+- e2e — `playwright.prod-card.config.ts` (второй шаг `./task web:e2e`; `player-card.spec.ts` и `team-invite.spec.ts`, в
+  основном конфиге оба в `testIgnore`): мок API `e2e/mock-api.ts` (порт 3191; карточки, превью приглашения по заголовку
+  кода и ручка версий), та же сборка без `WEB_PUBLIC_ORIGIN` (порт 3192) и
   `next build && next start` (`e2e/next-prod.ts`, порт 3190, сборка в `.next/e2e-card` без проверки типов). На
   `next dev` кэша данных нет — стражи отзыва там вакуумны. Вывод `next start` пишется в
-  `.next/e2e-card/next-start.log`, последний сценарий ищет в нём ники, IP и секрет. Серверы `next start` идут с
+  `.next/e2e-card/next-start.log`, последний сценарий ищет в нём ники, IP и секрет (строку-контроль ждать
+  `expect.poll`: вывод идёт в файл через пайп и может прийти позже ответа). Серверы `next start` идут с
   `NODE_OPTIONS=--import=e2e/outbound-hook.ts`: исходящий http(s)-запрос не к моку записывается в
   `.next/e2e-card/outbound.log` и обрывается; при загрузке хук пишет туда метку `# outbound-hook: next start`
   (положительный контроль, ревью Task 9 m5); сценарий «превью ника вне шрифтов» требует метку и ни одной другой строки.

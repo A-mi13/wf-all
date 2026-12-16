@@ -42,6 +42,8 @@ import (
 	"wf/backend/internal/platform/token"
 	"wf/backend/internal/players"
 	playershttp "wf/backend/internal/players/httpapi"
+	"wf/backend/internal/teams"
+	teamshttp "wf/backend/internal/teams/httpapi"
 )
 
 // minVersionPath — анонимная операция класса default без базы (версии — подделка): на ней стоят
@@ -76,7 +78,23 @@ func testOptions(t *testing.T) public.Options {
 		Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g})),
 		// pitches — подделка сервиса (настоящий собирается только в cmd/api: archtest, pitches_http_test.go)
 		Pitches: nostubPitchesHandler,
+		// teams — настоящие ручки на подделке geo (как players); сквозные тесты на сборке процесса — cmd/api/teams_test.go
+		Teams: teamshttp.New(teams.New(teams.Deps{DB: pool, Clock: clock.System, Geo: g, InviteKeys: inviteRing(t)})),
 	}
+}
+
+// inviteRing — кольцо кодов ссылок teams из одного случайного ключа (teams.New без кольца паникует).
+func inviteRing(t *testing.T) *keys.Ring {
+	t.Helper()
+	k, err := keys.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := keys.NewRing([]string{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // Страж спеки §12.4: операцию с тегом <модуль> реализует хендлер этого модуля.
@@ -509,6 +527,45 @@ func TestPitchesPublicCodesDocumented(t *testing.T) {
 			}
 			for _, c := range byOp[op.OperationID] {
 				if strings.HasPrefix(c, "pitches.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
+	}
+}
+
+// Страж «коды модуля задокументированы» для teams (спека teams §6.4; план teams 1, Task 2): коды teams.* в
+// x-error-codes операций тега teams публичного контракта и teams.PublicCodes совпадают в обе стороны; кодов teams.* у
+// операций других модулей нет. Админские коды — TestTeamsAdminCodesDocumented (internal/httpapi/admin).
+func TestTeamsPublicCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var documented []string
+	for _, c := range tagCodes(t, spec, "teams") {
+		if strings.HasPrefix(c, "teams.") {
+			documented = append(documented, c)
+		}
+	}
+	if len(documented) == 0 {
+		t.Fatal("в контракте нет кодов teams.* у операций тега teams — страж проверяет вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(teams.PublicCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды teams.* операций teams %v, teams.PublicCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"teams"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "teams.") {
 					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
 				}
 			}

@@ -88,6 +88,10 @@ tags:
     description: >-
       Справочник полей города — список и карта, проверка дублей у пина, карточка поля с обувью и фото, добавление поля
       капитаном и правка своего на проверке, предложения правок опубликованного поля, фото и жалобы на фото
+  - name: teams
+    description: >-
+      Команды — создание и правка, состав, ссылка-приглашение, приглашение по нику, заявки, вице-капитан, видимость
+      капитана; часть 2 — передача капитанства, «капитан пропал», пауза и смена города (план teams-2)
   - name: platform
     description: Служебные операции платформы — минимальная версия приложения и подобное, не продуктовые сценарии
 # Аутентификация по умолчанию; анонимная операция объявляет `security: []`.
@@ -267,6 +271,82 @@ paths:
     $ref: './pitches/paths.yaml#/pitch-photo'
   /v1/pitches/{pitchId}/photos/{photoId}/reports:
     $ref: './pitches/paths.yaml#/pitch-photo-reports'
+  /v1/teams:
+    $ref: './teams/paths.yaml#/teams'
+  /v1/teams/captain-consent:
+    $ref: './teams/paths.yaml#/team-captain-consent'
+  /v1/teams/by-slug/{slug}:
+    $ref: './teams/paths.yaml#/team-by-slug'
+  /v1/teams/{teamId}:
+    $ref: './teams/paths.yaml#/team'
+  /v1/teams/{teamId}/rename:
+    $ref: './teams/paths.yaml#/team-rename'
+  /v1/teams/{teamId}/disband:
+    $ref: './teams/paths.yaml#/team-disband'
+  /v1/cities/{cityId}/teams:
+    $ref: './teams/paths.yaml#/city-teams'
+  /v1/me/teams:
+    $ref: './teams/paths.yaml#/me-teams'
+  /v1/me/team-history:
+    $ref: './teams/paths.yaml#/me-team-history'
+  /v1/teams/{teamId}/members:
+    $ref: './teams/paths.yaml#/team-members'
+  /v1/teams/{teamId}/captain-visibility:
+    $ref: './teams/paths.yaml#/team-captain-visibility'
+  /v1/teams/{teamId}/members/{userId}:
+    $ref: './teams/paths.yaml#/team-member'
+  /v1/teams/{teamId}/members/{userId}/remove:
+    $ref: './teams/paths.yaml#/team-member-remove'
+  /v1/teams/{teamId}/leave:
+    $ref: './teams/paths.yaml#/team-leave'
+  /v1/teams/{teamId}/vice-captain:
+    $ref: './teams/paths.yaml#/team-vice-captain'
+  /v1/teams/{teamId}/invite-link:
+    $ref: './teams/paths.yaml#/team-invite-link'
+  /v1/team-invites/preview:
+    $ref: './teams/paths.yaml#/team-invite-preview'
+  /v1/team-invites/join:
+    $ref: './teams/paths.yaml#/team-invite-join'
+  /v1/teams/{teamId}/invitations:
+    $ref: './teams/paths.yaml#/team-invitations'
+  /v1/team-invitations/{invitationId}/cancel:
+    $ref: './teams/paths.yaml#/team-invitation-cancel'
+  /v1/me/team-invitations:
+    $ref: './teams/paths.yaml#/me-team-invitations'
+  /v1/team-invitations/{invitationId}/accept:
+    $ref: './teams/paths.yaml#/team-invitation-accept'
+  /v1/team-invitations/{invitationId}/decline:
+    $ref: './teams/paths.yaml#/team-invitation-decline'
+  /v1/teams/{teamId}/join-requests:
+    $ref: './teams/paths.yaml#/team-join-requests'
+  /v1/team-join-requests/{requestId}/accept:
+    $ref: './teams/paths.yaml#/team-join-request-accept'
+  /v1/team-join-requests/{requestId}/decline:
+    $ref: './teams/paths.yaml#/team-join-request-decline'
+  /v1/me/team-join-requests:
+    $ref: './teams/paths.yaml#/me-team-join-requests'
+  /v1/team-join-requests/{requestId}/withdraw:
+    $ref: './teams/paths.yaml#/team-join-request-withdraw'
+  /v1/teams/{teamId}/captaincy-transfers:
+    $ref: './teams/paths.yaml#/team-captaincy-transfers'
+  /v1/captaincy-transfers/{transferId}/cancel:
+    $ref: './teams/paths.yaml#/captaincy-transfer-cancel'
+  /v1/captaincy-transfers/{transferId}/accept:
+    $ref: './teams/paths.yaml#/captaincy-transfer-accept'
+  /v1/captaincy-transfers/{transferId}/decline:
+    $ref: './teams/paths.yaml#/captaincy-transfer-decline'
+  /v1/teams/{teamId}/captaincy:
+    $ref: './teams/paths.yaml#/team-captaincy'
+  /v1/teams/{teamId}/captaincy-claims:
+    $ref: './teams/paths.yaml#/team-captaincy-claims'
+  /v1/team-captaincy-claims/{claimId}/withdraw:
+    $ref: './teams/paths.yaml#/team-captaincy-claim-withdraw'
+  /v1/teams/{teamId}/resume:
+    $ref: './teams/paths.yaml#/team-resume'
+  /v1/me/city-change-preview:
+    $ref: './teams/paths.yaml#/me-city-change-preview'
+  /v1/me/city:
+    $ref: './teams/paths.yaml#/me-city'
 components:
   securitySchemes:
     bearer:
@@ -368,6 +448,70 @@ components:
         type: string
         format: uuid
       example: 0193b2d5-7b2f-7d40-8c3e-5f6a7b8c9d02
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      description: Id команды
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+    TeamSlug:
+      name: slug
+      in: path
+      required: true
+      description: Адрес команды в вебе — текущий или прежний slug
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 120
+      example: stavropol-byki
+    TeamUserId:
+      name: userId
+      in: path
+      required: true
+      description: Id игрока — члена состава команды
+      schema:
+        type: string
+        format: uuid
+      example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+    TeamInvitationId:
+      name: invitationId
+      in: path
+      required: true
+      description: Id приглашения в команду
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21
+    TeamJoinRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: Id заявки в команду
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e7-9d40-7f63-be50-7b8c9d0e1f32
+    CaptaincyTransferId:
+      name: transferId
+      in: path
+      required: true
+      description: Id передачи капитанства
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+    TeamCaptaincyClaimId:
+      name: claimId
+      in: path
+      required: true
+      description: Id запроса «капитан пропал»
+      schema:
+        type: string
+        format: uuid
+      example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
     Cursor:
       name: cursor
       in: query
@@ -853,3 +997,140 @@ components:
       $ref: './pitches/schemas.yaml#/PitchEditProposalPage'
     PitchPhotoReportReceived:
       $ref: './pitches/schemas.yaml#/PitchPhotoReportReceived'
+    # teams
+    TeamColor:
+      $ref: './teams/schemas.yaml#/TeamColor'
+    TeamStatus:
+      $ref: './teams/schemas.yaml#/TeamStatus'
+    TeamPauseReason:
+      $ref: './teams/schemas.yaml#/TeamPauseReason'
+    TeamArchiveReason:
+      $ref: './teams/schemas.yaml#/TeamArchiveReason'
+    TeamRole:
+      $ref: './teams/schemas.yaml#/TeamRole'
+    TeamMemberStatus:
+      $ref: './teams/schemas.yaml#/TeamMemberStatus'
+    TeamInviteMode:
+      $ref: './teams/schemas.yaml#/TeamInviteMode'
+    TeamJoinPath:
+      $ref: './teams/schemas.yaml#/TeamJoinPath'
+    TeamJoinIneligibility:
+      $ref: './teams/schemas.yaml#/TeamJoinIneligibility'
+    TeamLeaveReason:
+      $ref: './teams/schemas.yaml#/TeamLeaveReason'
+    TeamRemoveReason:
+      $ref: './teams/schemas.yaml#/TeamRemoveReason'
+    TeamDeclineReason:
+      $ref: './teams/schemas.yaml#/TeamDeclineReason'
+    TeamModerationReason:
+      $ref: './teams/schemas.yaml#/TeamModerationReason'
+    TeamRequestStatus:
+      $ref: './teams/schemas.yaml#/TeamRequestStatus'
+    TeamRequestSource:
+      $ref: './teams/schemas.yaml#/TeamRequestSource'
+    TeamJoinOutcomeKind:
+      $ref: './teams/schemas.yaml#/TeamJoinOutcomeKind'
+    CaptaincyTransferStatus:
+      $ref: './teams/schemas.yaml#/CaptaincyTransferStatus'
+    TeamCaptaincyClaimBasis:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimBasis'
+    TeamCaptaincyClaimStatus:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimStatus'
+    TeamCaptaincyClaimReason:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimReason'
+    TeamCaptaincyChoice:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyChoice'
+    TeamCity:
+      $ref: './teams/schemas.yaml#/TeamCity'
+    TeamColors:
+      $ref: './teams/schemas.yaml#/TeamColors'
+    TeamCaptainConsent:
+      $ref: './teams/schemas.yaml#/TeamCaptainConsent'
+    TeamCaptainVisibility:
+      $ref: './teams/schemas.yaml#/TeamCaptainVisibility'
+    TeamMemberView:
+      $ref: './teams/schemas.yaml#/TeamMemberView'
+    TeamMembers:
+      $ref: './teams/schemas.yaml#/TeamMembers'
+    TeamUserRef:
+      $ref: './teams/schemas.yaml#/TeamUserRef'
+    Team:
+      $ref: './teams/schemas.yaml#/Team'
+    TeamSummary:
+      $ref: './teams/schemas.yaml#/TeamSummary'
+    TeamSummaryList:
+      $ref: './teams/schemas.yaml#/TeamSummaryList'
+    TeamSummaryPage:
+      $ref: './teams/schemas.yaml#/TeamSummaryPage'
+    TeamPreview:
+      $ref: './teams/schemas.yaml#/TeamPreview'
+    TeamCreate:
+      $ref: './teams/schemas.yaml#/TeamCreate'
+    TeamUpdate:
+      $ref: './teams/schemas.yaml#/TeamUpdate'
+    TeamUpdateResult:
+      $ref: './teams/schemas.yaml#/TeamUpdateResult'
+    TeamRename:
+      $ref: './teams/schemas.yaml#/TeamRename'
+    TeamDisband:
+      $ref: './teams/schemas.yaml#/TeamDisband'
+    TeamCaptainVisibilityInput:
+      $ref: './teams/schemas.yaml#/TeamCaptainVisibilityInput'
+    TeamMemberUpdate:
+      $ref: './teams/schemas.yaml#/TeamMemberUpdate'
+    TeamMemberRemove:
+      $ref: './teams/schemas.yaml#/TeamMemberRemove'
+    TeamViceInput:
+      $ref: './teams/schemas.yaml#/TeamViceInput'
+    TeamInviteLinkCreate:
+      $ref: './teams/schemas.yaml#/TeamInviteLinkCreate'
+    TeamInviteLink:
+      $ref: './teams/schemas.yaml#/TeamInviteLink'
+    TeamInvitePreview:
+      $ref: './teams/schemas.yaml#/TeamInvitePreview'
+    TeamJoinByInvite:
+      $ref: './teams/schemas.yaml#/TeamJoinByInvite'
+    TeamInvitationCreate:
+      $ref: './teams/schemas.yaml#/TeamInvitationCreate'
+    TeamJoinRequestCreate:
+      $ref: './teams/schemas.yaml#/TeamJoinRequestCreate'
+    TeamJoinRequestDecline:
+      $ref: './teams/schemas.yaml#/TeamJoinRequestDecline'
+    TeamInvitation:
+      $ref: './teams/schemas.yaml#/TeamInvitation'
+    TeamJoinRequest:
+      $ref: './teams/schemas.yaml#/TeamJoinRequest'
+    TeamMembership:
+      $ref: './teams/schemas.yaml#/TeamMembership'
+    TeamJoinOutcome:
+      $ref: './teams/schemas.yaml#/TeamJoinOutcome'
+    TeamHistoryItem:
+      $ref: './teams/schemas.yaml#/TeamHistoryItem'
+    TeamHistoryPage:
+      $ref: './teams/schemas.yaml#/TeamHistoryPage'
+    TeamInvitationPage:
+      $ref: './teams/schemas.yaml#/TeamInvitationPage'
+    TeamJoinRequestPage:
+      $ref: './teams/schemas.yaml#/TeamJoinRequestPage'
+    CaptaincyTransfer:
+      $ref: './teams/schemas.yaml#/CaptaincyTransfer'
+    CaptaincyTransferStart:
+      $ref: './teams/schemas.yaml#/CaptaincyTransferStart'
+    CaptaincyTransferAccept:
+      $ref: './teams/schemas.yaml#/CaptaincyTransferAccept'
+    TeamCaptaincyClaim:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaim'
+    TeamCaptaincyClaimCreate:
+      $ref: './teams/schemas.yaml#/TeamCaptaincyClaimCreate'
+    TeamCaptaincy:
+      $ref: './teams/schemas.yaml#/TeamCaptaincy'
+    CityChangeVice:
+      $ref: './teams/schemas.yaml#/CityChangeVice'
+    CityChangeTeam:
+      $ref: './teams/schemas.yaml#/CityChangeTeam'
+    CityChangePreview:
+      $ref: './teams/schemas.yaml#/CityChangePreview'
+    CityChangeChoice:
+      $ref: './teams/schemas.yaml#/CityChangeChoice'
+    CityChangeInput:
+      $ref: './teams/schemas.yaml#/CityChangeInput'

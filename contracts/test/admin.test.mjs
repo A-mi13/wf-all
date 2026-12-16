@@ -261,12 +261,36 @@ const expected = {
     'pitches',
     'pitches.pitches.moderate',
   ],
+  // план teams 1, Task 2 (спека teams §7.2; часть 2 — план teams-2); подробности — test/teams.test.mjs
+  listTeams: ['get', '/v1/teams', 'teams', 'teams.teams.read'],
+  getTeam: ['get', '/v1/teams/{teamId}', 'teams', 'teams.teams.read'],
+  clearTeamDescription: [
+    'post',
+    '/v1/teams/{teamId}/clear-description',
+    'teams',
+    'teams.teams.moderate',
+  ],
+  forceRenameTeam: ['post', '/v1/teams/{teamId}/force-rename', 'teams', 'teams.teams.moderate'],
+  archiveTeam: ['post', '/v1/teams/{teamId}/archive', 'teams', 'teams.teams.moderate'],
+  listCaptaincyClaims: ['get', '/v1/captaincy-claims', 'teams', 'teams.teams.read'],
+  approveCaptaincyClaim: [
+    'post',
+    '/v1/captaincy-claims/{claimId}/approve',
+    'teams',
+    'teams.captaincy.decide',
+  ],
+  rejectCaptaincyClaim: [
+    'post',
+    '/v1/captaincy-claims/{claimId}/reject',
+    'teams',
+    'teams.captaincy.decide',
+  ],
 };
 
-test('83 операции: 33 плана A, 21 плана B, 11 identity I-1, 3 players, 15 pitches — и только они', () => {
-  assert.equal(Object.keys(expected).length, 83);
+test('91 операция: 33 плана A, 21 плана B, 11 identity I-1, 3 players, 15 pitches, 8 teams — и только они', () => {
+  assert.equal(Object.keys(expected).length, 91);
   assert.deepEqual([...ops.keys()].sort(), Object.keys(expected).sort());
-  assert.equal(operations(doc).length, 83);
+  assert.equal(operations(doc).length, 91);
 });
 
 for (const [id, [verb, path, tag, perm, any]] of Object.entries(expected)) {
@@ -734,6 +758,8 @@ test('план B: FeatureFlagKey — открытый enum ключей сида
     'auth_passkeys_login',
     // аварийный выключатель публичных карточек — миграция 0029 (спека players §11.1, R4)
     'players_public_profiles',
+    // команды по городам: создание и вступление — миграция 0032 (план teams-1, R7)
+    'teams',
   ]);
   assert.equal(key['x-extensible-enum'], true);
   assert.equal(refName(schema('FeatureFlag').properties.key), 'FeatureFlagKey');

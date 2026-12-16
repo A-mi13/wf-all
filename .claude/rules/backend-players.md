@@ -44,8 +44,12 @@ paths:
   выключен) → `adult` (`ReadPlayer` отдельным оператором после `FOR UPDATE`) → заполненность → версия согласия (пустая
   текущая — всегда `consent_outdated`) → `ValidPublicFields` → то же состояние (версия и набор без учёта порядка) — без
   записи; иначе профиль, строка журнала (`granted` из скрытого, `fields_changed` из публичного; `public_since` = дата
-  последнего согласия), событие последним. `Card`: нет/скрыт/забанен — 404 до портов; сам — `own`; порт — `related`
-  (полная и у публичного); `is_public` — `public`; ошибка порта — 500. `PublicCard`: до базы — только дешёвые границы
+  последнего согласия), событие последним. `Card`: нет/скрыт/забанен — 404 до портов; сам — `own` (порты не
+  спрашиваются); иначе спрашиваются все порты `CardAccess.Access` (уровень `AccessNone` `""` | `AccessCore` `core` |
+  `AccessRelated`), итог — наибольший из их уровней и `public` (если `is_public`) по старшинству `domain.Access` (none <
+  core < public < related < own); `none` — 404 (наружу не уходит); ошибка порта или иное значение (`own`, `public`,
+  неизвестное) — 500 с именем порта (fail-closed). `core` — только ядро (П10, правило применяет сам порт `teams.related`):
+  `domain.Project` не отдаёт необязательных полей и возраста. `PublicCard`: до базы — только дешёвые границы
   ника (не пусто, UTF-8, ≤ 64 после NFKC, без управляющих) — 404; правила формы identity не повторять, их решает
   `ResolveNickname`; `ReadPlayer` зовётся и для неразрешённого ника (`uuid.Nil`) — одна работа на ветках 404.
 - **Массив `play_time[]`** pgx без регистрации типа не читает: в SQL — `preferred_times::text[]`, запись —
@@ -97,5 +101,5 @@ paths:
   `queue.WorkerKinds()`. Стражи — `TestSubscriberDeletesProfileAndConsents`, `TestReconcileDeleted` (под ролью `worker`),
   `TestWorkerKinds`, `TestWorkerSubscriptions`, `TestPeriodicSameInBothBinaries` (оба бинарника).
 - **Тесты.** Посев — `playerstest` (`SeedCity` — коды стран не из справочника, например `XQ`; `SeedUser`, `SeedProfile`),
-  порты — `RelatedTo`, `FailingAccess`; откат «после журнала» — триггер на `outbox` (`failOutbox` в тестах корня), не
-  хук в коде. Golden событий — `testdata/events` (`-update`, затем prettier).
+  порты — `RelatedTo`, `CoreTo` (уровень для пары), `BadLevel` (всегда заданное значение — fail-closed),
+  `FailingAccess`; откат «после журнала» — триггер на `outbox` (`failOutbox` в тестах корня), не хук в коде. Golden событий — `testdata/events` (`-update`, затем prettier).

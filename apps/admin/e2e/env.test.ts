@@ -426,6 +426,7 @@ describe('окружение e2e', () => {
     WF_E2E_JWT_SEEDS: Buffer.alloc(32, 1).toString('base64url'),
     WF_E2E_HUMANCHECK_KEYS: Buffer.alloc(32, 2).toString('base64url'),
     WF_E2E_DEVICE_KEYS: Buffer.alloc(32, 3).toString('base64url'),
+    WF_E2E_TEAMS_INVITE_KEYS: Buffer.alloc(32, 4).toString('base64url'),
   };
   const stubApi = () => {
     vi.stubEnv('WF_E2E_API_DATABASE_URL', API_DB);
@@ -457,6 +458,8 @@ describe('окружение e2e', () => {
       API_HUMANCHECK_KEYS: API_KEYS.WF_E2E_HUMANCHECK_KEYS,
       API_IDENTITY_DEVICE_KEYS: API_KEYS.WF_E2E_DEVICE_KEYS,
       API_IDENTITY_SECRET_KEYS: IDENTITY_KEY,
+      // кольцо кодов ссылок teams (план teams 1, Task 9): обязательно, без него api не стартует
+      API_TEAMS_INVITE_KEYS: API_KEYS.WF_E2E_TEAMS_INVITE_KEYS,
       API_RATE_LIMITS: '',
     });
     // кольцо identity — то же, что у воркера (иначе письма с кодами не собираются)

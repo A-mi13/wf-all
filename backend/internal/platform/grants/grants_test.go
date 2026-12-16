@@ -620,3 +620,110 @@ func asRole(ctx context.Context, t *testing.T, db *sql.DB, role, query string) e
 	_, err = tx.ExecContext(ctx, query)
 	return err
 }
+
+// teamsMatrix — права ролей на объекты teams по матрице плана teams-1 R22 (обозначения — как у mediaMatrix).
+// Колоночные права has_table_privilege не видит — они проверяются исполнением ниже: worker на teams —
+// UPDATE (vice_captain_id, version, updated_at); admin на team_invite_links — SELECT пяти колонок и UPDATE (revoked_at).
+var teamsMatrix = map[string][3]string{ // api, worker, admin
+	"teams":                 {"SIU", "S", "SU"},
+	"team_slug_history":     {"SI", "S", "SI"},
+	"team_members":          {"SIU", "SU", "SU"},
+	"team_join_requests":    {"SIU", "SU", "SU"},
+	"team_invite_links":     {"SIU", "", ""},
+	"team_captain_consents": {"SI", "SD", "S"},
+	"captaincy_transfers":   {"S", "S", "S"},
+	"teams_read_teams":      {"S", "S", "S"},
+	"teams_read_members":    {"S", "S", "S"},
+}
+
+// Страж R22 (спека teams §5.3): каждая клетка — ровно по матрице; под ролью: DELETE команд и составов — никому,
+// шифротекст ссылки admin не видит (только отзывает), worker берёт замок команды и снимает вице, но не меняет
+// остальное, журнал согласий чистит только worker, передачи капитанства до плана 2 — только чтение. Перед Apply всем
+// ролям выдано всё: отказ доказывает, что Apply отзывает.
+func TestTeamsGrants(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, "GRANT ALL ON teams, team_slug_history, team_members, team_join_requests, "+
+		"team_invite_links, team_captain_consents, captaincy_transfers, teams_read_teams, teams_read_members "+
+		"TO api, admin, worker"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := grants.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	privs := map[byte]string{'S': "SELECT", 'I': "INSERT", 'U': "UPDATE", 'D': "DELETE", 'T': "TRUNCATE"}
+	for table, row := range teamsMatrix {
+		for i, role := range [3]string{"api", "worker", "admin"} {
+			for _, p := range []byte("SIUDT") {
+				want := strings.IndexByte(row[i], p) >= 0
+				var got bool
+				if err := db.QueryRowContext(ctx, `SELECT has_table_privilege($1, $2, $3)`, role, "public."+table,
+					privs[p]).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Errorf("%s %s %s: есть %v, по R22 %v", role, privs[p], table, got, want)
+				}
+			}
+		}
+	}
+
+	for _, c := range []struct {
+		role, sql string
+		allowed   bool
+	}{
+		{"api", "DELETE FROM teams WHERE false", false},
+		{"api", "DELETE FROM team_members WHERE false", false},
+		{"admin", "DELETE FROM teams WHERE false", false},
+		{"worker", "DELETE FROM team_members WHERE false", false},
+		{"api", "DELETE FROM team_join_requests WHERE false", false},
+		{"api", "DELETE FROM team_invite_links WHERE false", false},
+		{"api", "SELECT id FROM teams WHERE id = gen_random_uuid() FOR UPDATE", true},
+		{"admin", "SELECT id FROM teams WHERE id = gen_random_uuid() FOR UPDATE", true},
+		// подписчик снимает вице (R22): замок команды и три колонки, остальное — нет
+		{"worker", "SELECT id FROM teams WHERE id = gen_random_uuid() FOR UPDATE", true},
+		{"worker", "UPDATE teams SET name = name WHERE false", false},
+		{"worker", "UPDATE teams SET status = status WHERE false", false},
+		{"worker", "UPDATE teams SET vice_captain_id = NULL, version = version + 1, updated_at = now() " +
+			"WHERE id = gen_random_uuid()", true},
+		{"worker", "INSERT INTO teams (id) SELECT id FROM teams LIMIT 0", false},
+		{"worker", "UPDATE team_members SET status = 'left' WHERE false", true},
+		{"worker", "INSERT INTO team_slug_history SELECT * FROM team_slug_history LIMIT 0", false},
+		// ссылка: admin видит пять колонок и отзывает; шифротекст и хэш — нет; worker — ничего
+		{"admin", "SELECT team_id, mode, created_at, expires_at, revoked_at FROM team_invite_links", true},
+		{"admin", "SELECT code_enc FROM team_invite_links", false},
+		{"admin", "SELECT code_hash FROM team_invite_links", false},
+		{"admin", "SELECT * FROM team_invite_links", false},
+		{"admin", "UPDATE team_invite_links SET revoked_at = now() WHERE team_id = gen_random_uuid()", true},
+		{"admin", "UPDATE team_invite_links SET mode = 'direct' WHERE false", false},
+		{"admin", "INSERT INTO team_invite_links SELECT * FROM team_invite_links LIMIT 0", false},
+		{"worker", "SELECT team_id FROM team_invite_links", false},
+		{"api", "SELECT code_enc FROM team_invite_links", true},
+		// журнал согласий: только вставка у api, чистка при удалении аккаунта — worker
+		{"worker", "DELETE FROM team_captain_consents WHERE user_id = gen_random_uuid()", true},
+		{"api", "DELETE FROM team_captain_consents WHERE false", false},
+		{"api", "UPDATE team_captain_consents SET visible = visible WHERE false", false},
+		{"admin", "INSERT INTO team_captain_consents SELECT * FROM team_captain_consents LIMIT 0", false},
+		// передачи капитанства — план 2: до него только чтение (ветка ELSE давала DML всем)
+		{"api", "INSERT INTO captaincy_transfers SELECT * FROM captaincy_transfers LIMIT 0", false},
+		{"admin", "UPDATE captaincy_transfers SET status = status WHERE false", false},
+		{"worker", "DELETE FROM captaincy_transfers WHERE false", false},
+		{"api", "SELECT team_id, active_count FROM teams_read_teams", true},
+		{"worker", "SELECT team_id, leave_reason FROM teams_read_members", true},
+	} {
+		t.Run(c.role+": "+c.sql, func(t *testing.T) {
+			err := asRole(ctx, t, db, c.role, c.sql)
+			var pg *pgconn.PgError
+			denied := errors.As(err, &pg) && pg.Code == "42501"
+			switch {
+			case c.allowed && err != nil:
+				t.Fatalf("ждали доступ, получили: %v", err)
+			case !c.allowed && !denied:
+				t.Fatalf("ждали отказ в правах (42501), получили: %v", err)
+			}
+		})
+	}
+}

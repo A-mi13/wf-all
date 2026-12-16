@@ -380,7 +380,9 @@ func Test0023UpDown(t *testing.T) {
 	if got := storedNicks(t, db); !slices.Equal(got, nicksUp) {
 		t.Errorf("down 0023 изменил хранимые ники:\nпосле up:   %q\nпосле down: %q", nicksUp, got)
 	}
-	if _, err := p.Up(ctx); err != nil {
+	// до 0023, не до последней: сид держит строку teams, а 0032 на непустых teams отказывает (предохранитель, план
+	// teams-1 R2)
+	if _, err := p.UpTo(ctx, normalizeCaseVersion); err != nil {
 		t.Fatalf("повторный up после отката 0023: %v", err)
 	}
 	// повторный накат идемпотентен: новых строк нет, прежние не меняются

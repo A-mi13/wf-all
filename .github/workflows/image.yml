@@ -65,6 +65,7 @@ jobs:
             -e API_HUMANCHECK_KEYS="$(openssl rand -base64 32)" \
             -e API_IDENTITY_SECRET_KEYS="$(openssl rand -base64 32)" \
             -e API_IDENTITY_DEVICE_KEYS="$(openssl rand -base64 32)" \
+            -e API_TEAMS_INVITE_KEYS="$(openssl rand -base64 32)" \
             -e API_IDENTITY_TOTP_ISSUER='WF smoke' \
             -e API_LEGAL_DOCUMENTS='terms=0.1.0|https://example.com/legal/terms,privacy=0.1.0|https://example.com/legal/privacy' \
             -e API_DATABASE_URL='postgres://api:api@127.0.0.1:15432/wf?sslmode=disable' \
@@ -167,6 +168,7 @@ jobs:
           set_kv api.env API_HUMANCHECK_KEYS "$(openssl rand -base64 32)"
           set_kv api.env API_IDENTITY_SECRET_KEYS "$ring"
           set_kv api.env API_IDENTITY_DEVICE_KEYS "$(openssl rand -base64 32)"
+          set_kv api.env API_TEAMS_INVITE_KEYS "$(openssl rand -base64 32)"
           set_kv api.env API_IDENTITY_TOTP_ISSUER 'WF ci'
           set_kv api.env API_LEGAL_DOCUMENTS \
             '"terms=0.1.0|https://example.com/legal/terms,privacy=0.1.0|https://example.com/legal/privacy"'

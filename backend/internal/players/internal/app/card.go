@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,10 +18,11 @@ import (
 	"wf/backend/internal/players/internal/store/playersdb"
 )
 
-// Card — карточка игрока для вошедшего (спека §3.3, ревью плана I2) в одной транзакции чтения: нет игрока, скрыт
-// (pending_deletion, deleted) или забанен — ErrNotFound до портов; сам — own; любой порт «по делу» ответил true —
-// related (полная карточка и у публичного); is_public (players_read_profiles) — public; иначе ErrNotFound. Ошибка порта —
-// сбой (500), не 404. Город — geo после транзакции.
+// Card — карточка игрока для вошедшего (спека players §3.3, спека teams §10.2, П10, план teams R5) в одной транзакции
+// чтения: нет игрока, скрыт (pending_deletion, deleted) или забанен — ErrNotFound до портов; сам — own, порты не
+// спрашиваются; иначе — наибольший из уровней всех портов «по делу» и public (если is_public в players_read_profiles):
+// core < public < related. Никто не дал уровня — ErrNotFound. Ошибка порта или значение вне AccessNone | AccessCore |
+// AccessRelated — сбой с именем порта (500, fail-closed), не 404: спрашиваются все порты. Город — geo после транзакции.
 func (a *App) Card(ctx context.Context, viewerID, playerID uuid.UUID, locale string) (Card, error) {
 	var (
 		r      playersdb.ReadPlayerRow
@@ -35,20 +37,23 @@ func (a *App) Card(ctx context.Context, viewerID, playerID uuid.UUID, locale str
 			access = AccessOwn
 			return nil
 		}
+		access = AccessNone
 		for _, p := range a.d.CardAccess {
-			ok, err := p.Related(ctx, tx, viewerID, playerID)
+			level, err := p.Access(ctx, tx, viewerID, playerID)
 			if err != nil {
 				return fmt.Errorf("players: порт %s: %w", p.Name(), err)
 			}
-			if ok {
-				access = AccessRelated
-				return nil
+			if !slices.Contains(portLevels, level) {
+				return fmt.Errorf("players: порт %s: неизвестный уровень доступа %q", p.Name(), level)
 			}
+			access = higher(access, level)
 		}
-		if !r.IsPublic {
+		if r.IsPublic {
+			access = higher(access, AccessPublic)
+		}
+		if access == AccessNone {
 			return ErrNotFound
 		}
-		access = AccessPublic
 		return nil
 	})
 	if err != nil {
@@ -58,10 +63,23 @@ func (a *App) Card(ctx context.Context, viewerID, playerID uuid.UUID, locale str
 	if err != nil {
 		return Card{}, err
 	}
-	levels := map[string]domain.Access{AccessOwn: domain.AccessOwn, AccessRelated: domain.AccessRelated,
-		AccessPublic: domain.AccessPublic}
 	return Card{UserID: playerID, Access: access, Card: domain.Project(stateOf(r), r.Nickname, city, ageOf(r),
 		levels[access], publicFields(r.PublicFields))}, nil
+}
+
+// portLevels — значения, которыми отвечает порт CardAccess; own и public порт не выдаёт.
+var portLevels = []string{AccessNone, AccessCore, AccessRelated}
+
+// levels — значения access и уровни domain: порядок domain.Access — старшинство.
+var levels = map[string]domain.Access{AccessNone: domain.AccessNone, AccessCore: domain.AccessCore,
+	AccessPublic: domain.AccessPublic, AccessRelated: domain.AccessRelated, AccessOwn: domain.AccessOwn}
+
+// higher — старший из двух известных значений access.
+func higher(a, b string) string {
+	if levels[b] > levels[a] {
+		return b
+	}
+	return a
 }
 
 // readVisible — игрок для карточки: нет, скрыт или забанен — ErrNotFound (единый ответ).

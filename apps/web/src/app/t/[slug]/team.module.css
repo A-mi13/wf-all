@@ -1,0 +1,151 @@
+/* Приглашение в команду /t/<slug> (спека teams §7.4): карточка превью в оформлении карточки игрока
+   (src/app/p/[nickname]/card.module.css). Только токены --wf-*. */
+.page {
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  padding: var(--wf-space-6) var(--wf-space-4);
+  background: var(--wf-color-bg);
+  color: var(--wf-color-text);
+  font-family: var(--wf-font-body);
+}
+
+.card {
+  max-inline-size: var(--wf-container-narrow);
+  margin-inline: auto;
+  padding: var(--wf-space-5) var(--wf-space-4);
+  border-radius: var(--wf-radius-xl);
+  background: var(--wf-color-pitch);
+  border: 1px solid var(--wf-color-border-strong);
+}
+
+.kicker {
+  margin: 0;
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+  font-weight: 700;
+  color: var(--wf-color-text-muted);
+}
+
+.name {
+  margin: var(--wf-space-1) 0 0;
+  font-family: var(--wf-font-display);
+  font-size: var(--wf-text-3xl);
+  line-height: var(--wf-text-3xl-line);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: var(--wf-text-2xl);
+  line-height: var(--wf-text-2xl-line);
+  font-weight: 600;
+}
+
+.details {
+  display: grid;
+  gap: var(--wf-space-3);
+  margin: var(--wf-space-5) 0 0;
+  padding-block-start: var(--wf-space-4);
+  border-block-start: 1px solid var(--wf-color-border-strong);
+}
+
+.row {
+  display: grid;
+  gap: var(--wf-space-1);
+}
+
+.term {
+  font-size: var(--wf-text-xs);
+  line-height: var(--wf-text-xs-line);
+  font-weight: 700;
+  color: var(--wf-color-text-muted);
+}
+
+.value {
+  margin: 0;
+  font-size: var(--wf-text-base);
+  line-height: var(--wf-text-base-line);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: var(--wf-space-4) 0 0;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 500;
+  color: var(--wf-color-text-muted);
+}
+
+/* ссылки магазинов: акцент — только заливка, текст на нём — text-inverse */
+.stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wf-space-2);
+  margin-block-start: var(--wf-space-5);
+}
+
+.store {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--wf-size-touch-min);
+  padding-inline: var(--wf-space-4);
+  border-radius: var(--wf-radius-button);
+  background: var(--wf-color-accent);
+  color: var(--wf-color-text-inverse);
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.store:hover {
+  background: var(--wf-color-accent-hover);
+}
+
+/* «Повторить» после сбоя — в оформлении кнопок магазинов */
+.retry {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--wf-size-touch-min);
+  margin-block-start: var(--wf-space-5);
+  padding-inline: var(--wf-space-4);
+  border: 0;
+  border-radius: var(--wf-radius-button);
+  background: var(--wf-color-accent);
+  color: var(--wf-color-text-inverse);
+  font: inherit;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: var(--wf-color-accent-hover);
+}
+
+/* загрузка: строка состояния до ответа обработчика превью */
+.status {
+  margin: 0;
+  font-size: var(--wf-text-sm);
+  line-height: var(--wf-text-sm-line);
+  font-weight: 500;
+  color: var(--wf-color-text-muted);
+}
+
+.store:focus-visible,
+.retry:focus-visible,
+.home:focus-visible {
+  outline: 2px solid var(--wf-color-focus);
+  outline-offset: 2px;
+}
+
+.home {
+  display: inline-block;
+  margin-block-start: var(--wf-space-4);
+  color: var(--wf-color-accent-ink);
+  font-weight: 700;
+}
