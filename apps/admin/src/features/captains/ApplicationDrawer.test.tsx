@@ -7,6 +7,7 @@ import { renderApp, storageDump } from '../../test/app';
 import {
   captainApplication,
   CONTACT,
+  HANDOVER_APPLICATION,
   identityServer,
   meCaptains,
   meModCaptains,
@@ -17,6 +18,7 @@ import { pick } from '../../test/pick';
 import { playersServer } from '../../test/players';
 import { problem } from '../../test/problem';
 import { staffServer } from '../../test/staff';
+import { TEAM_ID, teamsServer } from '../../test/teams';
 import { contactKey } from './queries';
 
 // Карточка заявки (план I-4, Task 8; спека identity §7.4, R21, R22): панель ?application=<id> — поля формы,
@@ -441,5 +443,47 @@ describe('профиль игрока', () => {
     const d = await drawer();
     await within(d).findByText('Условия сейчас');
     expect(within(d).queryByRole('button', { name: 'Профиль игрока' })).toBeNull();
+  });
+});
+
+// «Принимает команду» (спека teams §7.3, §10.5; план teams 2, Task 10, R2): у заявки с team_handover — строка со
+// ссылкой на карточку команды; название — getTeam админки (при teams.teams.read), без права — «Команда».
+describe('принимает команду', () => {
+  const HANDOVER_PATH = `/captains?application=${HANDOVER_APPLICATION.id}`;
+  const withTeams: Me = {
+    ...meCaptains,
+    permissions: { ...meCaptains.permissions, 'teams.teams.read': 'allow' },
+  };
+  const handoverDrawer = () => screen.findByRole('dialog', { name: 'lesha.def' });
+
+  test('строка со ссылкой — название команды; переход на её карточку', async () => {
+    staffServer();
+    identityServer({ applications: [HANDOVER_APPLICATION] });
+    teamsServer();
+    const app = renderApp(HANDOVER_PATH, { me: withTeams });
+    const user = userEvent.setup();
+    const d = await handoverDrawer();
+    expect(await within(d).findByText('Принимает команду')).toBeInTheDocument();
+    await user.click(await within(d).findByRole('button', { name: 'Быки' }));
+    await waitFor(() => expect(app.at()).toBe(`/teams/${TEAM_ID}`));
+  });
+
+  test('без teams.teams.read — ссылка «Команда», карточку команды не спрашиваем', async () => {
+    staffServer();
+    identityServer({ applications: [HANDOVER_APPLICATION] });
+    const { seen } = teamsServer();
+    renderApp(HANDOVER_PATH, { me: meCaptains });
+    const d = await handoverDrawer();
+    expect(await within(d).findByRole('button', { name: 'Команда' })).toBeInTheDocument();
+    expect(seen.cards).toEqual([]);
+  });
+
+  test('обычная заявка — строки нет', async () => {
+    staffServer();
+    identityServer();
+    renderApp(PATH, { me: withTeams });
+    const d = await drawer();
+    await within(d).findByText('Условия сейчас');
+    expect(within(d).queryByText('Принимает команду')).toBeNull();
   });
 });

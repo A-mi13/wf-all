@@ -2,6 +2,7 @@ import type { components } from '../../api/gen/admin';
 import { parseKeys } from '../../app/search';
 
 type Status = components['schemas']['TeamStatus'];
+type ClaimStatus = components['schemas']['TeamCaptaincyClaimStatus'];
 
 // Фильтры «Команд» — search-параметры маршрута /teams (спека teams §7.3; план teams 1, Task 11): вкладка статуса,
 // город, поиск по названию — переживают перезагрузку и «Назад». Без статуса — все команды (вкладка «Все», в адрес не
@@ -24,6 +25,32 @@ export function parseTeamsSearch(s: Record<string, unknown>): TeamsSearch {
       // Роутер разбирает значения как JSON: «25» в поиске приходит числом.
       q: (v) =>
         typeof v === 'string' || typeof v === 'number' ? String(v) || undefined : undefined,
+    },
+    s,
+  );
+}
+
+// Фильтры «Запросов капитанства» — search-параметры маршрута /teams/claims (план teams 2, Task 10): статус (без него —
+// ожидающие, в адрес не пишется) и город. Незнакомое значение из адреса отбрасывается.
+export const CLAIM_KEYS = ['status', 'city'] as const;
+
+// Статусы запроса — порядок чипов (pending — первым и по умолчанию).
+export const CLAIM_STATUSES: readonly ClaimStatus[] = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+];
+
+export type ClaimsSearch = { status?: ClaimStatus; city?: string };
+
+export function parseClaimsSearch(s: Record<string, unknown>): ClaimsSearch {
+  return parseKeys<(typeof CLAIM_KEYS)[number], ClaimsSearch>(
+    CLAIM_KEYS,
+    {
+      // pending — по умолчанию: в адрес не пишется
+      status: (v) => CLAIM_STATUSES.find((x) => x === v && x !== 'pending'),
+      city: (v) => (typeof v === 'string' && UUID.test(v) ? v : undefined),
     },
     s,
   );

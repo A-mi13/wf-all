@@ -33,7 +33,8 @@ type Application = components['schemas']['IdentityCaptainApplication'];
 // статуса и город — search-параметры маршрута (экран их читает и меняет навигацией, replace). Город: модератору —
 // только свои города (scoped: чужой город сервер всё равно отдал бы пустой страницей), остальным — все города
 // справочника. «Открыть» в строке — карточка, панель ?application=<id>. Возраст и стаж — вместо «Матчей» и
-// «Надёжности» макета (данных players/stats нет, Приложение 4).
+// «Надёжности» макета (данных players/stats нет, Приложение 4). Заявка, поданная при принятии передачи капитанства
+// команды (team_handover, план teams 2), — с чипом «Принимает команду»; порядок строк — как отдал сервер.
 export function CaptainsList({
   me,
   search,
@@ -85,7 +86,13 @@ export function CaptainsList({
     {
       id: 'nickname',
       header: t('table.nickname'),
-      cell: (a) => <span className={styles.name}>{a.nickname}</span>,
+      // заявка при принятии передачи команды (план teams 2, R2) — пометкой; сервер отдаёт такие первыми
+      cell: (a) => (
+        <span className={styles.nickCell}>
+          <span className={styles.name}>{a.nickname}</span>
+          {a.team_handover && <StatusChip tone="accent">{t('table.handover')}</StatusChip>}
+        </span>
+      ),
     },
     {
       id: 'city',

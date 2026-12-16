@@ -7,6 +7,12 @@ import en from '../../messages/en.json';
 import ru from '../../messages/ru.json';
 import { NAV } from '../app/nav';
 import { SECTIONS } from '../features/audit/search';
+import {
+  CLAIM_BASES,
+  CLAIM_REASONS,
+  CLAIM_REJECT_REASONS,
+  CLAIM_STATUSES,
+} from '../features/teams/labels';
 import { adminSources, leafKeys, usageIndex } from '../test/i18nKeys';
 import { GLOSSARY_KEYS } from '../ui/hint/glossary';
 
@@ -114,4 +120,23 @@ test('страж неиспользуемых ключей видит литер
   expect(['a.b', 'a.c', 'a.d', 'a.e.f'].every(used)).toBe(true);
   expect(used('a.z')).toBe(false);
   expect(used('q.e.f')).toBe(false);
+});
+
+// Запросы капитанства (план teams 2, Task 10): подпись каждого значения перечислений контракта — основание, причина
+// заявителя, причина отказа, статус — и пометка «Принимает команду» в «Капитанах» — в ru и en. Списки — из labels.ts
+// «Команд»: значение, добавленное туда, без текста роняет тест.
+test('подписи запросов капитанства и пометки «Принимает команду» — в ru и en', () => {
+  expect(CLAIM_STATUSES).toEqual(['pending', 'approved', 'rejected', 'withdrawn']);
+  const keys = [
+    ...CLAIM_BASES.map((b) => `teams.claims.basis.${b}`),
+    ...CLAIM_REASONS.map((r) => `teams.claims.reasons.${r}`),
+    ...CLAIM_REJECT_REASONS.map((r) => `teams.claims.reject_reasons.${r}`),
+    ...CLAIM_STATUSES.map((s) => `teams.claims.tabs.${s}`),
+    'captains.table.handover',
+    'captains.card.handover',
+    'captains.card.handover_team',
+  ];
+  expect(keys).toHaveLength(16);
+  expect(missingKeys(ru, keys)).toEqual([]);
+  expect(missingKeys(en, keys)).toEqual([]);
 });

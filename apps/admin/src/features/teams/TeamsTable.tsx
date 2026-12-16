@@ -131,8 +131,9 @@ export function TeamsTable({
   );
 }
 
-// Город таблицы: модератору (право чтения scoped) — только его города, остальным — все города справочника.
-function CityFilter(props: {
+// Город таблицы (и таблицы запросов капитанства): модератору (право чтения scoped) — только его города, остальным —
+// все города справочника.
+export function CityFilter(props: {
   me: Me;
   value: string | undefined;
   onChange: (city: string | undefined) => void;

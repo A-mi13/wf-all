@@ -6,6 +6,7 @@ import { renderApp } from '../../test/app';
 import {
   captainApplication,
   DECIDER,
+  HANDOVER_APPLICATION,
   identityServer,
   meCaptains,
   meModCaptains,
@@ -144,5 +145,22 @@ describe('очередь', () => {
     renderApp('/captains', { me: meOwner });
     expect(await screen.findByText('Нет доступа к разделу')).toBeInTheDocument();
     expect(seen.lists).toEqual([]);
+  });
+});
+
+// Пометка «Принимает команду» (спека teams §7.3, §10.5; план teams 2, Task 10, R2): у заявки, поданной при принятии
+// передачи капитанства, — чип в колонке ника; такие заявки сервер отдаёт первыми, клиент порядок не меняет.
+describe('принимает команду', () => {
+  test('чип — только у заявки с team_handover; порядок — как у сервера', async () => {
+    staffServer();
+    identityServer({ applications: [HANDOVER_APPLICATION, captainApplication()] });
+    renderApp('/captains', { me: meCaptains });
+    const t = await table();
+    await waitFor(() => expect(rows(t)).toHaveLength(2));
+    const [first, second] = rows(t) as HTMLElement[];
+    expect(first).toHaveTextContent('lesha.def');
+    expect(within(first as HTMLElement).getByText('Принимает команду')).toBeInTheDocument();
+    expect(second).toHaveTextContent('kosta_10');
+    expect(second).not.toHaveTextContent('Принимает команду');
   });
 });

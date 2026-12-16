@@ -9,6 +9,7 @@ import { useErrorText, useToast } from '../../ui';
 import { useInvalidateTeams } from './queries';
 
 type Reason = components['schemas']['TeamModerationReason'];
+type ClaimRejectReason = components['schemas']['TeamCaptaincyClaimRejectReason'];
 
 // Решения модератора о команде (спека teams §7.2; план teams 1, Task 11): очистка описания, принудительное
 // переименование, архив. Ключ идемпотентности — один на действие (useAdminMutation: повтор с теми же значениями после
@@ -64,11 +65,38 @@ export function useArchiveTeam(id: string) {
   );
 }
 
-// Решение опоздало: команду изменили (version_conflict) или её больше нет в ваших городах (not_found) — окно
+// Решения по запросу «капитан пропал» (план teams 2, Task 10, R17): одобрить (заявителю создаётся передача) и
+// отклонить с причиной. Тот же ключ мутаций и та же инвалидация: после ответа перечитаны блок запроса, список и
+// карточка.
+export function useApproveClaim(claimId: string) {
+  const api = useApi();
+  return useDecision((_: void, key: string) =>
+    unwrap(
+      api.POST('/v1/captaincy-claims/{claimId}/approve', {
+        params: { path: { claimId }, header: header(key) },
+      }),
+    ),
+  );
+}
+
+export function useRejectClaim(claimId: string) {
+  const api = useApi();
+  return useDecision((v: { reason_code: ClaimRejectReason }, key: string) =>
+    unwrap(
+      api.POST('/v1/captaincy-claims/{claimId}/reject', {
+        params: { path: { claimId }, header: header(key) },
+        body: v,
+      }),
+    ),
+  );
+}
+
+// Решение опоздало: команду изменили (version_conflict), её больше нет в ваших городах (not_found) или запрос
+// капитанства закрыт (request_closed) — окно
 // закрывается, тост по коду; карточку перечитывает onSettled мутации. Повтор тем же ключом после неизвестного исхода —
 // 409 idempotency.replay_unavailable (решение записано, ответ потерян) — так же: «Данные устарели, обновите». Прочие
-// отказы (self_action, name_taken, правила полей, сеть) — false: текст в окне, введённое цело.
-const STALE = new Set(['teams.version_conflict', 'teams.not_found']);
+// отказы (self_action, name_taken, transfer_exists, правила полей, сеть) — false: текст в окне, введённое цело.
+const STALE = new Set(['teams.version_conflict', 'teams.not_found', 'teams.request_closed']);
 const REPLAYED = 'idempotency.replay_unavailable';
 
 export function useStaleDecision(): (e: ApiError, close: () => void) => boolean {

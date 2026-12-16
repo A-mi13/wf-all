@@ -164,3 +164,12 @@
   flex-basis: 100%;
   text-align: end;
 }
+
+/* ник и пометка «Принимает команду» (план teams 2, Task 10) — в одну строку, переносом на узкой */
+.nickCell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wf-space-1) var(--wf-space-2);
+  min-width: 0;
+}

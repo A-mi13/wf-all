@@ -21,16 +21,40 @@ export type TeamDecision = { op: TeamOp; id: string; body: unknown; key: string 
 
 export const TEAM_READ = 'teams.teams.read';
 export const TEAM_MODERATE = 'teams.teams.moderate';
+// решения по запросам «капитан пропал» (план teams 2, R17) — те же роли, что moderate
+export const TEAM_DECIDE = 'teams.captaincy.decide';
 
 // Владелец (чтение и действия — allow), модератор (scoped — свои города, docs/05) и поддержка (только чтение).
 export const meTeams: Me = {
   ...meOwner,
-  permissions: { ...meOwner.permissions, [TEAM_READ]: 'allow', [TEAM_MODERATE]: 'allow' },
+  permissions: {
+    ...meOwner.permissions,
+    [TEAM_READ]: 'allow',
+    [TEAM_MODERATE]: 'allow',
+    [TEAM_DECIDE]: 'allow',
+  },
 };
 
 export const meModTeams: Me = {
   ...meModerator,
+  permissions: {
+    ...meModerator.permissions,
+    [TEAM_READ]: 'scoped',
+    [TEAM_MODERATE]: 'scoped',
+    [TEAM_DECIDE]: 'scoped',
+  },
+};
+
+// Модератор без права решений по запросам: видит запрос, кнопок нет.
+export const meModNoDecide: Me = {
+  ...meModerator,
   permissions: { ...meModerator.permissions, [TEAM_READ]: 'scoped', [TEAM_MODERATE]: 'scoped' },
+};
+
+// Читает все города, решает — только в своих (CITY_OWN): страж «право — в городе команды», а не вообще.
+export const meReadAllDecideOwn: Me = {
+  ...meModerator,
+  permissions: { ...meModerator.permissions, [TEAM_READ]: 'allow', [TEAM_DECIDE]: 'scoped' },
 };
 
 export const meSupportTeams: Me = {

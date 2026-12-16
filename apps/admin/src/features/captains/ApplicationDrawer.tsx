@@ -20,6 +20,7 @@ import {
   useToast,
 } from '../../ui';
 import { PROFILE_READ } from '../players/profileQueries';
+import { READ_PERMISSION as TEAMS_READ, useTeam } from '../teams/queries';
 import { cityLabel, useCityNames } from '../staff/cities';
 import { ApproveDialog } from './ApproveDialog';
 import { allChecksOk, hasUnavailable, useCheckView } from './checks';
@@ -245,6 +246,14 @@ function CardBody({
           <dd>{app.has_phone ? t('card.phone_given') : t('card.phone_missing')}</dd>
           <dt>{t('card.linked_accounts')}</dt>
           <dd>{number(card.linked_accounts)}</dd>
+          {app.team_handover && (
+            <>
+              <dt>{t('card.handover')}</dt>
+              <dd>
+                <HandoverTeam me={me} teamId={app.team_handover.team_id} />
+              </dd>
+            </>
+          )}
         </dl>
         {(can(me, PII_PERMISSION, app.city_id) || can(me, PROFILE_READ, app.city_id)) && (
           <div className={styles.row}>
@@ -362,6 +371,19 @@ function Decision({ app }: { app: Application }) {
         </p>
       )}
     </section>
+  );
+}
+
+// Команда, которую принимает заявитель (план teams 2, R2): ссылка на карточку команды (уход из панели — replace);
+// название — getTeam админки при teams.teams.read, без права (или пока не пришло, или 404) — «Команда».
+function HandoverTeam({ me, teamId }: { me: Me; teamId: string }) {
+  const t = useTranslations('captains.card');
+  const leavePanelTo = useLeavePanelTo();
+  const team = useTeam(teamId, can(me, TEAMS_READ));
+  return (
+    <Button variant="link" onClick={() => leavePanelTo({ to: paths.team, params: { teamId } })}>
+      {team.data?.name ?? t('handover_team')}
+    </Button>
   );
 }
 

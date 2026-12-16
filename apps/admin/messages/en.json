@@ -1704,7 +1704,8 @@
       "open": "Open",
       "open_label": "Open application: {name}",
       "system": "player or system",
-      "actions": "Actions"
+      "actions": "Actions",
+      "handover": "Taking over a team"
     },
     "card": {
       "title": "Application decision",
@@ -1729,7 +1730,9 @@
       "comment": "Comment: {comment}",
       "not_found_title": "Application not found",
       "not_found_text": "It does not exist or belongs to a city you have no access to.",
-      "profile": "Player profile"
+      "profile": "Player profile",
+      "handover": "Taking over a team",
+      "handover_team": "Team"
     },
     "checks": {
       "age": "Age meets the country threshold",
@@ -2388,6 +2391,71 @@
       "renamed": "Team renamed",
       "archived": "Team archived",
       "outdated": "The data is out of date, refresh"
+    },
+    "sections": {
+      "label": "Teams sections",
+      "teams": "Teams",
+      "claims": "Captaincy requests"
+    },
+    "claims": {
+      "title": "Captaincy requests",
+      "subtitle": "A vice-captain or player asks for the team when the captain is gone; decide on the team page",
+      "empty": "No open requests",
+      "empty_text": "A request appears when a vice-captain or player asks for a missing captain’s team",
+      "tabs": {
+        "label": "Request status",
+        "pending": "Awaiting decision",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "withdrawn": "Withdrawn"
+      },
+      "table": {
+        "label": "Captaincy requests",
+        "team": "Team",
+        "claimant": "Requester",
+        "basis": "Grounds",
+        "reason": "Reason",
+        "created": "Created"
+      },
+      "basis": {
+        "captain_inactive": "Captain has not signed in for over 60 days",
+        "team_paused": "Team is paused because of the captain"
+      },
+      "reasons": {
+        "captain_unreachable": "Captain does not respond",
+        "team_stalled": "Team is idle, no games",
+        "other": "Other"
+      },
+      "reject_reasons": {
+        "captain_active": "Captain is reachable and runs the team",
+        "not_eligible": "Requester cannot take over the team",
+        "insufficient_info": "Not enough information",
+        "other": "Other"
+      },
+      "block": {
+        "title": "Captaincy request",
+        "claimant": "Requester",
+        "basis": "Grounds",
+        "reason": "Reason",
+        "created": "Submitted",
+        "approve": "Approve",
+        "reject": "Reject"
+      },
+      "approve": {
+        "title": "Approve the captaincy request?",
+        "text": "A captaincy transfer to the requester will be created; they become captain once they accept it",
+        "note": "The transfer is valid for 7 days. The decision is recorded in the action log.",
+        "submit": "Approve"
+      },
+      "reject": {
+        "title": "Reject the captaincy request",
+        "text": "The requester will see the request was rejected; the team captain does not change.",
+        "submit": "Reject"
+      },
+      "toasts": {
+        "approved": "Request approved: a transfer to the requester was created",
+        "rejected": "Request rejected"
+      }
     }
   }
 }
