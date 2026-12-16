@@ -326,3 +326,54 @@ func TestRefreshRekeysDeviceMAC(t *testing.T) {
 		}
 	})
 }
+
+// План teams 2, R1 (Review Focus 5): обновление токена пишет день последней активности users.last_seen_on (сутки UTC
+// часов приложения), второе за сутки — без записи строки; день переживает выход и чистку сессий —
+// identity_read_last_active отдаёт день последнего обновления, а не день входа.
+func TestLastSeenSurvivesCleanup(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	uid, is := loggedIn(t, e, "last_seen", iphone)
+	ctx := context.Background()
+	day := func(q string) string {
+		t.Helper()
+		var s string
+		if err := e.owner.QueryRow(ctx, q, uid).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if got := day(`SELECT coalesce(last_seen_on::text, '') FROM users WHERE id = $1`); got != "2026-11-14" {
+		t.Fatalf("после входа: %q", got)
+	}
+	e.clock.Advance(2*24*time.Hour + 11*time.Hour + 30*time.Minute) // 16.11 23:30 UTC (в Москве уже 17.11)
+	p1, err := e.a.Refresh(ctx, is.Tokens.Refresh, installID, iphone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := day(`SELECT coalesce(last_seen_on::text, '') FROM users WHERE id = $1`); got != "2026-11-16" {
+		t.Fatalf("после обновления: %q", got)
+	}
+	xmin := day(`SELECT xmin::text FROM users WHERE id = $1`)
+	e.clock.Advance(20 * time.Minute) // 16.11 23:50 UTC — те же сутки
+	p2, err := e.a.Refresh(ctx, p1.Refresh, installID, iphone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := day(`SELECT xmin::text FROM users WHERE id = $1`); got != xmin {
+		t.Fatal("второе обновление за сутки переписало users")
+	}
+	if err := e.a.Logout(ctx, p2.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Advance(31 * 24 * time.Hour)
+	if _, err := roleApp(t, e, "worker", true).Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM sessions WHERE user_id = $1`, uid); n != 0 {
+		t.Fatalf("сессий после чистки %d", n)
+	}
+	if got := day(`SELECT last_active_on::text FROM identity_read_last_active WHERE user_id = $1`); got != "2026-11-16" {
+		t.Fatalf("день активности после чистки: %q", got)
+	}
+}

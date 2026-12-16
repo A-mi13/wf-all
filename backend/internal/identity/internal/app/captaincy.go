@@ -74,7 +74,7 @@ type CaptainPermit struct {
 }
 
 // CaptainApplication — заявка, как её видит заявитель: телефон не возвращается (HasPhone), DecidedAt — время решения
-// или отзыва (coalesce(reviewed_at, closed_at)).
+// или отзыва (coalesce(reviewed_at, closed_at)); TeamHandover — пометка «принимает команду» (nil — обычная заявка).
 type CaptainApplication struct {
 	ID                                                        uuid.UUID
 	CityID                                                    uuid.UUID
@@ -84,7 +84,11 @@ type CaptainApplication struct {
 	HasPhone                                                  bool
 	CreatedAt                                                 time.Time
 	DecidedAt                                                 *time.Time
+	TeamHandover                                              *TeamHandover
 }
+
+// TeamHandover — пометка заявки «принимает команду» (план teams 2, R2): id передачи капитанства и id команды.
+type TeamHandover struct{ TransferID, TeamID uuid.UUID }
 
 // CaptainApplicationInput — форма заявки (все поля необязательны; длины и форматы проверил контракт, CHECK таблицы —
 // защита в глубину).
@@ -145,6 +149,10 @@ func applicationView(r identitydb.CaptainApplication) CaptainApplication {
 	if d := cmp.Or(r.ReviewedAt, r.ClosedAt); d != nil {
 		u := d.UTC()
 		v.DecidedAt = &u
+	}
+	// пара колонок — вместе или обе NULL (CHECK captain_applications_handover_pair, 0033)
+	if r.TeamHandover != nil && r.TeamHandoverTeamID != nil {
+		v.TeamHandover = &TeamHandover{TransferID: *r.TeamHandover, TeamID: *r.TeamHandoverTeamID}
 	}
 	return v
 }

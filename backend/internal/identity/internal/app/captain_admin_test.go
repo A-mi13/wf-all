@@ -23,6 +23,7 @@ import (
 	"wf/backend/internal/identity/internal/domain"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
+	"wf/backend/internal/platform/page"
 	"wf/backend/internal/platform/perm"
 	"wf/backend/internal/platform/queue"
 )
@@ -954,5 +955,80 @@ func TestDecideVsChangeCity(t *testing.T) {
 				t.Fatal("допуск после отзыва сменой города")
 			}
 		})
+	}
+}
+
+// План teams 2, R22: заявки «принимает команду» в очереди первыми, внутри групп — старые сверху; курсор нового набора
+// проходит границу групп без пропусков и повторов; курсор прежнего набора (created_at, id) — 400.
+func TestCaptainQueueHandoverFirst(t *testing.T) {
+	t.Parallel()
+	c := newCapEnv(t)
+	ctx := context.Background()
+	owner := staffMember(perm.Owner, "Ольга", uuid.Nil)
+	var pend []uuid.UUID
+	for i, nick := range []string{"hq_1", "hq_2", "hq_3"} {
+		uid := c.player(t, nick, c.c.main)
+		pend = append(pend, c.pending(t, uid, c.c.main, testNow.Add(-time.Duration(10-i)*time.Hour)))
+	}
+	acctExec(t, c.env, `UPDATE captain_applications SET team_handover = gen_random_uuid(),
+		team_handover_team_id = gen_random_uuid() WHERE id = $1`, pend[2])
+	want := []uuid.UUID{pend[2], pend[0], pend[1]}
+	for _, limit := range []int{1, 2} {
+		var all []uuid.UUID
+		cursor := ""
+		for range 5 {
+			list, next, err := c.adm.ListCaptainApplications(ctx, owner, CaptainQueueFilter{Cursor: cursor, Limit: limit})
+			if err != nil {
+				t.Fatalf("limit %d: %v", limit, err)
+			}
+			all = append(all, appIDs(list)...)
+			if next == "" {
+				break
+			}
+			cursor = next
+		}
+		if !slices.Equal(all, want) {
+			t.Fatalf("limit %d: %v, ждали %v", limit, all, want)
+		}
+	}
+	list, _, err := c.adm.ListCaptainApplications(ctx, owner, CaptainQueueFilter{Limit: 1})
+	if err != nil || len(list) != 1 || list[0].TeamHandover == nil {
+		t.Fatalf("пометка в строке очереди: %+v %v", list, err)
+	}
+	old := page.EncodeKeyset(page.Keyset{Set: "identity.captain_queue_pending(created_at,id)",
+		Values: []any{testNow.Add(-10 * time.Hour), pend[0]}}, page.KindTime, page.KindUUID)
+	_, _, err = c.adm.ListCaptainApplications(ctx, owner, CaptainQueueFilter{Cursor: old, Limit: 2})
+	if s, _ := problemStatus(err); s != http.StatusBadRequest {
+		t.Fatalf("курсор прежнего набора: %v", err)
+	}
+}
+
+// План teams 2: одобрение заявки «принимает команду» — как обычной (условия по городу заявки, т. е. команды):
+// captain_permit_granted несёт application_id — по нему подписчик teams находит передачу; ответ показывает пометку.
+func TestApproveHandoverPublishesApplication(t *testing.T) {
+	t.Parallel()
+	c := newCapEnv(t)
+	ctx := context.Background()
+	uid := c.player(t, "ho_approve", c.c.main)
+	transfer, team := uuid.New(), uuid.New()
+	app, err := handover(c.env, uid, c.c.other, transfer, team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.adm.ApproveCaptainApplication(ctx, moderatorOf(c.c.other), app, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TeamHandover == nil || got.TeamHandover.TransferID != transfer || got.TeamHandover.TeamID != team {
+		t.Fatalf("пометка в ответе: %+v", got)
+	}
+	if n := count(t, c.owner, `SELECT count(*) FROM outbox WHERE event_type = $1 AND aggregate_id = $2
+		AND payload->>'application_id' = $2::text AND payload->>'city_id' = $3::text AND payload->>'user_id' = $4::text`,
+		identity.EventCaptainPermitGranted, app, c.c.other, uid); n != 1 {
+		t.Fatal("captain_permit_granted с application_id")
+	}
+	card, err := c.adm.CaptainApplicationCard(ctx, moderatorOf(c.c.other), app)
+	if err != nil || card.Application.TeamHandover == nil || card.Application.TeamHandover.TransferID != transfer {
+		t.Fatalf("карточка: %+v %v", card.Application, err)
 	}
 }

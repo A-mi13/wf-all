@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -108,5 +109,95 @@ func TestChangeCityWithdrawNoCooldown(t *testing.T) {
 	}
 	if c, err := e.a.MyCaptaincy(ctx, uid); err != nil || c.AvailableAt != nil {
 		t.Fatalf("пауза после отзыва сменой города: %+v %v", c, err)
+	}
+}
+
+// План teams 2, R21: смена города не отзывает заявку «принимает команду» (она в городе команды) — открытая обычная
+// заявка прежнего города отзывается с письмом, помеченная остаётся pending без события и письма.
+func TestChangeCityKeepsHandover(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	uid, cities := captaincyPlayer(t, e, "city_handover")
+	ctx := context.Background()
+	plain, err := e.a.SubmitCaptainApplication(ctx, uid, CaptainApplicationInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, err := handover(e, uid, cities.other, uuid.New(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var third uuid.UUID
+	if err := e.owner.QueryRow(ctx, `INSERT INTO cities (country_id, name, slug, timezone, status, centroid)
+		SELECT id, 'Третий QA', 'qa-three', 'America/New_York', 'live', ST_SetSRID(ST_MakePoint(42.1, 45.2), 4326)::geography
+		FROM countries WHERE code = 'QA' RETURNING id`).Scan(&third); err != nil {
+		t.Fatal(err)
+	}
+	if err := changeCity(e, uid, third); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM captain_applications WHERE id = $1 AND status = 'withdrawn'`, plain.ID); n != 1 {
+		t.Fatal("обычная заявка прежнего города не отозвана")
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM captain_applications WHERE id = $1 AND status = 'pending'
+		AND version = 1`, marked); n != 1 {
+		t.Fatal("заявка «принимает команду» отозвана сменой города")
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM outbox WHERE event_type = $1 AND aggregate_id = $2`,
+		identity.EventCaptainApplicationWithdrawn, marked); n != 0 {
+		t.Fatal("событие отзыва помеченной")
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM river_job WHERE kind = 'mail.send' AND args->>'mail' = $1`,
+		MailCaptainApplicationWithdrawnCity); n != 1 {
+		t.Fatalf("писем об отзыве %d, ждали 1 (только обычной)", n)
+	}
+}
+
+// Раунд 1 ревью Task 3, I-2: обычная заявка помечена передачей, игрок переехал (R21 её не отозвал) — снятие пометки
+// отзывает её (withdrawn, событие, без письма): открытые заявки без пометки — только в текущем городе. Пометку другой
+// передачи не трогает; без переезда — только снятие (TestClearHandoverApp).
+func TestClearHandoverAfterMove(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	uid, cities := captaincyPlayer(t, e, "city_ho_move")
+	ctx := context.Background()
+	open, err := e.a.SubmitCaptainApplication(ctx, uid, CaptainApplicationInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transfer := uuid.New()
+	if _, err := handover(e, uid, cities.main, transfer, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := changeCity(e, uid, cities.other); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM captain_applications WHERE id = $1 AND status = 'pending'`, open.ID); n != 1 {
+		t.Fatal("помеченная отозвана сменой города")
+	}
+	mails := count(t, e.owner, `SELECT count(*) FROM river_job`)
+	if err := clearHandover(e.a, open.ID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM captain_applications WHERE id = $1 AND status = 'pending'
+		AND team_handover = $2`, open.ID, transfer); n != 1 {
+		t.Fatal("чужая передача тронула заявку")
+	}
+	later := testNow.Add(time.Hour)
+	if err := db.InTx(ctx, e.a.pool, func(ctx context.Context, tx pgx.Tx) error {
+		return ClearHandoverInTx(ctx, tx, open.ID, transfer, later)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM captain_applications WHERE id = $1 AND status = 'withdrawn'
+		AND closed_at = $2 AND version = 3`, open.ID, later); n != 1 {
+		t.Fatal("заявка прежнего города не отозвана при снятии пометки")
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM outbox WHERE event_type = $1 AND aggregate_id = $2
+		AND aggregate_version = 3`, identity.EventCaptainApplicationWithdrawn, open.ID); n != 1 {
+		t.Fatal("события отзыва нет")
+	}
+	if n := count(t, e.owner, `SELECT count(*) FROM river_job`); n != mails {
+		t.Fatal("отзыв при снятии пометки шлёт письмо")
 	}
 }

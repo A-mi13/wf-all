@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"wf/backend/internal/identity"
+	"wf/backend/internal/identity/identitytest"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/db"
 )
@@ -377,7 +378,8 @@ func TestSetRestrictionsUnderAdminRole(t *testing.T) {
 	e := newEnv(t)
 	uid := seedUser(t, e.owner, "admin_ban", "ru")
 	pool := adminPool(t, e)
-	ad, err := NewTx(TxDeps{Pool: pool, Clock: clock.System, River: e.a.river, Geo: e.a.geo, Log: discard})
+	ad, err := NewTx(TxDeps{Pool: pool, Clock: clock.System, River: e.a.river, Geo: e.a.geo, Log: discard,
+		CaptainChecks: identitytest.AllowAll()})
 	if err != nil {
 		t.Fatal(err)
 	}

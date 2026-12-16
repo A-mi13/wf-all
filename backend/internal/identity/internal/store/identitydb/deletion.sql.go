@@ -17,7 +17,7 @@ UPDATE users
 SET status = 'deleted', deleted_at = $1, email = $2, nickname = $3, phone = NULL,
     phone_verified_at = NULL, birth_date = NULL, city_id = NULL, timezone = NULL,
     webauthn_handle = NULL, last_login_at = NULL, status_before_deletion = NULL, deletion_requested_at = NULL,
-    purge_at = NULL, version = version + 1
+    purge_at = NULL, last_seen_on = NULL, version = version + 1
 WHERE id = $4
 RETURNING version
 `
@@ -31,7 +31,7 @@ type DeletionAnonymizeUserParams struct {
 
 // все ПД аккаунта (решение пользователя 15.11): заглушки почты (deleted+<id>@invalid, R24) и ника
 // (domain.DeletedNickname); телефон, дата рождения (CHECK users_birth_date_required — NULL только у deleted), город,
-// часовой пояс, user handle WebAuthn, время входа. Остаются: id, locale (язык письма account_deleted),
+// часовой пояс, user handle WebAuthn, время входа и день последней активности (0033). Остаются: id, locale (язык письма account_deleted),
 // email_verified_at, времена создания и удаления, version. Игровой профиль — в player_profiles (0029): его удаляет
 // подписчик players на identity.user_deleted и сверка players (спека players §3.8)
 func (q *Queries) DeletionAnonymizeUser(ctx context.Context, arg DeletionAnonymizeUserParams) (int64, error) {

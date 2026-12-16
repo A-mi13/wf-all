@@ -70,7 +70,12 @@ func TestAppNewRejectsBadChecks(t *testing.T) {
 		if _, err := NewAdmin(d); !errors.Is(err, errMissingDeps) {
 			t.Fatalf("NewAdmin без StaffLinks: %v", err)
 		}
-		if _, err := NewTx(TxDeps{Pool: pools.As, Clock: clock.System, River: ins, Geo: geo.New(pools.As), Log: discard}); err != nil {
+		if _, err := NewTx(TxDeps{Pool: pools.As, Clock: clock.System, River: ins, Geo: geo.New(pools.As), Log: discard,
+			CaptainChecks: one}); !errors.Is(err, identity.ErrCaptainChecks) {
+			t.Fatalf("NewTx с одним портом: %v", err)
+		}
+		if _, err := NewTx(TxDeps{Pool: pools.As, Clock: clock.System, River: ins, Geo: geo.New(pools.As), Log: discard,
+			CaptainChecks: identitytest.AllowAll()}); err != nil {
 			t.Fatalf("NewTx: %v", err)
 		}
 		if _, err := NewTx(TxDeps{Pool: pools.As, Clock: clock.System, River: ins, Log: discard}); !errors.Is(err, errMissingDeps) {

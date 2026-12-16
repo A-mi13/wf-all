@@ -7,4 +7,5 @@ SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE;
 UPDATE users SET version = version + 1 WHERE id = $1 RETURNING version;
 
 -- name: TouchUserLogin :exec
-UPDATE users SET last_login_at = @now WHERE id = @id;
+-- вход: время входа и день последней активности (план teams 2, R1) — сутки UTC по часам приложения
+UPDATE users SET last_login_at = sqlc.arg(now), last_seen_on = (sqlc.arg(now)::timestamptz AT TIME ZONE 'UTC')::date WHERE id = sqlc.arg(id);

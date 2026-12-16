@@ -61,6 +61,18 @@ func (q *Queries) CaptaincyUserCity(ctx context.Context, id uuid.UUID) (*uuid.UU
 	return city_id, err
 }
 
+const clearCaptainApplicationHandover = `-- name: ClearCaptainApplicationHandover :exec
+UPDATE captain_applications
+   SET team_handover = NULL, team_handover_team_id = NULL, version = version + 1
+ WHERE id = $1 AND status = 'pending'
+`
+
+// Снять пометку (заявка была до передачи): версия агрегата + 1, события нет. Строка под замком и pending.
+func (q *Queries) ClearCaptainApplicationHandover(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearCaptainApplicationHandover, id)
+	return err
+}
+
 const insertCaptainApplication = `-- name: InsertCaptainApplication :one
 INSERT INTO captain_applications (id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link,
                                   note, phone, status, is_probationary, version, created_at, updated_at)
@@ -96,6 +108,63 @@ func (q *Queries) InsertCaptainApplication(ctx context.Context, arg InsertCaptai
 		arg.ContactLink,
 		arg.Note,
 		arg.Phone,
+		arg.Now,
+	)
+	var i CaptainApplication
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CityID,
+		&i.ProposedFormat,
+		&i.ProposedPitch,
+		&i.PlayFrequency,
+		&i.ContactLink,
+		&i.Note,
+		&i.Status,
+		&i.IsProbationary,
+		&i.ReviewedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Phone,
+		&i.ReviewedByStaffID,
+		&i.ReviewedByLabel,
+		&i.RejectionCode,
+		&i.Comment,
+		&i.ClosedAt,
+		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
+	)
+	return i, err
+}
+
+const insertHandoverCaptainApplication = `-- name: InsertHandoverCaptainApplication :one
+INSERT INTO captain_applications (id, user_id, city_id, status, is_probationary, version, team_handover,
+                                  team_handover_team_id, handover_created, created_at, updated_at)
+VALUES ($1, $2, $3, 'pending', true, 1, $4::uuid,
+        $5::uuid, true, $6, $6)
+RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created
+`
+
+type InsertHandoverCaptainApplicationParams struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	CityID     uuid.UUID
+	TransferID uuid.UUID
+	TeamID     uuid.UUID
+	Now        time.Time
+}
+
+// Новая заявка передачи: pending с пометкой, handover_created (отмена передачи её отзывает, R3), формы нет;
+// испытательный срок, версия 1, время — часы приложения.
+func (q *Queries) InsertHandoverCaptainApplication(ctx context.Context, arg InsertHandoverCaptainApplicationParams) (CaptainApplication, error) {
+	row := q.db.QueryRow(ctx, insertHandoverCaptainApplication,
+		arg.ID,
+		arg.UserID,
+		arg.CityID,
+		arg.TransferID,
+		arg.TeamID,
 		arg.Now,
 	)
 	var i CaptainApplication
@@ -195,6 +264,38 @@ func (q *Queries) ListMyCaptainApplications(ctx context.Context, arg ListMyCapta
 	return items, nil
 }
 
+const lockHandoverApplication = `-- name: LockHandoverApplication :one
+SELECT id, user_id, city_id, handover_created FROM captain_applications
+ WHERE id = $1 AND status = 'pending' AND team_handover = $2::uuid
+   FOR UPDATE
+`
+
+type LockHandoverApplicationParams struct {
+	ID         uuid.UUID
+	TransferID uuid.UUID
+}
+
+type LockHandoverApplicationRow struct {
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	CityID          uuid.UUID
+	HandoverCreated bool
+}
+
+// Заявка, помеченная именно этой передачей и ещё pending, под замком (R3: на заявку могли указать две передачи —
+// пометка последней); иначе ErrNoRows — снимать нечего.
+func (q *Queries) LockHandoverApplication(ctx context.Context, arg LockHandoverApplicationParams) (LockHandoverApplicationRow, error) {
+	row := q.db.QueryRow(ctx, lockHandoverApplication, arg.ID, arg.TransferID)
+	var i LockHandoverApplicationRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CityID,
+		&i.HandoverCreated,
+	)
+	return i, err
+}
+
 const lockMyCaptainApplication = `-- name: LockMyCaptainApplication :one
 SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications
  WHERE id = $1 AND user_id = $2
@@ -238,6 +339,50 @@ func (q *Queries) LockMyCaptainApplication(ctx context.Context, arg LockMyCaptai
 	return i, err
 }
 
+const lockOpenCaptainApplication = `-- name: LockOpenCaptainApplication :one
+
+SELECT id FROM captain_applications
+ WHERE user_id = $1 AND city_id = $2::uuid AND status = 'pending'
+   FOR UPDATE
+`
+
+type LockOpenCaptainApplicationParams struct {
+	UserID uuid.UUID
+	CityID uuid.UUID
+}
+
+// Заявка «принимает команду» (план teams 2, Task 3; спека teams §3.10, §10.5; R2–R4): SubmitHandoverApplicationInTx и
+// ClearHandoverInTx (identity/intx) в транзакции teams. Порядок замков (R7): users → captain_applications.
+// Открытая заявка игрока в городе под замком (после users). Решение модератора по ней идёт — ждём его коммита:
+// перепроверка WHERE видит решённую (нет строки), и правило условий — уже выданный допуск или отказ (ревью плана I8).
+// Нет — ErrNoRows.
+func (q *Queries) LockOpenCaptainApplication(ctx context.Context, arg LockOpenCaptainApplicationParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockOpenCaptainApplication, arg.UserID, arg.CityID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const markCaptainApplicationHandover = `-- name: MarkCaptainApplicationHandover :exec
+UPDATE captain_applications
+   SET team_handover = $1::uuid, team_handover_team_id = $2::uuid,
+       version = version + 1
+ WHERE id = $3 AND status = 'pending'
+`
+
+type MarkCaptainApplicationHandoverParams struct {
+	TransferID uuid.UUID
+	TeamID     uuid.UUID
+	ID         uuid.UUID
+}
+
+// Пометка открытой заявки передачей (R4): пометка последней передачи, версия агрегата + 1, события нет. Строка под
+// замком и pending.
+func (q *Queries) MarkCaptainApplicationHandover(ctx context.Context, arg MarkCaptainApplicationHandoverParams) error {
+	_, err := q.db.Exec(ctx, markCaptainApplicationHandover, arg.TransferID, arg.TeamID, arg.ID)
+	return err
+}
+
 const myCaptainApplication = `-- name: MyCaptainApplication :one
 SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications WHERE id = $1 AND user_id = $2
 `
@@ -275,6 +420,39 @@ func (q *Queries) MyCaptainApplication(ctx context.Context, arg MyCaptainApplica
 		&i.TeamHandover,
 		&i.TeamHandoverTeamID,
 		&i.HandoverCreated,
+	)
+	return i, err
+}
+
+const withdrawHandoverCaptainApplication = `-- name: WithdrawHandoverCaptainApplication :one
+UPDATE captain_applications
+   SET status = 'withdrawn', closed_at = $1, version = version + 1
+ WHERE id = $2 AND status = 'pending'
+RETURNING id, user_id, city_id, version
+`
+
+type WithdrawHandoverCaptainApplicationParams struct {
+	Now *time.Time
+	ID  uuid.UUID
+}
+
+type WithdrawHandoverCaptainApplicationRow struct {
+	ID      uuid.UUID
+	UserID  uuid.UUID
+	CityID  uuid.UUID
+	Version int64
+}
+
+// Отзыв заявки при снятии пометки (R3): создана передачей или не в текущем городе игрока (раунд 1 ревью Task 3, I-2) —
+// withdrawn, closed_at — часы вызывающего, версия + 1; пометка остаётся (история — для какой команды).
+func (q *Queries) WithdrawHandoverCaptainApplication(ctx context.Context, arg WithdrawHandoverCaptainApplicationParams) (WithdrawHandoverCaptainApplicationRow, error) {
+	row := q.db.QueryRow(ctx, withdrawHandoverCaptainApplication, arg.Now, arg.ID)
+	var i WithdrawHandoverCaptainApplicationRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CityID,
+		&i.Version,
 	)
 	return i, err
 }

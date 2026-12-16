@@ -27,6 +27,10 @@ func captainApplication(v app.AdminApplication) oapi.IdentityCaptainApplication 
 		c := oapi.IdentityCaptainRejectionCode(*v.RejectionCode)
 		out.RejectionCode = &c
 	}
+	// пометка «принимает команду» (план teams 2, R2): очередь, карточка и история — одно отображение
+	if h := v.TeamHandover; h != nil {
+		out.TeamHandover = &oapi.IdentityCaptainTeamHandover{TransferId: h.TransferID, TeamId: h.TeamID}
+	}
 	return out
 }
 

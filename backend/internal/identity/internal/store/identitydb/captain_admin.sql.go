@@ -326,19 +326,21 @@ SELECT a.id, a.user_id, a.city_id, a.proposed_format, a.proposed_pitch, a.play_f
    AND (NOT $1::bool OR a.city_id = ANY ($2::uuid[]))
    AND ($3::uuid IS NULL OR a.city_id = $3::uuid)
    AND (NOT $4::bool
-        OR (a.created_at, a.id) > ($5::timestamptz, $6::uuid))
- ORDER BY a.created_at, a.id
- LIMIT $7
+        OR ((a.team_handover IS NULL), a.created_at, a.id)
+           > ($5::bool, $6::timestamptz, $7::uuid))
+ ORDER BY (a.team_handover IS NULL), a.created_at, a.id
+ LIMIT $8
 `
 
 type AdminCaptainQueuePendingParams struct {
-	Scoped    bool
-	CityIds   []uuid.UUID
-	CityID    *uuid.UUID
-	HasCursor bool
-	CursorAt  time.Time
-	CursorID  uuid.UUID
-	Lim       int32
+	Scoped         bool
+	CityIds        []uuid.UUID
+	CityID         *uuid.UUID
+	HasCursor      bool
+	CursorUnmarked bool
+	CursorAt       time.Time
+	CursorID       uuid.UUID
+	Lim            int32
 }
 
 type AdminCaptainQueuePendingRow struct {
@@ -353,13 +355,15 @@ type AdminCaptainQueuePendingRow struct {
 // чтение без FOR … (у admin нет UPDATE на users, К2 — замок дал бы 42501); под замок — только строка
 // captain_applications. Заявки удалённых аккаунтов (status = deleted) не видны нигде (R9). Скоуп модератора — фильтр
 // city_id ∈ city_ids (scoped), карточку и решение чужого города сценарий отвечает как несуществующую.
-// Очередь pending, старые сверху: keyset (created_at, id) ASC.
+// Очередь pending: заявки «принимает команду» первыми (план teams 2, R22), внутри — старые сверху: keyset
+// ((team_handover IS NULL), created_at, id) ASC — выражение индекса captain_applications_queue_idx (0033).
 func (q *Queries) AdminCaptainQueuePending(ctx context.Context, arg AdminCaptainQueuePendingParams) ([]AdminCaptainQueuePendingRow, error) {
 	rows, err := q.db.Query(ctx, adminCaptainQueuePending,
 		arg.Scoped,
 		arg.CityIds,
 		arg.CityID,
 		arg.HasCursor,
+		arg.CursorUnmarked,
 		arg.CursorAt,
 		arg.CursorID,
 		arg.Lim,

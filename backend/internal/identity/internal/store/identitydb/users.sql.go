@@ -60,7 +60,7 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
 }
 
 const touchUserLogin = `-- name: TouchUserLogin :exec
-UPDATE users SET last_login_at = $1 WHERE id = $2
+UPDATE users SET last_login_at = $1, last_seen_on = ($1::timestamptz AT TIME ZONE 'UTC')::date WHERE id = $2
 `
 
 type TouchUserLoginParams struct {
@@ -68,6 +68,7 @@ type TouchUserLoginParams struct {
 	ID  uuid.UUID
 }
 
+// вход: время входа и день последней активности (план teams 2, R1) — сутки UTC по часам приложения
 func (q *Queries) TouchUserLogin(ctx context.Context, arg TouchUserLoginParams) error {
 	_, err := q.db.Exec(ctx, touchUserLogin, arg.Now, arg.ID)
 	return err

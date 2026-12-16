@@ -104,7 +104,26 @@ paths:
   `42P10`); письмо «вы капитан» — только при живом допуске по заявке.
 - **`identity/intx`** (спека §10.2): tx — параметром, на соединении транзакции ctx (`sameTx` сверяет `Conn()`:
   SAVEPOINT вызывающего законен, чужая tx — `ErrTxMismatch`); вызывающий берёт `users` первым; аудит пишет вызывающий
-  (кроме `ChangeCityInTx`); сборка `app.NewTx` — без портов условий.
+  (кроме `ChangeCityInTx` и новой заявки «принимает команду»); `intx.Deps.CaptainChecks` — ровно
+  `RequiredCaptainChecks` (`ValidateCaptainChecks` в `app.NewTx`, отказ сборки).
+- **Заявка «принимает команду» (teams 2;** спека teams §3.10, §10.5; план teams 2, R1–R4, R21, R22). Пометка —
+  `captain_applications.team_handover` (id передачи) + `team_handover_team_id` (команда), только вместе (CHECK 0033);
+  `handover_created` — заявку создала сама передача. `intx.SubmitHandoverApplicationInTx(ctx, tx, user, city, transfer,
+  team)` — метод (часы, порты): `lockUser` (период удаления и удалён — `ErrUserDeleted`) → под SAVEPOINT: город команды
+  (`ErrCityNotFound`) → открытая заявка в этом городе `FOR UPDATE` **до** правила (решение модератора по ней — ждём
+  коммита, правило видит допуск или отказ) → `evaluateCaptaincy(city)`: допуск — `ErrAlreadyPermitted`, причины или
+  пауза — `*HandoverIneligibleError{Reasons, AvailableAt}` → открытая есть — пометка (версия + 1, без события и
+  аудита), нет — новая без формы, событие `submitted` и аудит игрока. `intx.ClearHandoverInTx(ctx, tx, app, transfer,
+  now)` — функция без зависимостей (api, admin-api, воркер; `now` — часы вызывающего; `users` под замок не берёт):
+  только `pending`, помеченная именно этой передачей (`FOR UPDATE`); `handover_created` **или город заявки ≠ текущему
+  `users.city_id`** (игрок переехал, пока заявка была помечена; город — отдельным чтением после замка заявки) — отзыв
+  (`withdrawn`, `closed_at = now`, событие, без письма), иначе пометка снимается (версия + 1). `ChangeCityInTx` помеченную не отзывает
+  (`CityWithdrawApplications … AND team_handover IS NULL`). Очередь `pending` — `(team_handover IS NULL), created_at, id`,
+  курсор `identity.captain_queue_pending_v2(handover_first,created_at,id)` (признак — `KindInt64` 0 с пометкой / 1 без).
+  Одобрение и отказ — без изменений (условия по `r.CityID` — городу команды).
+- **`users.last_seen_on`** — день последней активности (сутки UTC часов приложения: `(sqlc.arg(now)::timestamptz AT TIME
+  ZONE 'UTC')::date`, не `current_date`): вход (`TouchUserLogin`) и refresh (`RefreshTouchUserSeen`, тот же день — без
+  записи); переживает выход и чистку сессий; анонимизация обнуляет. Наружу — представление `identity_read_last_active`.
 - **Стражи:** `TestNoStubOperations` (`httpapi/public/nostub_test.go`, `pendingOps` по `pending_*_test.go`; после
   I-4 непуст только `pendingI3` — 14 операций I-3; admin — строгий, без списка: план I-4, Task 12, R1);
   `identity_core_test.go` (`TestCoreOpsNotStub` — 36 операций I-2 и I-4 не 501, `pendingOps` public = `pendingI3`

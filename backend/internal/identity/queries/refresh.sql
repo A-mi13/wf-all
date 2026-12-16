@@ -20,6 +20,12 @@ WHERE id = @id AND used_at IS NULL;
 -- продление только срока бездействия (не дальше absolute_expires_at — считает сценарий) и последний визит
 UPDATE sessions SET idle_expires_at = @idle_expires_at, last_seen_at = @now WHERE id = @id;
 
+-- name: RefreshTouchUserSeen :exec
+-- день последней активности аккаунта (план teams 2, R1): переживает выход и чистку сессий; не чаще раза в сутки — тот
+-- же день не пишется. Сутки UTC по часам приложения (не current_date базы). users уже под замком (lockByRow).
+UPDATE users SET last_seen_on = (sqlc.arg(now)::timestamptz AT TIME ZONE 'UTC')::date
+WHERE id = sqlc.arg(id) AND last_seen_on IS DISTINCT FROM (sqlc.arg(now)::timestamptz AT TIME ZONE 'UTC')::date;
+
 -- name: RefreshDevice :one
 SELECT platform, install_mac, key_id FROM devices WHERE id = $1;
 

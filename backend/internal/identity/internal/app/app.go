@@ -154,22 +154,27 @@ func NewAdmin(d identity.AdminDeps) (*App, error) {
 		captainChecks: slices.Clone(d.CaptainChecks), staffLinks: d.StaffLinks}, nil
 }
 
-// TxDeps — зависимости сценариев identity/intx (методы в транзакции вызывающего модуля): без портов условий — intx
-// правило капитанства не считает (I7в ревью плана I-4).
+// TxDeps — зависимости сценариев identity/intx (методы в транзакции вызывающего модуля). Порты условий — ровно
+// RequiredCaptainChecks (план teams 2, R3): заявка «принимает команду» считает правило условий.
 type TxDeps struct {
-	Pool  *pgxpool.Pool
-	Clock clock.Clock
-	River *river.Client[pgx.Tx]
-	Geo   geo.Service
-	Log   *slog.Logger
+	Pool          *pgxpool.Pool
+	Clock         clock.Clock
+	River         *river.Client[pgx.Tx]
+	Geo           geo.Service
+	Log           *slog.Logger
+	CaptainChecks []identity.CaptainCheck
 }
 
-// NewTx — сценарии для identity/intx; все зависимости обязательны.
+// NewTx — сценарии для identity/intx; все зависимости обязательны, набор портов — ValidateCaptainChecks.
 func NewTx(d TxDeps) (*App, error) {
 	if d.Pool == nil || d.Clock == nil || d.River == nil || d.Geo == nil || d.Log == nil {
 		return nil, fmt.Errorf("%w: NewTx — Pool, Clock, River, Geo, Log", errMissingDeps)
 	}
-	return &App{pool: d.Pool, clock: d.Clock, river: d.River, geo: d.Geo, log: d.Log, ipgeo: ipgeo.None}, nil
+	if err := identity.ValidateCaptainChecks(d.CaptainChecks); err != nil {
+		return nil, err
+	}
+	return &App{pool: d.Pool, clock: d.Clock, river: d.River, geo: d.Geo, log: d.Log, ipgeo: ipgeo.None,
+		captainChecks: slices.Clone(d.CaptainChecks)}, nil
 }
 
 // NewMaintenance — сценарии воркера, admin-api и rekey (анонимизация, исполнение и назначение сброса 2FA, чистка,

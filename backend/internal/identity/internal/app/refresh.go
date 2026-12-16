@@ -112,7 +112,7 @@ func (a *App) Refresh(ctx context.Context, raw, installID string, c Client) (Tok
 }
 
 // rotate — новый токен семьи и окно гонки у предъявленного; сессия и устройство — последний визит, idle продлён не
-// дальше absolute.
+// дальше absolute; аккаунт (users уже под замком) — день последней активности last_seen_on.
 func (a *App) rotate(ctx context.Context, tx pgx.Tx, sess sessionRow, tok identitydb.RefreshToken, raw string) (TokenPair, error) {
 	q := identitydb.New(tx)
 	now := a.clock.Now()
@@ -142,6 +142,10 @@ func (a *App) rotate(ctx context.Context, tx pgx.Tx, sess sessionRow, tok identi
 	if err := q.RefreshTouchSession(ctx, identitydb.RefreshTouchSessionParams{IdleExpiresAt: idleAt, Now: now,
 		ID: sess.ID}); err != nil {
 		return TokenPair{}, fmt.Errorf("identity: продление сессии: %w", err)
+	}
+	// день последней активности (план teams 2, R1): переживает выход и чистку сессий; тот же день — без записи
+	if err := q.RefreshTouchUserSeen(ctx, identitydb.RefreshTouchUserSeenParams{Now: now, ID: sess.UserID}); err != nil {
+		return TokenPair{}, fmt.Errorf("identity: день активности: %w", err)
 	}
 	if sess.DeviceID != nil {
 		if err := q.RefreshTouchDevice(ctx, identitydb.RefreshTouchDeviceParams{Now: now, ID: *sess.DeviceID}); err != nil {

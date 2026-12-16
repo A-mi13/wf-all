@@ -1,12 +1,13 @@
 // Package intx — операции identity в транзакции вызывающего модуля (спека identity §10.2, спека бэкенда §4.4):
-// RevokeRoleInTx (teams, moderation), SetRestrictionsInTx (moderation), ChangeCityInTx (teams). Транзакция — явным
-// параметром; событие, письмо и строки identity пишутся в ней, аудит своего действия пишет вызывающий (кроме смены
-// города: её автор — сам игрок, запись identity.city_changed — здесь). Импортировать пакет могут только пары
-// archtest.IntxPairs; в плане I-4 вызывающих нет, кроме тестов (admin-api его не зовёт: у роли admin нет UPDATE на
-// users — К2, R13).
+// RevokeRoleInTx (teams, moderation), SetRestrictionsInTx (moderation), ChangeCityInTx (teams),
+// SubmitHandoverApplicationInTx и ClearHandoverInTx (teams, план teams 2). Транзакция — явным параметром; событие,
+// письмо и строки identity пишутся в ней, аудит своего действия пишет вызывающий (кроме смены города и новой заявки
+// «принимает команду»: их автор — сам игрок, записи identity.city_changed и captain_application_submitted — здесь).
+// Импортировать пакет могут только пары archtest.IntxPairs (admin-api методы с замком users не зовёт: у роли admin
+// нет UPDATE на users — К2, R13; ClearHandoverInTx users не берёт).
 //
-// Правило условий капитанства (evaluateCaptaincy) здесь не считается: App собирается app.NewTx без портов условий
-// (I7в ревью плана I-4); если когда-нибудь посчитается — без портов оно отказывает (checks_unavailable, К1).
+// Правило условий капитанства (evaluateCaptaincy) считает только SubmitHandoverApplicationInTx — с портами
+// Deps.CaptainChecks (ровно RequiredCaptainChecks, проверка при сборке; план teams 2, R3), на tx вызывающего.
 //
 // Обязанности вызывающего:
 //   - tx — транзакция db.InTx из ctx или её SAVEPOINT (tx.Begin; так исполнитель подтверждений platform/approvals
@@ -14,8 +15,9 @@
 //     соединении они попадают в одну транзакцию (откат SAVEPOINT откатывает и их). Методы сверяют соединение
 //     (Conn) и при чужом (tx другого db.InTx, ctx без транзакции) отказывают ErrTxMismatch до любых записей (m7, I2
 //     ревью T7);
-//   - порядок замков (R7): операции, берущие users (SetRestrictionsInTx, ChangeCityInTx), — в транзакции первыми,
-//     RevokeRoleInTx (строка заявки, затем допуск; users не берёт) — после них. Обратный порядок против анонимизации
+//   - порядок замков (R7): операции, берущие users (SetRestrictionsInTx, ChangeCityInTx,
+//     SubmitHandoverApplicationInTx), — в транзакции первыми, RevokeRoleInTx (строка заявки, затем допуск; users не
+//     берёт) и ClearHandoverInTx (только строка заявки) — после них. Обратный порядок против анонимизации
 //     (users → заявки → допуски) даёт взаимную блокировку 40P01 (m6 ревью T7).
 package intx
 
@@ -37,21 +39,25 @@ import (
 )
 
 // Deps — зависимости: пул роли вызывающего (api), часы, клиент River только для вставки (письмо смены города), geo,
-// журнал. Все обязательны.
+// журнал, порты условий капитанства (ровно identity.RequiredCaptainChecks — те же, что у identity.Deps). Все
+// обязательны.
 type Deps struct {
-	Pool  *pgxpool.Pool
-	Clock clock.Clock
-	Geo   geo.Service
-	River *river.Client[pgx.Tx]
-	Log   *slog.Logger
+	Pool          *pgxpool.Pool
+	Clock         clock.Clock
+	Geo           geo.Service
+	River         *river.Client[pgx.Tx]
+	Log           *slog.Logger
+	CaptainChecks []identity.CaptainCheck
 }
 
 // Tx — операции identity в транзакции вызывающего.
 type Tx struct{ a *app.App }
 
-// New — сборка; без зависимости — ошибка (отказ старта, а не паника в запросе).
+// New — сборка; без зависимости или с набором портов не равным RequiredCaptainChecks — ошибка (отказ старта, а не
+// паника в запросе).
 func New(d Deps) (*Tx, error) {
-	a, err := app.NewTx(app.TxDeps{Pool: d.Pool, Clock: d.Clock, River: d.River, Geo: d.Geo, Log: d.Log})
+	a, err := app.NewTx(app.TxDeps{Pool: d.Pool, Clock: d.Clock, River: d.River, Geo: d.Geo, Log: d.Log,
+		CaptainChecks: d.CaptainChecks})
 	if err != nil {
 		return nil, err
 	}

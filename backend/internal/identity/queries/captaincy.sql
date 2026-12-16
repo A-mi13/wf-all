@@ -47,3 +47,52 @@ UPDATE captain_applications
    SET status = 'withdrawn', closed_at = sqlc.arg(now), version = version + 1
  WHERE id = sqlc.arg(id) AND status = 'pending'
 RETURNING *;
+
+-- Заявка «принимает команду» (план teams 2, Task 3; спека teams §3.10, §10.5; R2–R4): SubmitHandoverApplicationInTx и
+-- ClearHandoverInTx (identity/intx) в транзакции teams. Порядок замков (R7): users → captain_applications.
+
+-- name: LockOpenCaptainApplication :one
+-- Открытая заявка игрока в городе под замком (после users). Решение модератора по ней идёт — ждём его коммита:
+-- перепроверка WHERE видит решённую (нет строки), и правило условий — уже выданный допуск или отказ (ревью плана I8).
+-- Нет — ErrNoRows.
+SELECT id FROM captain_applications
+ WHERE user_id = sqlc.arg(user_id) AND city_id = sqlc.arg(city_id)::uuid AND status = 'pending'
+   FOR UPDATE;
+
+-- name: MarkCaptainApplicationHandover :exec
+-- Пометка открытой заявки передачей (R4): пометка последней передачи, версия агрегата + 1, события нет. Строка под
+-- замком и pending.
+UPDATE captain_applications
+   SET team_handover = sqlc.arg(transfer_id)::uuid, team_handover_team_id = sqlc.arg(team_id)::uuid,
+       version = version + 1
+ WHERE id = sqlc.arg(id) AND status = 'pending';
+
+-- name: InsertHandoverCaptainApplication :one
+-- Новая заявка передачи: pending с пометкой, handover_created (отмена передачи её отзывает, R3), формы нет;
+-- испытательный срок, версия 1, время — часы приложения.
+INSERT INTO captain_applications (id, user_id, city_id, status, is_probationary, version, team_handover,
+                                  team_handover_team_id, handover_created, created_at, updated_at)
+VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(city_id), 'pending', true, 1, sqlc.arg(transfer_id)::uuid,
+        sqlc.arg(team_id)::uuid, true, sqlc.arg(now), sqlc.arg(now))
+RETURNING *;
+
+-- name: LockHandoverApplication :one
+-- Заявка, помеченная именно этой передачей и ещё pending, под замком (R3: на заявку могли указать две передачи —
+-- пометка последней); иначе ErrNoRows — снимать нечего.
+SELECT id, user_id, city_id, handover_created FROM captain_applications
+ WHERE id = sqlc.arg(id) AND status = 'pending' AND team_handover = sqlc.arg(transfer_id)::uuid
+   FOR UPDATE;
+
+-- name: ClearCaptainApplicationHandover :exec
+-- Снять пометку (заявка была до передачи): версия агрегата + 1, события нет. Строка под замком и pending.
+UPDATE captain_applications
+   SET team_handover = NULL, team_handover_team_id = NULL, version = version + 1
+ WHERE id = $1 AND status = 'pending';
+
+-- name: WithdrawHandoverCaptainApplication :one
+-- Отзыв заявки при снятии пометки (R3): создана передачей или не в текущем городе игрока (раунд 1 ревью Task 3, I-2) —
+-- withdrawn, closed_at — часы вызывающего, версия + 1; пометка остаётся (история — для какой команды).
+UPDATE captain_applications
+   SET status = 'withdrawn', closed_at = sqlc.arg(now), version = version + 1
+ WHERE id = sqlc.arg(id) AND status = 'pending'
+RETURNING id, user_id, city_id, version;

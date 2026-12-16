@@ -15,6 +15,8 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"wf/backend/internal/geo"
+	"wf/backend/internal/identity"
+	"wf/backend/internal/identity/identitytest"
 	"wf/backend/internal/identity/intx"
 	"wf/backend/internal/platform/db"
 	"wf/backend/internal/platform/queue"
@@ -31,6 +33,32 @@ func TestNewRequiresDeps(t *testing.T) {
 	t.Parallel()
 	if _, err := intx.New(intx.Deps{}); err == nil {
 		t.Fatal("New без зависимостей")
+	}
+}
+
+// План teams 2, R3: порты условий — ровно RequiredCaptainChecks, как у identity.Deps; без них или с неполным набором —
+// отказ сборки (иначе заявка передачи считала бы правило без портов).
+func TestNewRequiresCaptainChecks(t *testing.T) {
+	t.Parallel()
+	pools := dbtest.NewPoolsAs(t, "api")
+	log := slog.New(slog.DiscardHandler)
+	ins, err := river.NewClient(riverpgxv5.New(pools.As), queue.InsertConfig(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := intx.Deps{Pool: pools.As, Clock: clocktest.New(testNow), Geo: geo.New(pools.As), River: ins, Log: log}
+	for name, cs := range map[string][]identity.CaptainCheck{
+		"без портов": nil,
+		"неполный":   {identitytest.AllowCheck(identity.CheckProfileComplete)},
+	} {
+		d.CaptainChecks = cs
+		if _, err := intx.New(d); !errors.Is(err, identity.ErrCaptainChecks) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	d.CaptainChecks = identitytest.AllowAll()
+	if _, err := intx.New(d); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -60,7 +88,8 @@ func TestIntxUnderAPIRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, err := intx.New(intx.Deps{Pool: pools.As, Clock: clocktest.New(testNow), Geo: geo.New(pools.As), River: ins, Log: log})
+	x, err := intx.New(intx.Deps{Pool: pools.As, Clock: clocktest.New(testNow), Geo: geo.New(pools.As), River: ins, Log: log,
+		CaptainChecks: identitytest.AllowAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
