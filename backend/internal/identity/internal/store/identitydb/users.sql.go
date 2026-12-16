@@ -25,7 +25,7 @@ func (q *Queries) BumpUserVersion(ctx context.Context, id uuid.UUID) (int64, err
 
 const lockUser = `-- name: LockUser :one
 
-SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion, last_seen_on FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Аккаунт: замок и версия (план I-2, Task 8). Порядок замков R30: users первым (FOR NO KEY UPDATE).
@@ -54,6 +54,7 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.DeletionRequestedAt,
 		&i.PurgeAt,
 		&i.StatusBeforeDeletion,
+		&i.LastSeenOn,
 	)
 	return i, err
 }

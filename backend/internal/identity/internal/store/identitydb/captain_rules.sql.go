@@ -71,7 +71,7 @@ func (q *Queries) CaptaincyCity(ctx context.Context, cityID uuid.UUID) (Captainc
 }
 
 const captaincyUser = `-- name: CaptaincyUser :one
-SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion FROM users WHERE id = $1
+SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion, last_seen_on FROM users WHERE id = $1
 `
 
 // Аккаунт для правила условий — без замка.
@@ -100,6 +100,7 @@ func (q *Queries) CaptaincyUser(ctx context.Context, id uuid.UUID) (User, error)
 		&i.DeletionRequestedAt,
 		&i.PurgeAt,
 		&i.StatusBeforeDeletion,
+		&i.LastSeenOn,
 	)
 	return i, err
 }

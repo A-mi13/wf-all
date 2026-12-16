@@ -18,7 +18,7 @@ UPDATE captain_applications
    SET status = 'approved', reviewed_at = $1, reviewed_by_staff_id = $2::uuid,
        reviewed_by_label = $3::text, comment = $4, version = version + 1
  WHERE id = $5 AND status = 'pending'
-RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version
+RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created
 `
 
 type AdminApproveCaptainApplicationParams struct {
@@ -60,6 +60,9 @@ func (q *Queries) AdminApproveCaptainApplication(ctx context.Context, arg AdminA
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }
@@ -114,7 +117,7 @@ func (q *Queries) AdminCaptainApplicantEmail(ctx context.Context, id uuid.UUID) 
 }
 
 const adminCaptainApplication = `-- name: AdminCaptainApplication :one
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications WHERE id = $1
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications WHERE id = $1
 `
 
 // Заявка без замка (карточка, контакты); нет — ErrNoRows.
@@ -142,12 +145,15 @@ func (q *Queries) AdminCaptainApplication(ctx context.Context, id uuid.UUID) (Ca
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }
 
 const adminCaptainHistory = `-- name: AdminCaptainHistory :many
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications
  WHERE user_id = $1 AND id <> $2
  ORDER BY created_at DESC, id DESC
 `
@@ -188,6 +194,9 @@ func (q *Queries) AdminCaptainHistory(ctx context.Context, arg AdminCaptainHisto
 			&i.Comment,
 			&i.ClosedAt,
 			&i.Version,
+			&i.TeamHandover,
+			&i.TeamHandoverTeamID,
+			&i.HandoverCreated,
 		); err != nil {
 			return nil, err
 		}
@@ -212,7 +221,7 @@ func (q *Queries) AdminCaptainLinkedAccounts(ctx context.Context, userID uuid.UU
 }
 
 const adminCaptainQueueDecided = `-- name: AdminCaptainQueueDecided :many
-SELECT a.id, a.user_id, a.city_id, a.proposed_format, a.proposed_pitch, a.play_frequency, a.contact_link, a.note, a.status, a.is_probationary, a.reviewed_at, a.created_at, a.updated_at, a.phone, a.reviewed_by_staff_id, a.reviewed_by_label, a.rejection_code, a.comment, a.closed_at, a.version, u.nickname, u.birth_date, u.created_at AS user_created_at, c.timezone AS city_timezone,
+SELECT a.id, a.user_id, a.city_id, a.proposed_format, a.proposed_pitch, a.play_frequency, a.contact_link, a.note, a.status, a.is_probationary, a.reviewed_at, a.created_at, a.updated_at, a.phone, a.reviewed_by_staff_id, a.reviewed_by_label, a.rejection_code, a.comment, a.closed_at, a.version, a.team_handover, a.team_handover_team_id, a.handover_created, u.nickname, u.birth_date, u.created_at AS user_created_at, c.timezone AS city_timezone,
        coalesce(a.reviewed_at, a.closed_at, a.created_at)::timestamptz AS decided_key
   FROM captain_applications a
   JOIN users u ON u.id = a.user_id
@@ -288,6 +297,9 @@ func (q *Queries) AdminCaptainQueueDecided(ctx context.Context, arg AdminCaptain
 			&i.CaptainApplication.Comment,
 			&i.CaptainApplication.ClosedAt,
 			&i.CaptainApplication.Version,
+			&i.CaptainApplication.TeamHandover,
+			&i.CaptainApplication.TeamHandoverTeamID,
+			&i.CaptainApplication.HandoverCreated,
 			&i.Nickname,
 			&i.BirthDate,
 			&i.UserCreatedAt,
@@ -306,7 +318,7 @@ func (q *Queries) AdminCaptainQueueDecided(ctx context.Context, arg AdminCaptain
 
 const adminCaptainQueuePending = `-- name: AdminCaptainQueuePending :many
 
-SELECT a.id, a.user_id, a.city_id, a.proposed_format, a.proposed_pitch, a.play_frequency, a.contact_link, a.note, a.status, a.is_probationary, a.reviewed_at, a.created_at, a.updated_at, a.phone, a.reviewed_by_staff_id, a.reviewed_by_label, a.rejection_code, a.comment, a.closed_at, a.version, u.nickname, u.birth_date, u.created_at AS user_created_at, c.timezone AS city_timezone
+SELECT a.id, a.user_id, a.city_id, a.proposed_format, a.proposed_pitch, a.play_frequency, a.contact_link, a.note, a.status, a.is_probationary, a.reviewed_at, a.created_at, a.updated_at, a.phone, a.reviewed_by_staff_id, a.reviewed_by_label, a.rejection_code, a.comment, a.closed_at, a.version, a.team_handover, a.team_handover_team_id, a.handover_created, u.nickname, u.birth_date, u.created_at AS user_created_at, c.timezone AS city_timezone
   FROM captain_applications a
   JOIN users u ON u.id = a.user_id
   LEFT JOIN geo_read_city_settings c ON c.city_id = a.city_id
@@ -380,6 +392,9 @@ func (q *Queries) AdminCaptainQueuePending(ctx context.Context, arg AdminCaptain
 			&i.CaptainApplication.Comment,
 			&i.CaptainApplication.ClosedAt,
 			&i.CaptainApplication.Version,
+			&i.CaptainApplication.TeamHandover,
+			&i.CaptainApplication.TeamHandoverTeamID,
+			&i.CaptainApplication.HandoverCreated,
 			&i.Nickname,
 			&i.BirthDate,
 			&i.UserCreatedAt,
@@ -425,7 +440,7 @@ func (q *Queries) AdminGrantCaptainPermit(ctx context.Context, arg AdminGrantCap
 }
 
 const adminLockCaptainApplication = `-- name: AdminLockCaptainApplication :one
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications WHERE id = $1 FOR UPDATE
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications WHERE id = $1 FOR UPDATE
 `
 
 // Заявка под замком решения (R6, R7: первый замок админского сценария); нет — ErrNoRows.
@@ -453,6 +468,9 @@ func (q *Queries) AdminLockCaptainApplication(ctx context.Context, id uuid.UUID)
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }
@@ -463,7 +481,7 @@ UPDATE captain_applications
        reviewed_by_label = $3::text, rejection_code = $4::text, comment = $5,
        version = version + 1
  WHERE id = $6 AND status = 'pending'
-RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version
+RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created
 `
 
 type AdminRejectCaptainApplicationParams struct {
@@ -507,6 +525,9 @@ func (q *Queries) AdminRejectCaptainApplication(ctx context.Context, arg AdminRe
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }

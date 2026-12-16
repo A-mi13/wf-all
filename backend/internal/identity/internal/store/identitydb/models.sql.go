@@ -94,7 +94,7 @@ func (q *Queries) AnchorAuthCodes(ctx context.Context) ([]AuthCode, error) {
 }
 
 const anchorCaptainApplications = `-- name: AnchorCaptainApplications :many
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications LIMIT 0
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications LIMIT 0
 `
 
 func (q *Queries) AnchorCaptainApplications(ctx context.Context) ([]CaptainApplication, error) {
@@ -127,6 +127,9 @@ func (q *Queries) AnchorCaptainApplications(ctx context.Context) ([]CaptainAppli
 			&i.Comment,
 			&i.ClosedAt,
 			&i.Version,
+			&i.TeamHandover,
+			&i.TeamHandoverTeamID,
+			&i.HandoverCreated,
 		); err != nil {
 			return nil, err
 		}
@@ -700,7 +703,7 @@ func (q *Queries) AnchorUserRestrictions(ctx context.Context) ([]UserRestriction
 }
 
 const anchorUsers = `-- name: AnchorUsers :many
-SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion FROM users LIMIT 0
+SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion, last_seen_on FROM users LIMIT 0
 `
 
 func (q *Queries) AnchorUsers(ctx context.Context) ([]User, error) {
@@ -734,6 +737,7 @@ func (q *Queries) AnchorUsers(ctx context.Context) ([]User, error) {
 			&i.DeletionRequestedAt,
 			&i.PurgeAt,
 			&i.StatusBeforeDeletion,
+			&i.LastSeenOn,
 		); err != nil {
 			return nil, err
 		}

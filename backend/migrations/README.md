@@ -48,6 +48,8 @@ PostGIS обязателен трём миграциям: `0005_pitches.sql` и 
 0030_pitches.sql         pitches (спека pitches §5): приведение заготовки 0005 одной транзакцией с предохранителем — покрытия + rubber, sport_floor; статус pitch_status; решение модератора — сотрудник и снимок имени; CHECK пар «статус — поля»; без триггера updated_at; pitch_photos, pitch_edit_proposals, pitch_photo_reports; nearby_pitches заново; pitches_read_pitches; права — ветка pitches в grants.sql
 0031_pitches_name_nfkc.sql  pitches: ключ name_normalized — normalize_text NFKC-копии названия (SET EXPRESSION; хранение в NFC не меняется)
 0032_teams.sql           teams, часть 1 (спека teams §5): приведение заготовки 0004 одной транзакцией с предохранителем — без умолчаний и триггеров, FK на users и между таблицами модуля RESTRICT, лимит состава по формату, CHECK пар «статус — поля», ключ названия по NFKC, уникальность среди неархивных; team_request_status; team_invite_links, team_captain_consents; teams_read_teams, teams_read_members; флаг teams; права — ветка teams в grants.sql
+0033_identity_handover.sql  identity для капитанства команд (план teams-2): пометка «принимает команду» у заявки (team_handover и команда — только вместе, handover_created), очередь с пометкой первыми, users.last_seen_on (заполнение — наибольшее из входа и сессий), identity_read_last_active, identity_read_captain_applications
+0034_teams_captaincy.sql  teams, часть 2 (план teams-2): предохранитель «captaincy_transfers пуста», тип team_transfer_status, team_captaincy_claims, captaincy_transfers заново (срок у pending, заявка у awaiting_permit, одна открытая на команду), team_abandoned в причинах закрытия обращения; права — ветки teams в grants.sql (R5)
 ```
 
 Правка миграции: пока она не слита в `main` и не накатана на стенд (стенд накатывает `migrate up` из `main`,
@@ -133,6 +135,9 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 | Лимит состава не по формату (`5x5` 5–12 … `11x11` 11–25), команда с полями не своего статуса (приостановлена без причины, архив без времени или причины, `captain_away` без `away_since`), членство с полями не своего статуса, источник или сообщение не у своей разновидности обращения, причина отказа не у отклонённой заявки (с `0032`) | `CHECK` `teams_roster_by_format`, `teams_status_paused`, `…_status_archived`, `…_away`, `team_members_left`, `…_removed`, `team_join_requests_source`, `…_message`, `…_decline_reason`, `…_close_reason` (на каждое поле — своё равенство со статусом) |
 | Клон названия команды полноширинными буквами («Ｂｙｋｉ» и «Byki»), имя или место капитана, занятое распущенной командой; два активных членства пары, встречные открытые заявка и приглашение (с `0032`) | ключ `name_normalized` по NFKC-копии, частичные уникальные индексы `teams_city_name_key`, `teams_one_per_captain_per_city` (`status <> archived`), `team_members_active_key`, `team_join_requests_open_key` (заявка и приглашение вместе) |
 | Код ссылки-приглашения у сотрудника; удаление команд, составов и обращений (с `0032`) | колоночные права `admin` на `team_invite_links` (без `code_hash`, `code_enc`); `DELETE` — ни у одной роли, кроме чистки журнала согласий капитана воркером (`grants.sql`) |
+| Заявка на капитанство с пометкой передачи без команды или с командой без пометки (с `0033`) | `CHECK` `captain_applications_handover_pair` |
+| Передача с полями не своего статуса (открытая без срока или с решением, ожидание допуска без заявки, неудача без кода), передача себе, по запросу без запроса, неполный выбор о нике; запрос капитанства с полями не своего статуса (отказ без причины, причина закрытия не у отозванного, решение без сотрудника) (с `0034`) | `CHECK` `captaincy_transfers_expires`, `…_awaiting_permit`, `…_failed`, `…_decided`, `…_not_self`, `…_claim`, `…_consent`; `team_captaincy_claims_rejected`, `…_close_reason`, `…_decided`, `…_decided_by`, `…_consent` |
+| Две открытые передачи команды (`pending` и `awaiting_permit` вместе), два открытых запроса капитанства команды; удаление передач и запросов; шифротекст ссылки у воркера (с `0034`) | частичные уникальные индексы `captaincy_transfers_open_key`, `team_captaincy_claims_open_key`; `DELETE` — ни у одной роли; колоночные права `worker` на `team_invite_links` (`grants.sql`) |
 
 ## Решения, которые стоит знать
 
@@ -435,7 +440,7 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
   (`TestTeamsRequestIndexes`). Активные членства игрока — `team_members_user_idx (user_id, status)` из `0004`.
 - **Новые таблицы:** `team_invite_links` (одна живая ссылка на команду — строка перезаписывается; открытого кода нет:
   `code_hash` — sha256, 32 байта, `code_enc` — шифротекст кольца), `team_captain_consents` (журнал выбора капитана,
-  только вставка; источник `transfer`, `claim`, `city_change` — для плана 2). `captaincy_transfers` переделывает `0033`.
+  только вставка; источник `transfer`, `claim`, `city_change` — для плана 2). `captaincy_transfers` переделывает `0034`.
 - **Представления** — контракт модуля для `matches` и `stats`: `teams_read_teams` (`active_count` — активные **не
   скрытые**: человек в периоде удаления места в составе не держит, R9; читает `identity_read_users`, поэтому identity
   меняет своё представление только `CREATE OR REPLACE` с колонками в конце) и `teams_read_members` (активные и история).
@@ -445,7 +450,58 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 - Права (R22, `grants.sql`): `DELETE` — только `worker` на `team_captain_consents` (удаление аккаунта); `worker` на
   `teams` — `SELECT` и колоночный `UPDATE (vice_captain_id, version, updated_at)` (замок команды и снятие вице);
   `admin` на `team_invite_links` — колоночные `SELECT` пяти колонок без кода и `UPDATE (revoked_at)`;
-  `captaincy_transfers` до плана 2 — только `SELECT`.
+  `captaincy_transfers` до плана 2 — только `SELECT` (план 2 — `0034` ниже).
+
+**identity для капитанства команд (`0033`, спека teams §10.5; план teams-2, Task 1, R1, R22, R23).** Владелец — identity
+(номер отдельный от `0034`: модульная граница важнее номера из спеки).
+
+- `captain_applications` + `team_handover` (id передачи) и `team_handover_team_id` (команда) — без FK между модулями
+  (проверка в `teams`), только вместе (`captain_applications_handover_pair`); `handover_created` (`NOT NULL DEFAULT
+  false`) — заявку создала сама передача. Заявка с пометкой полей формы не имеет: поля формы и телефон допускают `NULL`
+  с `0003`/`0025`.
+- Очередь модератора — `captain_applications_queue_idx (city_id, (team_handover IS NULL), created_at, id) WHERE status =
+  'pending'`: заявки «принимает команду» первыми (R22).
+- `users.last_seen_on date` — день последней активности (пишут вход и обновление токена, не чаще раза в сутки, дата по
+  UTC из часов приложения): переживает выход и чистку сессий. При накате заполняется наибольшим из `last_login_at` и
+  `max(sessions.last_seen_at)` (сутки UTC); без входа и сессий — `NULL`.
+- `identity_read_last_active (user_id, last_active_on)` = `coalesce(last_seen_on, день last_login_at, день created_at)`
+  — `NULL` не бывает, удалённых нет. Сутки — `(… AT TIME ZONE 'UTC')::date`: голый `::date` от `timestamptz` зависит от
+  таймзоны сеанса (тест `TestIdentityLastActiveView` читает в сеансе `Asia/Tokyo`).
+- `identity_read_captain_applications (id, user_id, city_id, status)` — сверка передач `awaiting_permit` в `teams`
+  (R23); ни формы, ни телефона, ни решения.
+- `Down` — без предохранителя: колонки новые, пометки и дни активности теряются (откат только до выпуска).
+
+**teams, часть 2 — капитанство (`0034`, спека teams §4, §5.1–§5.3; план teams-2, Task 1, R5–R7).** Первым оператором —
+предохранитель «0034: в captaincy_transfers есть строки — пересоздание рассчитано на пустую (план teams-2, R6)»
+(`P0001`, `TestTeamsCaptaincyMigrationGuard`): таблица заготовки `0004` пересоздаётся `DROP` + `CREATE`.
+
+- **`captaincy_transfers`** (R6): свой тип `team_transfer_status` (владелец — teams; `pending` → `accepted` |
+  `declined` | `cancelled` | `expired` | `awaiting_permit` → `accepted` | `failed` | `rejected`; `application_status`
+  остаётся identity), `source` (`captain`, `claim` ⇔ `claim_id` → `team_captaincy_claims`), `expires_at` — только у
+  `pending` (у прочих `NULL`), `application_id` (заявка identity, без FK) — обязателен у `awaiting_permit` и
+  сохраняется после, `failure_code` ⇔ `failed`, `decided_at` ⇔ не `pending`/`awaiting_permit`, выбор принимающего о
+  показе ника (`consent_visible`, `consent_version` 1–64, `consent_locale` из двух строчных латинских букв) — три поля
+  вместе. Одна открытая передача на команду (`captaincy_transfers_open_key`, `pending` и `awaiting_permit` вместе);
+  ждущие допуска — `captaincy_transfers_application_idx` (не уникальный: на одну заявку бывает две передачи, R4);
+  открытые принимающему — `captaincy_transfers_to_user_open_idx`.
+- **`team_captaincy_claims`** (R7): `basis` (`captain_inactive`, `team_paused`), `reason_code` (`captain_unreachable`,
+  `team_stalled`, `other`), `status` text (`pending` → `approved` | `rejected` | `withdrawn`), `reject_reason` ⇔
+  `rejected`, `close_reason` (`captain_changed`, `left_team`, `team_archived`, `team_abandoned`, `account_deleted`) —
+  только у `withdrawn` (закрыла система), выбор заявителя о показе ника — три поля вместе, решение — сотрудник
+  (`decided_by_staff_id` без FK и снимок `decided_by_label` 1–120) ⇔ `approved`/`rejected`, `decided_at` ⇔ не
+  `pending`. Одна открытая на команду (`team_captaincy_claims_open_key`), очередь `(created_at, id)` и открытые
+  заявителя — частичные индексы по `pending`.
+- Как в `0032`: `id` и время — из Go, FK — `RESTRICT`, пары «статус — поля» — на каждое поле своё равенство.
+- `team_join_requests_close_reason` + `team_abandoned` (авто-архив закрывает обращения общим `archiveLocked`).
+- `Down` — с предохранителем «0034 down: …» (нет передач, запросов и обращений, закрытых с `team_abandoned`):
+  возвращает схему `0033` в точности, `captaincy_transfers` — по `0004` (`TestTeamsCaptaincyDown` сверяет с базой,
+  собранной накатом только до `0033`).
+- Права (R5, `grants.sql`): `captaincy_transfers` — `api`, `admin` S,I,U, `worker` S,U; `team_captaincy_claims` —
+  `api` S,I,U, `admin` и `worker` S,U; `worker` на `teams` — колоночный `UPDATE (status, pause_reason, away_since,
+  archived_at, archive_reason, captain_id, vice_captain_id, version, updated_at)`, на `team_invite_links` — колоночные
+  `SELECT (team_id, revoked_at, expires_at)` и `UPDATE (revoked_at)` (авто-архив гасит ссылку, кода не видит), на
+  `team_captain_consents` — + `INSERT` (выбор из передачи переносится при завершении). `DELETE` — по-прежнему только
+  `worker` на журнале согласий.
 
 **Перенос колонок между выкатками (правило, спека players §5.1, ревью m12).** На Render миграция идёт при старте нового
 инстанса, пока старый ещё обслуживает трафик: его `SELECT * FROM users` и анонимизация с удалёнными колонками падают до

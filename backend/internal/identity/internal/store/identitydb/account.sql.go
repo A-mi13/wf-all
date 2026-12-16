@@ -299,7 +299,7 @@ func (q *Queries) AccountUpsertConsent(ctx context.Context, arg AccountUpsertCon
 
 const accountUser = `-- name: AccountUser :one
 
-SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion FROM users WHERE id = $1
+SELECT id, email, email_verified_at, phone, phone_verified_at, nickname, nickname_normalized, birth_date, city_id, locale, timezone, status, created_at, updated_at, deleted_at, version, webauthn_handle, last_login_at, deletion_requested_at, purge_at, status_before_deletion, last_seen_on FROM users WHERE id = $1
 `
 
 // Мой аккаунт, ник, документы, мои способы входа (спека identity §3.16, §5.8, §6.2.4; план I-2, Task 14) и
@@ -329,6 +329,7 @@ func (q *Queries) AccountUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.DeletionRequestedAt,
 		&i.PurgeAt,
 		&i.StatusBeforeDeletion,
+		&i.LastSeenOn,
 	)
 	return i, err
 }

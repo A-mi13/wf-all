@@ -527,26 +527,29 @@ type AuthCode struct {
 }
 
 type CaptainApplication struct {
-	ID                uuid.UUID
-	UserID            uuid.UUID
-	CityID            uuid.UUID
-	ProposedFormat    *string
-	ProposedPitch     *string
-	PlayFrequency     *string
-	ContactLink       *string
-	Note              *string
-	Status            ApplicationStatus
-	IsProbationary    bool
-	ReviewedAt        *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	Phone             *string
-	ReviewedByStaffID *uuid.UUID
-	ReviewedByLabel   *string
-	RejectionCode     *string
-	Comment           *string
-	ClosedAt          *time.Time
-	Version           int64
+	ID                 uuid.UUID
+	UserID             uuid.UUID
+	CityID             uuid.UUID
+	ProposedFormat     *string
+	ProposedPitch      *string
+	PlayFrequency      *string
+	ContactLink        *string
+	Note               *string
+	Status             ApplicationStatus
+	IsProbationary     bool
+	ReviewedAt         *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Phone              *string
+	ReviewedByStaffID  *uuid.UUID
+	ReviewedByLabel    *string
+	RejectionCode      *string
+	Comment            *string
+	ClosedAt           *time.Time
+	Version            int64
+	TeamHandover       *uuid.UUID
+	TeamHandoverTeamID *uuid.UUID
+	HandoverCreated    bool
 }
 
 type Consent struct {
@@ -723,6 +726,7 @@ type User struct {
 	DeletionRequestedAt  *time.Time
 	PurgeAt              *time.Time
 	StatusBeforeDeletion *UserStatus
+	LastSeenOn           pgtype.Date
 }
 
 type UserIdentity struct {

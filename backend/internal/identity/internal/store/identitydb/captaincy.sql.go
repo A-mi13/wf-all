@@ -67,7 +67,7 @@ INSERT INTO captain_applications (id, user_id, city_id, proposed_format, propose
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9, 'pending', true, 1,
         $10, $10)
-RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version
+RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created
 `
 
 type InsertCaptainApplicationParams struct {
@@ -120,12 +120,15 @@ func (q *Queries) InsertCaptainApplication(ctx context.Context, arg InsertCaptai
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }
 
 const listMyCaptainApplications = `-- name: ListMyCaptainApplications :many
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications
  WHERE user_id = $1
    AND (NOT $2::bool
         OR (created_at, id) < ($3::timestamptz, $4::uuid))
@@ -178,6 +181,9 @@ func (q *Queries) ListMyCaptainApplications(ctx context.Context, arg ListMyCapta
 			&i.Comment,
 			&i.ClosedAt,
 			&i.Version,
+			&i.TeamHandover,
+			&i.TeamHandoverTeamID,
+			&i.HandoverCreated,
 		); err != nil {
 			return nil, err
 		}
@@ -190,7 +196,7 @@ func (q *Queries) ListMyCaptainApplications(ctx context.Context, arg ListMyCapta
 }
 
 const lockMyCaptainApplication = `-- name: LockMyCaptainApplication :one
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications
  WHERE id = $1 AND user_id = $2
    FOR UPDATE
 `
@@ -225,12 +231,15 @@ func (q *Queries) LockMyCaptainApplication(ctx context.Context, arg LockMyCaptai
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }
 
 const myCaptainApplication = `-- name: MyCaptainApplication :one
-SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version FROM captain_applications WHERE id = $1 AND user_id = $2
+SELECT id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created FROM captain_applications WHERE id = $1 AND user_id = $2
 `
 
 type MyCaptainApplicationParams struct {
@@ -263,6 +272,9 @@ func (q *Queries) MyCaptainApplication(ctx context.Context, arg MyCaptainApplica
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }
@@ -271,7 +283,7 @@ const withdrawMyCaptainApplication = `-- name: WithdrawMyCaptainApplication :one
 UPDATE captain_applications
    SET status = 'withdrawn', closed_at = $1, version = version + 1
  WHERE id = $2 AND status = 'pending'
-RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version
+RETURNING id, user_id, city_id, proposed_format, proposed_pitch, play_frequency, contact_link, note, status, is_probationary, reviewed_at, created_at, updated_at, phone, reviewed_by_staff_id, reviewed_by_label, rejection_code, comment, closed_at, version, team_handover, team_handover_team_id, handover_created
 `
 
 type WithdrawMyCaptainApplicationParams struct {
@@ -304,6 +316,9 @@ func (q *Queries) WithdrawMyCaptainApplication(ctx context.Context, arg Withdraw
 		&i.Comment,
 		&i.ClosedAt,
 		&i.Version,
+		&i.TeamHandover,
+		&i.TeamHandoverTeamID,
+		&i.HandoverCreated,
 	)
 	return i, err
 }

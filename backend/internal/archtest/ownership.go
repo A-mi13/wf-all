@@ -118,6 +118,9 @@ var Schema = map[string]Object{
 	"identity_read_restrictions":    {View, "identity", true},
 	// статистика способов входа для admin-api (0027, R2): агрегаты без user_id
 	"identity_read_auth_method_usage": {View, "identity", true},
+	// день последней активности и статус заявки на капитанство — для teams (план teams-2, R1, R23)
+	"identity_read_last_active":          {View, "identity", true},
+	"identity_read_captain_applications": {View, "identity", true},
 
 	// media (спека media §5): владельцы читают объект только через представление (без «кто загрузил»)
 	"media_objects":      table("media"),
@@ -149,6 +152,8 @@ var Schema = map[string]Object{
 	"team_invite_links":     table("teams"),
 	"team_captain_consents": table("teams"),
 	"captaincy_transfers":   table("teams"),
+	// запрос капитанства «капитан пропал» (план teams-2, R7); тип team_transfer_status (0034) — тоже teams
+	"team_captaincy_claims": table("teams"),
 	"teams_read_teams":      {View, "teams", true},
 	"teams_read_members":    {View, "teams", true},
 
