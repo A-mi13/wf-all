@@ -869,6 +869,27 @@ func (s stubService) WithdrawRequest(ctx context.Context, _ uuid.UUID, _ uuid.UU
 	return stubReq, s.done(ctx)
 }
 
+// Передача капитанства (план teams 2, Task 5): ручки подключает Task 9 — до него заглушке хватает нулевых значений.
+func (s stubService) StartTransfer(ctx context.Context, _, _, _ uuid.UUID) (teams.Transfer, error) {
+	return teams.Transfer{}, s.done(ctx)
+}
+
+func (s stubService) CancelTransfer(ctx context.Context, _, _ uuid.UUID) (teams.Transfer, error) {
+	return teams.Transfer{}, s.done(ctx)
+}
+
+func (s stubService) AcceptTransfer(ctx context.Context, _, _ uuid.UUID, _ *teams.VisibilityInput, _ string) (teams.Transfer, error) {
+	return teams.Transfer{}, s.done(ctx)
+}
+
+func (s stubService) DeclineTransfer(ctx context.Context, _, _ uuid.UUID) (teams.Transfer, error) {
+	return teams.Transfer{}, s.done(ctx)
+}
+
+func (s stubService) Captaincy(context.Context, uuid.UUID, uuid.UUID) (teams.Captaincy, error) {
+	return teams.Captaincy{}, s.err
+}
+
 // stubRequest — запрос операции с токеном tok (кроме превью) и новым Idempotency-Key у мутации.
 func stubRequest(op teamsOp, tok string) *http.Request {
 	r := pitchesRequest(op.method, op.path, op.body, tok)
