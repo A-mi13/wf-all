@@ -31,8 +31,10 @@ const (
 	EventTransferStarted = "teams.transfer_started"
 	EventTransferDecided = "teams.transfer_decided"
 	EventClaimDecided    = "teams.claim_decided"
-	AggregateTeam        = "team"
-	eventSchemaVersion   = 1
+	// запрос «капитан пропал» подан (план teams 2, Task 7, R16)
+	EventCaptaincyClaimed = "teams.captaincy_claimed"
+	AggregateTeam         = "team"
+	eventSchemaVersion    = 1
 )
 
 // Источник правки (teams.updated, teams.renamed): team — капитан или вице; moderator — админка (R23, Task 10).
@@ -69,7 +71,7 @@ const (
 func EventTypes() []string {
 	return []string{EventCreated, EventUpdated, EventRenamed, EventDisbanded, EventMemberJoined, EventMemberLeft,
 		EventVice, EventJoinRequested, EventJoinDecided, EventInvited, EventInvDecided, EventPaused, EventResumed,
-		EventCaptainChanged, EventTransferStarted, EventTransferDecided, EventClaimDecided}
+		EventCaptainChanged, EventTransferStarted, EventTransferDecided, EventClaimDecided, EventCaptaincyClaimed}
 }
 
 // Решение по обращению (teams.join_decided, teams.invitation_decided): заявку принимает или отклоняет капитан или вице,
@@ -289,6 +291,9 @@ const (
 	TransferAwaiting      = "awaiting_permit"
 	TransferFailed        = "failed"
 	TransferRejected      = "rejected"
+	ClaimPending          = "pending"
+	ClaimApproved         = "approved"
+	ClaimRejected         = "rejected"
 	ClaimWithdrawn        = "withdrawn"
 	// причины, по которым система закрывает запрос «капитан пропал» (close_reason)
 	ClaimCloseCaptainChanged = "captain_changed"
@@ -365,4 +370,20 @@ func cloneStr(p *string) *string {
 	}
 	v := *p
 	return &v
+}
+
+// ClaimedPayload — teams.captaincy_claimed: запрос, заявитель и основание (team_paused, captain_inactive); дня
+// активности капитана нет (Р59).
+type ClaimedPayload struct {
+	TeamID     uuid.UUID `json:"team_id"`
+	CityID     uuid.UUID `json:"city_id"`
+	ClaimID    uuid.UUID `json:"claim_id"`
+	ClaimantID uuid.UUID `json:"claimant_id"`
+	Basis      string    `json:"basis"`
+}
+
+// CaptaincyClaimed — запрос «капитан пропал» подан.
+func CaptaincyClaimed(r TeamRef, claimID, claimantID uuid.UUID, basis string) events.Event {
+	return teamEvent(EventCaptaincyClaimed, r, ClaimedPayload{TeamID: r.ID, CityID: r.CityID, ClaimID: claimID,
+		ClaimantID: claimantID, Basis: basis})
 }

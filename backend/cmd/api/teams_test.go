@@ -890,6 +890,19 @@ func (s stubService) Captaincy(context.Context, uuid.UUID, uuid.UUID) (teams.Cap
 	return teams.Captaincy{}, s.err
 }
 
+// «Капитан пропал» и пауза (план teams 2, Task 7): ручки подключает Task 9 — до него заглушке хватает нулевых значений.
+func (s stubService) Claim(ctx context.Context, _, _ uuid.UUID, _ teams.ClaimInput, _ string) (teams.Claim, error) {
+	return teams.Claim{}, s.done(ctx)
+}
+
+func (s stubService) WithdrawClaim(ctx context.Context, _, _ uuid.UUID) (teams.Claim, error) {
+	return teams.Claim{}, s.done(ctx)
+}
+
+func (s stubService) Resume(ctx context.Context, _, _ uuid.UUID, _ string) (teams.Team, error) {
+	return teams.Team{}, s.done(ctx)
+}
+
 // stubRequest — запрос операции с токеном tok (кроме превью) и новым Idempotency-Key у мутации.
 func stubRequest(op teamsOp, tok string) *http.Request {
 	r := pitchesRequest(op.method, op.path, op.body, tok)

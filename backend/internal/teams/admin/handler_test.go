@@ -71,6 +71,19 @@ func (f *fakeAdmin) Archive(_ context.Context, st *auth.Staff, id uuid.UUID, rea
 	return f.card, f.err
 }
 
+// Запросы «капитан пропал» (план teams 2, Task 7): ручки подключает Task 9 — до него подделке хватает нулевых значений.
+func (f *fakeAdmin) ListClaims(context.Context, *auth.Staff, teams.AdminClaimFilter) (teams.AdminClaimPage, error) {
+	return teams.AdminClaimPage{}, f.err
+}
+
+func (f *fakeAdmin) ApproveClaim(context.Context, *auth.Staff, uuid.UUID) (teams.AdminClaim, error) {
+	return teams.AdminClaim{}, f.err
+}
+
+func (f *fakeAdmin) RejectClaim(context.Context, *auth.Staff, uuid.UUID, string) (teams.AdminClaim, error) {
+	return teams.AdminClaim{}, f.err
+}
+
 func card() teams.AdminTeam {
 	pos, shirt := "GK", 1
 	return teams.AdminTeam{ID: uuid.New(), Slug: "xa-city-byki", Name: "Быки", DisplayName: "Быки Город XA",

@@ -77,3 +77,21 @@ type CaptaincyTransfer struct {
 	CreatedAt      time.Time
 	DecidedAt      *time.Time
 }
+
+type TeamCaptaincyClaim struct {
+	ID               uuid.UUID
+	TeamID           uuid.UUID
+	ClaimantID       uuid.UUID
+	Basis            string
+	ReasonCode       string
+	Status           string
+	RejectReason     *string
+	CloseReason      *string
+	ConsentVisible   *bool
+	ConsentVersion   *string
+	ConsentLocale    *string
+	DecidedByStaffID *uuid.UUID
+	DecidedByLabel   *string
+	DecidedAt        *time.Time
+	CreatedAt        time.Time
+}

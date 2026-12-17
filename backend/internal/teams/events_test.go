@@ -51,6 +51,8 @@ func allEvents() map[string]events.Event {
 		"transfer_started": teams.TransferStarted(evRef, evReq, evUser, evOther, "captain"),
 		"transfer_decided": teams.TransferDecided(evRef, evReq, "failed", ptr("captain_elsewhere_in_city")),
 		"claim_decided":    teams.ClaimDecided(evRef, evReq, "withdrawn", ptr("captain_changed")),
+		// «капитан пропал» (Task 7): основание без дня активности капитана (Р59)
+		"captaincy_claimed": teams.CaptaincyClaimed(evRef, evReq, evUser, "captain_inactive"),
 	}
 }
 

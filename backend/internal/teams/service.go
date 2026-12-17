@@ -64,6 +64,9 @@ type (
 	Transfer  = app.Transfer
 	Claim     = app.Claim
 	Captaincy = app.Captaincy
+	// ClaimInput — тело claimTeamCaptaincy (Task 7): код причины TeamCaptaincyClaimReason, Visibility nil — выбор о
+	// нике не прислан (его спросит принятие передачи).
+	ClaimInput = app.ClaimInput
 	// Settings, Format, Color, Role — формы домена в подписях Service (подделки сервиса в тестах сборок).
 	Settings = domain.Settings
 	Format   = domain.Format
@@ -161,6 +164,17 @@ type Service interface {
 	DeclineTransfer(ctx context.Context, userID, transferID uuid.UUID) (Transfer, error)
 	// Captaincy — открытые передача и запрос команды членам состава (посторонний — ErrForbiddenRole).
 	Captaincy(ctx context.Context, viewerID, teamID uuid.UUID) (Captaincy, error)
+
+	// «Капитан пропал» и пауза (план 2, Task 7; спека §3.11, §3.12, R16, R18).
+
+	// Claim — запрос вице (нет вице — активного члена): основание есть — pending и teams.captaincy_claimed; нет —
+	// *ClaimNotAllowedError (available_at — начало суток, Р59); открытый есть — ErrClaimExists.
+	Claim(ctx context.Context, userID, teamID uuid.UUID, in ClaimInput, locale string) (Claim, error)
+	// WithdrawClaim — заявитель отзывает свой открытый запрос; чужой — ErrNotFound, закрытый — ErrRequestClosed.
+	WithdrawClaim(ctx context.Context, userID, claimID uuid.UUID) (Claim, error)
+	// Resume — капитан снимает паузу «пропал» (captain_away); статус — пересчётом, другая пауза остаётся; флага нет —
+	// карточка без записи.
+	Resume(ctx context.Context, actorID, teamID uuid.UUID, locale string) (Team, error)
 }
 
 // Deps — зависимости сервиса (cmd/api). Consent — разобранный API_TEAMS_CAPTAIN_CONSENT (ParseConsent), WebOrigin —
@@ -215,6 +229,9 @@ var (
 	ErrTransferExists     = httpx.NewError(http.StatusConflict, CodeTransferExists)
 	ErrTransferClosed     = httpx.NewError(http.StatusConflict, CodeTransferClosed)
 	ErrHandoverIneligible = httpx.NewError(http.StatusConflict, CodeHandoverIneligible)
+	// «Капитан пропал» (Task 7): нет основания — ClaimNotAllowedError (available_at).
+	ErrClaimExists     = httpx.NewError(http.StatusConflict, CodeClaimExists)
+	ErrClaimNotAllowed = httpx.NewError(http.StatusConflict, CodeClaimNotAllowed)
 )
 
 // codeErrors — сигнальная ошибка сценария → ответ клиенту.
@@ -246,6 +263,7 @@ var codeErrors = []struct {
 	{app.ErrRosterFull, ErrRosterFull},
 	{app.ErrTransferExists, ErrTransferExists},
 	{app.ErrTransferClosed, ErrTransferClosed},
+	{app.ErrClaimExists, ErrClaimExists},
 }
 
 type service struct{ a *app.App }
@@ -433,6 +451,9 @@ func clientError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if ce, ok := errors.AsType[*app.ClaimNotAllowedError](err); ok {
+		return &ClaimNotAllowedError{AvailableAt: ce.AvailableAt}
+	}
 	if he, ok := errors.AsType[*app.HandoverIneligibleError](err); ok {
 		return &HandoverIneligibleError{Reasons: he.Reasons, AvailableAt: he.AvailableAt}
 	}
@@ -530,4 +551,32 @@ func (e *HandoverIneligibleError) Problem() httpx.Problem {
 		he = he.WithAvailableAt(*e.AvailableAt)
 	}
 	return he.Problem()
+}
+
+func (s *service) Claim(ctx context.Context, userID, teamID uuid.UUID, in ClaimInput, locale string) (Claim, error) {
+	out, err := s.a.Claim(ctx, userID, teamID, in, locale)
+	return out, clientError(err)
+}
+
+func (s *service) WithdrawClaim(ctx context.Context, userID, claimID uuid.UUID) (Claim, error) {
+	out, err := s.a.WithdrawClaim(ctx, userID, claimID)
+	return out, clientError(err)
+}
+
+func (s *service) Resume(ctx context.Context, actorID, teamID uuid.UUID, locale string) (Team, error) {
+	out, err := s.a.Resume(ctx, actorID, teamID, locale)
+	return out, clientError(err)
+}
+
+// ClaimNotAllowedError — основания «капитан пропал» нет (409 teams.claim_not_allowed, R16): AvailableAt — начало суток
+// UTC, с которого запрос разрешён (Р59: точнее суток не раскрывается). Ответ клиенту — Problem (httpx.ProblemError).
+type ClaimNotAllowedError struct{ AvailableAt time.Time }
+
+func (e *ClaimNotAllowedError) Error() string {
+	return "httpx: " + CodeClaimNotAllowed + ": " + e.AvailableAt.UTC().Format(time.RFC3339)
+}
+
+// Problem — 409 teams.claim_not_allowed с available_at.
+func (e *ClaimNotAllowedError) Problem() httpx.Problem {
+	return ErrClaimNotAllowed.WithAvailableAt(e.AvailableAt).Problem()
 }

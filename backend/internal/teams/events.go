@@ -139,8 +139,10 @@ const (
 	EventTransferStarted = app.EventTransferStarted
 	EventTransferDecided = app.EventTransferDecided
 	EventClaimDecided    = app.EventClaimDecided
-	ViaTransfer          = app.ViaTransfer
-	ViaCityChange        = app.ViaCityChange
+	// запрос «капитан пропал» подан (Task 7)
+	EventCaptaincyClaimed = app.EventCaptaincyClaimed
+	ViaTransfer           = app.ViaTransfer
+	ViaCityChange         = app.ViaCityChange
 )
 
 // Payload передачи и запроса.
@@ -149,6 +151,7 @@ type (
 	TransferStartedPayload = app.TransferStartedPayload
 	TransferDecidedPayload = app.TransferDecidedPayload
 	ClaimDecidedPayload    = app.ClaimDecidedPayload
+	ClaimedPayload         = app.ClaimedPayload
 )
 
 // CaptainChanged — teams.captain_changed {team_id, city_id, from, to, via}.
@@ -169,4 +172,9 @@ func TransferDecided(r TeamRef, transferID uuid.UUID, status string, failureCode
 // ClaimDecided — teams.claim_decided {team_id, city_id, claim_id, status, close_reason}.
 func ClaimDecided(r TeamRef, claimID uuid.UUID, status string, closeReason *string) events.Event {
 	return app.ClaimDecided(r, claimID, status, closeReason)
+}
+
+// CaptaincyClaimed — teams.captaincy_claimed {team_id, city_id, claim_id, claimant_id, basis}.
+func CaptaincyClaimed(r TeamRef, claimID, claimantID uuid.UUID, basis string) events.Event {
+	return app.CaptaincyClaimed(r, claimID, claimantID, basis)
 }

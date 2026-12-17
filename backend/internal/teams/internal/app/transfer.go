@@ -313,11 +313,17 @@ func (a *App) AcceptTransfer(ctx context.Context, userID, transferID uuid.UUID, 
 		if err != nil {
 			return fmt.Errorf("teams: принимающий: %w", err)
 		}
-		write, err := a.checkVisibility(user.Adult, vis, fieldCaptainVisibility, fieldCaptainVisibility)
+		// без тела — выбор, скопированный в передачу из запроса «пропал» (R8): проверяется теми же правилами
+		// (устаревший visible: true — consent_outdated) и не переписывается
+		in := vis
+		if in == nil && tr.ConsentVisible != nil && tr.ConsentVersion != nil {
+			in = &VisibilityInput{Visible: *tr.ConsentVisible, TextVersion: *tr.ConsentVersion}
+		}
+		write, err := a.checkVisibility(user.Adult, in, fieldCaptainVisibility, fieldCaptainVisibility)
 		if err != nil {
 			return err
 		}
-		if write {
+		if write && vis != nil {
 			loc := consentLocale(locale, cd.DefaultLocale)
 			if err := q.SetTransferConsent(ctx, teamsdb.SetTransferConsentParams{Visible: &vis.Visible,
 				Version: vis.TextVersion, Locale: loc, ID: tr.ID}); err != nil {

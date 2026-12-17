@@ -32,12 +32,20 @@ type (
 	// AdminListFilter — параметры listTeams: CityID nil — все доступные города; Q "" — без поиска; Status nil — все;
 	// Cursor — page v2; Limit — page.Limit.
 	AdminListFilter = app.AdminListFilter
+	// Запросы «капитан пропал» (план 2, Task 7): AdminClaim — схема AdminCaptaincyClaim (TeamName — название с городом,
+	// DecidedByLabel nil — не решён сотрудником), AdminClaimFilter — параметры listCaptaincyClaims (Status "" —
+	// pending), AdminClaimPage — страница (NextCursor nil — конец).
+	AdminClaim       = app.AdminClaim
+	AdminClaimant    = app.AdminClaimant
+	AdminClaimFilter = app.AdminClaimFilter
+	AdminClaimPage   = app.AdminClaimPage
 )
 
 // Права админки teams (platform/perm).
 const (
-	PermRead     = app.PermRead
-	PermModerate = app.PermModerate
+	PermRead         = app.PermRead
+	PermModerate     = app.PermModerate
+	PermDecideClaims = app.PermDecideClaims
 )
 
 // AdminService — сценарии сотрудника над командами; st — сотрудник запроса (auth.StaffFrom).
@@ -57,6 +65,18 @@ type AdminService interface {
 	ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUID, name, reasonCode string, version int64) (AdminTeam, error)
 	// Archive — архив (П9) как роспуск с archive_reason moderator; уже archived — 200 с карточкой без записи.
 	Archive(ctx context.Context, st *auth.Staff, teamID uuid.UUID, reasonCode string, version int64) (AdminTeam, error)
+
+	// Запросы «капитан пропал» (§3.12, §7.3, R17). Список — право teams.teams.read в скоупе (фильтр города или команды
+	// вне скоупа — пустая страница); решения — teams.captaincy.decide: одна db.InTx, замок команды → право в городе
+	// (чужой — 404) → U5 → запрос pending (иначе 409 teams.request_closed).
+
+	// ListClaims — открытые старые первыми, решённые новые первыми.
+	ListClaims(ctx context.Context, st *auth.Staff, f AdminClaimFilter) (AdminClaimPage, error)
+	// ApproveClaim — передача pending от текущего капитана к заявителю (Р52: капитаном его делает только принятие);
+	// открытая передача есть — 409 teams.transfer_exists.
+	ApproveClaim(ctx context.Context, st *auth.Staff, claimID uuid.UUID) (AdminClaim, error)
+	// RejectClaim — отказ с кодом TeamCaptaincyClaimRejectReason (иначе 400 validation.failed body.reason_code).
+	RejectClaim(ctx context.Context, st *auth.Staff, claimID uuid.UUID, reasonCode string) (AdminClaim, error)
 }
 
 // AdminDeps — зависимости админских сценариев (cmd/admin-api: пул роли admin, связь «сотрудник → игрок» — U5).
@@ -80,6 +100,8 @@ var (
 	errForbidden = httpx.NewError(http.StatusForbidden, httpx.CodeForbidden)
 	// errBadQuery — q пуст после нормализации (контракт: 400 validation.failed по query.q).
 	errBadQuery = httpx.NewFieldError("query.q", "minLength")
+	// errBadRejectReason — код отказа вне перечисления (контракт: 400 validation.failed по body.reason_code).
+	errBadRejectReason = httpx.NewFieldError("body.reason_code", "enum")
 )
 
 type adminService struct{ a *app.Admin }
@@ -115,6 +137,22 @@ func (s *adminService) Archive(ctx context.Context, st *auth.Staff, teamID uuid.
 	return out, adminError(err)
 }
 
+func (s *adminService) ListClaims(ctx context.Context, st *auth.Staff, f AdminClaimFilter) (AdminClaimPage, error) {
+	out, err := s.a.ListClaims(ctx, st, f)
+	return out, adminError(err)
+}
+
+func (s *adminService) ApproveClaim(ctx context.Context, st *auth.Staff, claimID uuid.UUID) (AdminClaim, error) {
+	out, err := s.a.ApproveClaim(ctx, st, claimID)
+	return out, adminError(err)
+}
+
+func (s *adminService) RejectClaim(ctx context.Context, st *auth.Staff, claimID uuid.UUID, reasonCode string,
+) (AdminClaim, error) {
+	out, err := s.a.RejectClaim(ctx, st, claimID, reasonCode)
+	return out, adminError(err)
+}
+
 // adminError — сигналы админских сценариев в коды контракта admin; прочее — как clientError (коды модуля, правило
 // поля — 422 body.<поле>, page.ErrBadCursor — 400, иное — 500).
 func adminError(err error) error {
@@ -127,6 +165,8 @@ func adminError(err error) error {
 		return ErrSelfAction
 	case errors.Is(err, app.ErrBadQuery):
 		return errBadQuery
+	case errors.Is(err, app.ErrBadRejectReason):
+		return errBadRejectReason
 	}
 	return clientError(err)
 }

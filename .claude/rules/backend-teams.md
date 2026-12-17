@@ -317,3 +317,35 @@ paths:
   в журнал задачи. Регистрация — `workerhost` (`realWorkers`, `periodicJobs`), периодика — и `cmd/admin-api`
   `riverConfig`, вид — `queue.WorkerKinds`. Стражи — `TestReconcile`, `TestReconcileCanceled`, `TestReconcileEmpty`
   (`internal/app`), `TestReconcileWorker`, `TestReconcileArgs` (`jobs`).
+
+## Запрос «пропал» и решения (план 2, Task 7)
+
+- **Устройство.** Сценарии — `internal/app/{claim,resume,admin_claims}.go`, SQL — `queries/claims.sql`; корень —
+  `Service.{Claim,WithdrawClaim,Resume}`, `AdminService.{ListClaims,ApproveClaim,RejectClaim}`, `ClaimNotAllowedError`
+  (409 `claim_not_allowed` + `available_at`), `ErrClaimExists`, `PermDecideClaims` (`teams.captaincy.decide`); событие
+  `teams.captaincy_claimed {claim_id, claimant_id, basis}` (версия команды не меняется).
+- **Запрос** (R16): одна `db.InTx` — замок команды → `archived` — `404` → роль (`claimantRole`: не капитан; активный не
+  скрытый член; вице есть — только он; иначе `403 forbidden_role`) → основание `claimBasis` (пауза без капитана —
+  `team_paused` без чтения активности; иначе `identity_read_last_active` → `domain.ClaimBasis`; нет строки — удалён,
+  нулевой день) → открытый есть — `claim_exists` (и 23505 `team_captaincy_claims_open_key`) → выбор о нике
+  (необязателен; дан — правила `checkVisibility`, хранится в `consent_*` запроса, язык — страны города). День визита —
+  никуда, кроме `domain.ClaimBasis`: наружу только начало суток (Р59). Отзыв — заявитель (чужой — `404` до транзакции),
+  `pending` → `withdrawn` без `close_reason`, `claim_decided`. Порядок замков у сценариев по id запроса — `ClaimRef` без
+  замка → `LockTeam` → `LockClaim` (стражи `TestWithdrawClaimVsDisband`, `TestApproveClaimVsArchive`, оба порядка).
+- **`resumeTeam`** (R18): только капитан, `archived` — `team_not_active`; флага нет — карточка без записи; иначе
+  `ClearAway` (флаг и пауза `captain_away` одним оператором — CHECK `teams_away`, версию не трогает) → `recomputeLocked`
+  против причины до снятия (статус, версия и `resumed` — только пересчётом; другая пауза остаётся).
+- **Решения** (R17, `decideClaim`): право `decide` (нет вовсе — 403) → `ClaimRef` → одна `db.InTx`: `LockTeam` → право
+  в городе (чужой — `404`) → U5 (`checkSelf`) → `LockClaim`, не `pending` — `request_closed`. Одобрение: просроченная
+  передача — `expired`, открытая — `transfer_exists`; передача `pending` от **текущего** `captain_id` (удалённого —
+  тоже) к заявителю (`source = claim`, `claim_id`, выбор о нике из запроса, 7 дней), `approved` с подписью, события
+  `claim_decided`, `transfer_started {source: claim}`, аудит `teams.claim_approved {claim_id, transfer_id, version}`.
+  Отказ: код вне `TeamCaptaincyClaimRejectReason` — 400 `body.reason_code` до транзакции; `rejected`, `reject_reason`,
+  аудит `teams.claim_rejected {claim_id, reject_reason}`. Капитана меняет только принятие передачи в `api` (Р52).
+  Принятие без тела берёт выбор из передачи (устаревший `visible: true` — `consent_outdated`).
+- **Список** — `teams.teams.read`, скоуп в SQL (`all_cities`/`city_ids`), фильтр города или команды вне скоупа — пустая
+  страница; `pending` — `(created_at, id)` старые первыми, курсор `teams.claims.pending(created_at,id)`; решённые
+  (`status`) — `(decided_at DESC, id DESC)`, `teams.claims.decided(decided_at,id)`; `team_name` — `display_name`,
+  роль заявителя — по команде сейчас. Стражи — `TestClaim*`, `TestWithdrawClaim`, `TestResume`, `TestAdminClaims*`,
+  `TestAdminApproveClaim`, `TestAdminRejectClaim`, `TestClaimThenTransferFlow` (`internal/app`), `TestClaimClientErrors`
+  (корень).
