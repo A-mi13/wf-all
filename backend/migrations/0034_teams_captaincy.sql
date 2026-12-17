@@ -122,8 +122,9 @@ CREATE TABLE captaincy_transfers (
 -- одна открытая на команду (pending и awaiting_permit вместе)
 CREATE UNIQUE INDEX captaincy_transfers_open_key
     ON captaincy_transfers (team_id) WHERE status IN ('pending', 'awaiting_permit');
--- передачи, ждущие решения по заявке (подписчик identity, сверка); не уникальный: на одну заявку — две передачи (R4)
-CREATE INDEX captaincy_transfers_application_idx
+-- передачи, ждущие решения по заявке (подписчик identity, сверка); уникальный: одна живая передача на заявку (R4,
+-- ревью Task 3 r1) — вторая вкладка с той же заявкой получает 23505, teams переводит его в handover_ineligible
+CREATE UNIQUE INDEX captaincy_transfers_application_idx
     ON captaincy_transfers (application_id) WHERE status = 'awaiting_permit';
 -- открытые передачи принимающему (входящие, уход, удаление аккаунта, смена города)
 CREATE INDEX captaincy_transfers_to_user_open_idx

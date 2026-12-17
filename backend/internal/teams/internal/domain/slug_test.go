@@ -108,3 +108,17 @@ func TestValidSlug(t *testing.T) {
 		}
 	}
 }
+
+// TestSlugFallback — запасной slug после исчерпания кандидатов (F4): <база>-<6 знаков base36 из id>, база обрезается
+// под суффикс, результат проходит ValidSlug.
+func TestSlugFallback(t *testing.T) {
+	id := uuid.MustParse("01930000-0000-7000-8000-000000000123")
+	if got, want := SlugFallback("xa-city-orly", id), "xa-city-orly-"+idTail(id); got != want {
+		t.Fatalf("SlugFallback = %q, want %q", got, want)
+	}
+	long := strings.Repeat("a", 50) + "-" + strings.Repeat("b", 49)
+	got := SlugFallback(long, id)
+	if len(got) > SlugMax || !ValidSlug(got) || !strings.HasSuffix(got, "-"+idTail(id)) {
+		t.Fatalf("SlugFallback(длинная) = %q", got)
+	}
+}

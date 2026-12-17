@@ -382,9 +382,9 @@ func TestUpdateTeam(t *testing.T) {
 		t.Fatalf("правка порогов ровно через сутки: %v", err)
 	}
 
-	// не active — 409 team_not_active
+	// пауза без капитана — 409 team_not_active (captain_away — можно, TestUpdatePausedAway)
 	pausedCap := e.captain(t, "upd_paused")
-	paused := e.team(t, teamstest.Team{CaptainID: pausedCap, Status: "paused"})
+	paused := e.team(t, teamstest.Team{CaptainID: pausedCap, Status: "paused", PauseReason: "captain_permit_revoked"})
 	pt, err := s.Get(ctx, pausedCap, paused, "ru")
 	if err != nil {
 		t.Fatal(err)

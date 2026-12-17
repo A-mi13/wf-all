@@ -5,12 +5,15 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"wf/backend/internal/geo"
+	"wf/backend/internal/identity/intx"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/platform/keys"
@@ -56,6 +59,11 @@ type (
 	JoinOutcome    = app.JoinOutcome
 	InvitationPage = app.InvitationPage
 	RequestPage    = app.RequestPage
+	// Капитанство (план 2, Task 5): передача (схема CaptaincyTransfer), запрос «пропал» (TeamCaptaincyClaim; сценарии —
+	// Task 7), открытые передача и запрос команды (TeamCaptaincy, nil — нет).
+	Transfer  = app.Transfer
+	Claim     = app.Claim
+	Captaincy = app.Captaincy
 	// Settings, Format, Color, Role — формы домена в подписях Service (подделки сервиса в тестах сборок).
 	Settings = domain.Settings
 	Format   = domain.Format
@@ -139,6 +147,20 @@ type Service interface {
 	MyRequests(ctx context.Context, userID uuid.UUID, status, cursor string, limit int) (RequestPage, error)
 	// WithdrawRequest — отзыв своей открытой заявки.
 	WithdrawRequest(ctx context.Context, userID, requestID uuid.UUID) (JoinRequest, error)
+
+	// Капитанство (план 2, Task 5; спека §3.10, R8–R12).
+
+	// StartTransfer — капитан предлагает капитанство активному не скрытому члену: pending на 7 дней.
+	StartTransfer(ctx context.Context, actorID, teamID, toUserID uuid.UUID) (Transfer, error)
+	// CancelTransfer — капитан отменяет открытую передачу (awaiting_permit — пометка заявки снимается).
+	CancelTransfer(ctx context.Context, actorID, transferID uuid.UUID) (Transfer, error)
+	// AcceptTransfer — принимающий подтверждает: допуск есть — accepted, нет — awaiting_permit и заявка identity в
+	// городе команды; vis — выбор о показе ника (как у createTeam); стать капитаном нельзя — *HandoverIneligibleError.
+	AcceptTransfer(ctx context.Context, userID, transferID uuid.UUID, vis *VisibilityInput, locale string) (Transfer, error)
+	// DeclineTransfer — принимающий отказывается от открытой передачи.
+	DeclineTransfer(ctx context.Context, userID, transferID uuid.UUID) (Transfer, error)
+	// Captaincy — открытые передача и запрос команды членам состава (посторонний — ErrForbiddenRole).
+	Captaincy(ctx context.Context, viewerID, teamID uuid.UUID) (Captaincy, error)
 }
 
 // Deps — зависимости сервиса (cmd/api). Consent — разобранный API_TEAMS_CAPTAIN_CONSENT (ParseConsent), WebOrigin —
@@ -152,12 +174,15 @@ type Deps struct {
 	WebOrigin  string
 	InviteKeys *keys.Ring
 	Log        *slog.Logger
+	// Identity — операции identity в транзакции teams (заявка «принимает команду», R10): intx.New с портами
+	// CaptainChecks. Сборку cmd/api подключает Task 9; до неё nil — принятие передачи без допуска отвечает 500.
+	Identity *intx.Tx
 }
 
 // New — сервис; без пула, часов, geo или кольца кодов ссылок — паника (ошибка сборки).
 func New(d Deps) Service {
 	return &service{a: app.New(app.Deps{DB: d.DB, Clock: d.Clock, Geo: d.Geo, Consent: d.Consent,
-		WebOrigin: d.WebOrigin, InviteKeys: d.InviteKeys, Log: d.Log})}
+		WebOrigin: d.WebOrigin, InviteKeys: d.InviteKeys, Log: d.Log, Identity: d.Identity})}
 }
 
 // Ошибки сервиса — ответы клиенту по кодам спеки §6.4 (codes.go); ErrRestricted — codes.go.
@@ -186,6 +211,10 @@ var (
 	ErrRequestClosed   = httpx.NewError(http.StatusConflict, CodeRequestClosed)
 	ErrRosterFull      = httpx.NewError(http.StatusConflict, CodeRosterFull)
 	ErrJoinIneligible  = httpx.NewError(http.StatusConflict, CodeJoinIneligible)
+	// Капитанство (план 2): причины handover_ineligible — reasons и available_at (HandoverIneligibleError).
+	ErrTransferExists     = httpx.NewError(http.StatusConflict, CodeTransferExists)
+	ErrTransferClosed     = httpx.NewError(http.StatusConflict, CodeTransferClosed)
+	ErrHandoverIneligible = httpx.NewError(http.StatusConflict, CodeHandoverIneligible)
 )
 
 // codeErrors — сигнальная ошибка сценария → ответ клиенту.
@@ -215,6 +244,8 @@ var codeErrors = []struct {
 	{app.ErrRequestCooldown, ErrRequestCooldown},
 	{app.ErrRequestClosed, ErrRequestClosed},
 	{app.ErrRosterFull, ErrRosterFull},
+	{app.ErrTransferExists, ErrTransferExists},
+	{app.ErrTransferClosed, ErrTransferClosed},
 }
 
 type service struct{ a *app.App }
@@ -402,6 +433,9 @@ func clientError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if he, ok := errors.AsType[*app.HandoverIneligibleError](err); ok {
+		return &HandoverIneligibleError{Reasons: he.Reasons, AvailableAt: he.AvailableAt}
+	}
 	if ie, ok := errors.AsType[*app.IneligibleError](err); ok {
 		reasons := make([]string, 0, len(ie.Reasons))
 		for _, r := range ie.Reasons {
@@ -448,4 +482,52 @@ type noCrest struct{}
 
 func (noCrest) HasCrest(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (bool, error) {
 	return false, nil
+}
+
+func (s *service) StartTransfer(ctx context.Context, actorID, teamID, toUserID uuid.UUID) (Transfer, error) {
+	out, err := s.a.StartTransfer(ctx, actorID, teamID, toUserID)
+	return out, clientError(err)
+}
+
+func (s *service) CancelTransfer(ctx context.Context, actorID, transferID uuid.UUID) (Transfer, error) {
+	out, err := s.a.CancelTransfer(ctx, actorID, transferID)
+	return out, clientError(err)
+}
+
+func (s *service) AcceptTransfer(ctx context.Context, userID, transferID uuid.UUID, vis *VisibilityInput,
+	locale string,
+) (Transfer, error) {
+	out, err := s.a.AcceptTransfer(ctx, userID, transferID, vis, locale)
+	return out, clientError(err)
+}
+
+func (s *service) DeclineTransfer(ctx context.Context, userID, transferID uuid.UUID) (Transfer, error) {
+	out, err := s.a.DeclineTransfer(ctx, userID, transferID)
+	return out, clientError(err)
+}
+
+func (s *service) Captaincy(ctx context.Context, viewerID, teamID uuid.UUID) (Captaincy, error) {
+	out, err := s.a.Captaincy(ctx, viewerID, teamID)
+	return out, clientError(err)
+}
+
+// HandoverIneligibleError — стать капитаном нельзя (409 teams.handover_ineligible, R10): Reasons — значения
+// CaptainIneligibility identity (поле reasons), AvailableAt — конец паузы после отказа модератора (available_at; nil —
+// нет). Ответ клиенту — Problem (httpx.ProblemError).
+type HandoverIneligibleError struct {
+	Reasons     []string
+	AvailableAt *time.Time
+}
+
+func (e *HandoverIneligibleError) Error() string {
+	return "httpx: " + CodeHandoverIneligible + ": " + strings.Join(e.Reasons, ",")
+}
+
+// Problem — 409 teams.handover_ineligible с reasons и available_at.
+func (e *HandoverIneligibleError) Problem() httpx.Problem {
+	he := ErrHandoverIneligible.WithReasons(e.Reasons...)
+	if e.AvailableAt != nil {
+		he = he.WithAvailableAt(*e.AvailableAt)
+	}
+	return he.Problem()
 }

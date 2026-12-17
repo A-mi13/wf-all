@@ -182,6 +182,18 @@ func TestTeamsCaptaincyUniqueness(t *testing.T) {
 
 	queryString(t, db, insertClaim, team, a)
 	wantArgsError(t, db, "23505", "team_captaincy_claims_open_key", insertClaim, team, b)
+
+	// одна живая передача на заявку (R4, ревью Task 3 r1): вторая awaiting_permit с той же заявкой — 23505; закрытая
+	// с той же заявкой не мешает
+	other := addTeam(t, db, a, "Орлы", "stavropol-orly")
+	const awaitingWith = `INSERT INTO captaincy_transfers (id, team_id, from_user_id, to_user_id, source, status,
+		application_id, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'captain', 'awaiting_permit',
+		(SELECT application_id FROM captaincy_transfers WHERE team_id = $4 AND application_id IS NOT NULL), now())
+		RETURNING id::text`
+	wantArgsError(t, db, "23505", "captaincy_transfers_application_idx", awaitingWith, other, a, b, team)
+	execArgs(t, db, `UPDATE captaincy_transfers SET status = 'failed', failure_code = 'captain_elsewhere_in_city',
+		decided_at = now() WHERE team_id = $1 AND status = 'awaiting_permit'`, team)
+	queryString(t, db, awaitingWith, other, a, b, team)
 }
 
 // Откат (R6): на пустых таблицах — схема 0033 в точности (эталон — база, собранная накатом только до 0033):

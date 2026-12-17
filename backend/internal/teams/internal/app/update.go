@@ -38,6 +38,13 @@ func isVice(st teamsdb.TeamStateRow, userID uuid.UUID) bool {
 	return st.ViceCaptainID != nil && *st.ViceCaptainID == userID
 }
 
+// editable — капитан (и вице) ведут команду: active или пауза captain_away (R13 плана 2, Р44, Р60; ревью плана I9);
+// прочие паузы и архив — ErrTeamNotActive.
+func editable(st teamsdb.TeamStateRow) bool {
+	return st.Status == domain.StatusActive ||
+		st.Status == domain.StatusPaused && st.PauseReason != nil && *st.PauseReason == domain.PauseCaptainAway
+}
+
 // settingsOf — сохранённые настройки команды в форме домена.
 func settingsOf(st teamsdb.TeamStateRow) domain.Settings {
 	return domain.Settings{Format: domain.Format(st.PrimaryFormat), RosterLimit: int(st.RosterLimit),
@@ -73,8 +80,8 @@ func sameStr(a, b *string) bool { return a == nil && b == nil || a != nil && b !
 
 // Update — правка настроек (спека §3.3, §3.7, R4, Р22, Р46). До транзакции: город команды и geo.City (min_signup_age;
 // не виден — ErrNotFound). В одной db.InTx: замок команды → капитан или вице (иначе ErrForbiddenRole: команда видна
-// всем) → active (иначе ErrTeamNotActive) → версия → описание и ValidateSettings → RosterLimitOK по активным не скрытым
-// (R9) → пороги изменились, а с прошлой правки порогов меньше суток — ErrThresholdsTooSoon с available_at → запись
+// всем) → active или пауза captain_away (editable, иначе ErrTeamNotActive) → версия → описание и ValidateSettings →
+// RosterLimitOK по активным не скрытым (R9) → пороги изменились, а с прошлой правки порогов меньше суток — ErrThresholdsTooSoon с available_at → запись
 // version + 1 → no_longer_eligible (только при смене порогов; активные не скрытые, П6) → teams.updated {fields}.
 // Ничего не изменилось — без записи и события.
 func (a *App) Update(ctx context.Context, actorID, teamID uuid.UUID, in UpdateInput, locale string) (UpdateResult, error) {
@@ -101,7 +108,7 @@ func (a *App) Update(ctx context.Context, actorID, teamID uuid.UUID, in UpdateIn
 		if !isCaptain(st, actorID) && !isVice(st, actorID) {
 			return ErrForbiddenRole
 		}
-		if st.Status != domain.StatusActive {
+		if !editable(st) {
 			return ErrTeamNotActive
 		}
 		if st.Version != in.Version {

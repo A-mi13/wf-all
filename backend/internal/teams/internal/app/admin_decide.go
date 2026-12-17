@@ -41,7 +41,7 @@ const (
 // moderate — каркас решения: право moderate (нет вовсе — ErrForbidden), одна db.InTx с замком команды, правом в
 // городе и U5, затем fn; после коммита — карточка сотрудника.
 func (a *Admin) moderate(ctx context.Context, st *auth.Staff, teamID uuid.UUID,
-	fn func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error,
+	fn func(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error,
 ) (AdminTeam, error) {
 	if err := staffFor(st, PermModerate); err != nil {
 		return AdminTeam{}, err
@@ -58,7 +58,7 @@ func (a *Admin) moderate(ctx context.Context, st *auth.Staff, teamID uuid.UUID,
 		if err := a.checkSelf(ctx, tx, q, st, teamID); err != nil {
 			return err
 		}
-		return fn(ctx, q, ts)
+		return fn(ctx, tx, q, ts)
 	})
 	if err != nil {
 		return AdminTeam{}, uniqueToCode(err)
@@ -103,7 +103,9 @@ func entry(ctx context.Context, st *auth.Staff, action string, teamID, cityID uu
 func (a *Admin) ClearDescription(ctx context.Context, st *auth.Staff, teamID uuid.UUID, reasonCode string,
 	version int64,
 ) (AdminTeam, error) {
-	return a.moderate(ctx, st, teamID, func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error {
+	return a.moderate(ctx, st, teamID, func(ctx context.Context, _ pgx.Tx, q *teamsdb.Queries,
+		ts teamsdb.TeamStateRow,
+	) error {
 		if ts.Version != version {
 			return ErrVersionConflict
 		}
@@ -147,7 +149,9 @@ func (a *Admin) ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUI
 	if err != nil {
 		return AdminTeam{}, err
 	}
-	return a.moderate(ctx, st, teamID, func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error {
+	return a.moderate(ctx, st, teamID, func(ctx context.Context, _ pgx.Tx, q *teamsdb.Queries,
+		ts teamsdb.TeamStateRow,
+	) error {
 		if ts.Version != version {
 			return ErrVersionConflict
 		}
@@ -180,14 +184,16 @@ func (a *Admin) ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUI
 func (a *Admin) Archive(ctx context.Context, st *auth.Staff, teamID uuid.UUID, reasonCode string,
 	version int64,
 ) (AdminTeam, error) {
-	return a.moderate(ctx, st, teamID, func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error {
+	return a.moderate(ctx, st, teamID, func(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries,
+		ts teamsdb.TeamStateRow,
+	) error {
 		if ts.Status == domain.StatusArchived {
 			return nil
 		}
 		if ts.Version != version {
 			return ErrVersionConflict
 		}
-		v, err := archiveLocked(ctx, q, teamID, ts.CityID, a.d.Clock.Now(), ArchiveModerator, LeaveTeamArchived)
+		v, err := archiveLocked(ctx, tx, q, teamID, ts.CityID, a.d.Clock.Now(), ArchiveModerator, LeaveTeamArchived)
 		if err != nil {
 			return err
 		}

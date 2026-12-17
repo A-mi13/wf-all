@@ -23,8 +23,16 @@ const (
 	EventJoinDecided   = "teams.join_decided"
 	EventInvited       = "teams.invited"
 	EventInvDecided    = "teams.invitation_decided"
-	AggregateTeam      = "team"
-	eventSchemaVersion = 1
+	// капитанство (план teams 2, R13): статус команды по фактам капитана
+	EventPaused  = "teams.paused"
+	EventResumed = "teams.resumed"
+	// передача капитанства и запрос «капитан пропал» (план teams 2, R9–R12)
+	EventCaptainChanged  = "teams.captain_changed"
+	EventTransferStarted = "teams.transfer_started"
+	EventTransferDecided = "teams.transfer_decided"
+	EventClaimDecided    = "teams.claim_decided"
+	AggregateTeam        = "team"
+	eventSchemaVersion   = 1
 )
 
 // Источник правки (teams.updated, teams.renamed): team — капитан или вице; moderator — админка (R23, Task 10).
@@ -52,12 +60,16 @@ const (
 	// архив модератором (П9, Task 10): archive_reason и причина ухода и закрытия обращений
 	ArchiveModerator  = "moderator"
 	LeaveTeamArchived = "team_archived"
+	// авто-архив брошенной команды (П9, R13 плана 2): капитан удалён или забанен бессрочно, других членов нет
+	ArchiveAbandoned   = "abandoned"
+	LeaveTeamAbandoned = "team_abandoned"
 )
 
 // EventTypes — все события модуля (сверка каталога в тестах).
 func EventTypes() []string {
 	return []string{EventCreated, EventUpdated, EventRenamed, EventDisbanded, EventMemberJoined, EventMemberLeft,
-		EventVice, EventJoinRequested, EventJoinDecided, EventInvited, EventInvDecided}
+		EventVice, EventJoinRequested, EventJoinDecided, EventInvited, EventInvDecided, EventPaused, EventResumed,
+		EventCaptainChanged, EventTransferStarted, EventTransferDecided, EventClaimDecided}
 }
 
 // Решение по обращению (teams.join_decided, teams.invitation_decided): заявку принимает или отклоняет капитан или вице,
@@ -231,6 +243,121 @@ func ViceChanged(r TeamRef, from, to *uuid.UUID) events.Event {
 }
 
 func cloneID(p *uuid.UUID) *uuid.UUID {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// PausedPayload — teams.paused: команда на паузе или сменила причину паузы (R13).
+type PausedPayload struct {
+	TeamID      uuid.UUID `json:"team_id"`
+	CityID      uuid.UUID `json:"city_id"`
+	PauseReason string    `json:"pause_reason"`
+}
+
+// ResumedPayload — teams.resumed: команда снова активна.
+type ResumedPayload struct {
+	TeamID uuid.UUID `json:"team_id"`
+	CityID uuid.UUID `json:"city_id"`
+}
+
+// Paused — команда приостановлена с причиной (или причина паузы сменилась).
+func Paused(r TeamRef, pauseReason string) events.Event {
+	return teamEvent(EventPaused, r, PausedPayload{TeamID: r.ID, CityID: r.CityID, PauseReason: pauseReason})
+}
+
+// Resumed — пауза снята.
+func Resumed(r TeamRef) events.Event {
+	return teamEvent(EventResumed, r, ResumedPayload{TeamID: r.ID, CityID: r.CityID})
+}
+
+// Передача капитанства (R9–R12): источник передачи, путь смены капитана, статусы передачи.
+const (
+	TransferSourceCaptain = "captain"
+	TransferSourceClaim   = "claim"
+	ViaTransfer           = "transfer"
+	ViaCityChange         = "city_change"
+	TransferPending       = "pending"
+	TransferAccepted      = "accepted"
+	TransferDeclined      = "declined"
+	TransferCancelled     = "cancelled"
+	TransferExpired       = "expired"
+	TransferAwaiting      = "awaiting_permit"
+	TransferFailed        = "failed"
+	TransferRejected      = "rejected"
+	ClaimWithdrawn        = "withdrawn"
+	// причины, по которым система закрывает запрос «капитан пропал» (close_reason)
+	ClaimCloseCaptainChanged = "captain_changed"
+	ClaimCloseLeftTeam       = "left_team"
+	ClaimCloseTeamArchived   = "team_archived"
+	ClaimCloseTeamAbandoned  = "team_abandoned"
+	ClaimCloseAccountDeleted = "account_deleted"
+)
+
+// CaptainChangedPayload — teams.captain_changed: прежний и новый капитан и путь (transfer, city_change).
+type CaptainChangedPayload struct {
+	TeamID uuid.UUID `json:"team_id"`
+	CityID uuid.UUID `json:"city_id"`
+	From   uuid.UUID `json:"from"`
+	To     uuid.UUID `json:"to"`
+	Via    string    `json:"via"`
+}
+
+// TransferStartedPayload — teams.transfer_started: передача, от кого, кому и источник (captain, claim).
+type TransferStartedPayload struct {
+	TeamID     uuid.UUID `json:"team_id"`
+	CityID     uuid.UUID `json:"city_id"`
+	TransferID uuid.UUID `json:"transfer_id"`
+	From       uuid.UUID `json:"from"`
+	To         uuid.UUID `json:"to"`
+	Source     string    `json:"source"`
+}
+
+// TransferDecidedPayload — teams.transfer_decided: новый статус передачи и код неудачи (только у failed).
+type TransferDecidedPayload struct {
+	TeamID      uuid.UUID `json:"team_id"`
+	CityID      uuid.UUID `json:"city_id"`
+	TransferID  uuid.UUID `json:"transfer_id"`
+	Status      string    `json:"status"`
+	FailureCode *string   `json:"failure_code"`
+}
+
+// ClaimDecidedPayload — teams.claim_decided: новый статус запроса и причина закрытия системой (иначе null).
+type ClaimDecidedPayload struct {
+	TeamID      uuid.UUID `json:"team_id"`
+	CityID      uuid.UUID `json:"city_id"`
+	ClaimID     uuid.UUID `json:"claim_id"`
+	Status      string    `json:"status"`
+	CloseReason *string   `json:"close_reason"`
+}
+
+// CaptainChanged — капитан сменился.
+func CaptainChanged(r TeamRef, from, to uuid.UUID, via string) events.Event {
+	return teamEvent(EventCaptainChanged, r, CaptainChangedPayload{TeamID: r.ID, CityID: r.CityID, From: from, To: to,
+		Via: via})
+}
+
+// TransferStarted — передача начата.
+func TransferStarted(r TeamRef, transferID, from, to uuid.UUID, source string) events.Event {
+	return teamEvent(EventTransferStarted, r, TransferStartedPayload{TeamID: r.ID, CityID: r.CityID,
+		TransferID: transferID, From: from, To: to, Source: source})
+}
+
+// TransferDecided — передача сменила статус; failureCode копируется.
+func TransferDecided(r TeamRef, transferID uuid.UUID, status string, failureCode *string) events.Event {
+	return teamEvent(EventTransferDecided, r, TransferDecidedPayload{TeamID: r.ID, CityID: r.CityID,
+		TransferID: transferID, Status: status, FailureCode: cloneStr(failureCode)})
+}
+
+// ClaimDecided — запрос «капитан пропал» решён или закрыт; closeReason копируется.
+func ClaimDecided(r TeamRef, claimID uuid.UUID, status string, closeReason *string) events.Event {
+	return teamEvent(EventClaimDecided, r, ClaimDecidedPayload{TeamID: r.ID, CityID: r.CityID, ClaimID: claimID,
+		Status: status, CloseReason: cloneStr(closeReason)})
+}
+
+func cloneStr(p *string) *string {
 	if p == nil {
 		return nil
 	}

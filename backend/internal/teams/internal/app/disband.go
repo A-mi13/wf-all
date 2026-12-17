@@ -60,7 +60,7 @@ func (a *App) Disband(ctx context.Context, actorID, teamID uuid.UUID, version in
 		if freetext.CleanNFC(confirmName) != freetext.CleanNFC(st.Name) {
 			return &domain.FieldError{Field: fieldConfirmName, Rule: domain.RuleMismatch}
 		}
-		if _, err := archiveLocked(ctx, q, teamID, cityID, now, ArchiveDisbanded, LeaveTeamDisbanded); err != nil {
+		if _, err := archiveLocked(ctx, tx, q, teamID, cityID, now, ArchiveDisbanded, LeaveTeamDisbanded); err != nil {
 			return err
 		}
 		row, err = readTeam(ctx, q, teamID, actorID)
@@ -75,9 +75,10 @@ func (a *App) Disband(ctx context.Context, actorID, teamID uuid.UUID, version in
 // archiveLocked — общая часть роспуска капитаном и архива модератором (§3.13, П9) под уже взятым замком команды и после
 // проверок сценария: archived с причиной archiveReason, version + 1 → активные члены → left (leaveReason) → открытые
 // обращения закрываются (cancelled с leaveReason; просроченные — expired, R3) → живая ссылка гаснет → teams.disbanded
-// {archive_reason} и teams.member_left на каждого ушедшего (по id). Замки — §3.16: teams → team_members → обращения.
+// {archive_reason} и teams.member_left на каждого ушедшего (по id) → открытые передачи cancelled (пометка заявки снята),
+// запросы «пропал» withdrawn (R12 плана 2). Замки — §3.16: teams → team_members → обращения.
 // Возвращает новую версию команды.
-func archiveLocked(ctx context.Context, q *teamsdb.Queries, teamID, cityID uuid.UUID, now time.Time,
+func archiveLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, teamID, cityID uuid.UUID, now time.Time,
 	archiveReason, leaveReason string,
 ) (int64, error) {
 	v, err := q.ArchiveTeam(ctx, teamsdb.ArchiveTeamParams{Now: now, Reason: archiveReason, ID: teamID})
@@ -104,6 +105,14 @@ func archiveLocked(ctx context.Context, q *teamsdb.Queries, teamID, cityID uuid.
 		if _, err := events.Publish(ctx, MemberLeft(ref, uid, MemberStatusLeft, leaveReason)); err != nil {
 			return 0, err
 		}
+	}
+	// передачи и запросы капитанства (R12): все открытые закрываются; запрос — team_archived (авто-архив — team_abandoned)
+	claimReason := ClaimCloseTeamArchived
+	if leaveReason == LeaveTeamAbandoned {
+		claimReason = ClaimCloseTeamAbandoned
+	}
+	if err := closeAllCaptaincy(ctx, tx, q, ref, now, claimReason); err != nil {
+		return 0, err
 	}
 	return v, nil
 }

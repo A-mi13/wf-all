@@ -18,7 +18,8 @@ const LeaveAccountDeleted = "account_deleted"
 // AccountDeleted — удаление аккаунта, часть 1 (спека §3.15, Р39, Р61; подписчик teams.members в транзакции доставки
 // tx под ролью worker): строки teams, где игрок активный член не капитаном или куда у него открытые обращения, — FOR
 // UPDATE по возрастанию id (§3.16); под замком роль перечитана: капитан — команда не трогается (план 2); членство
-// активно — left (account_deleted), был вице — снят (version + 1, teams.vice_changed), teams.member_left; затем его
+// активно — left (account_deleted), был вице — снят (version + 1, teams.vice_changed), teams.member_left, передачи к нему
+// закрыты и его запрос «пропал» отозван (closeCaptaincyFor, R12 плана 2); затем его
 // открытые обращения — cancelled (account_deleted), сообщения всех его заявок — NULL, журнал согласий по командам, где
 // он не капитан, — удалён. Повтор — без изменений и событий. left — сколько членств закрыто.
 func AccountDeleted(ctx context.Context, tx pgx.Tx, userID uuid.UUID, now time.Time) (left int, err error) {
@@ -50,6 +51,10 @@ func AccountDeleted(ctx context.Context, tx pgx.Tx, userID uuid.UUID, now time.T
 			}
 		}
 		if _, err := events.Publish(ctx, MemberLeft(ref, userID, MemberStatusLeft, LeaveAccountDeleted)); err != nil {
+			return left, err
+		}
+		// R12 плана 2: передачи к нему — cancelled (снятие пометки заявки), его запрос «пропал» — withdrawn
+		if err := closeCaptaincyFor(ctx, tx, q, teamID, userID, now, ClaimCloseAccountDeleted); err != nil {
 			return left, err
 		}
 	}

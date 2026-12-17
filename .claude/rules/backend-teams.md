@@ -47,11 +47,11 @@ paths:
   сверх лимита (никого не выкидываем, у капитана `over_limit`), новое принятие при `активных не скрытых >= roster_limit` —
   `409 teams.roster_full`. Правило одно — счёт «активные не скрытые» (`teams_read_teams.active_count` считает так же).
 - **Права ролей БД (R22, `platform/grants/grants.sql`, страж `TestTeamsGrants`).** `DELETE` — ни у кого, кроме `worker`
-  на `team_captain_consents` (удаление аккаунта); `worker` на `teams` — `SELECT` и колоночный
-  `UPDATE (vice_captain_id, version, updated_at)` (замок команды подписчика и снятие вице; статус и название воркер не
-  меняет); `admin` на `team_invite_links` — колоночные `SELECT (team_id, mode, created_at, expires_at, revoked_at)` и
-  `UPDATE (revoked_at)` (код сотруднику не виден), `worker` её не видит; `captaincy_transfers` до плана 2 — только
-  `SELECT`. Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем в `TestTeamsGrants`.
+  на `team_captain_consents` (удаление аккаунта); `worker` на `teams` — `SELECT` и колоночный `UPDATE` (название и
+  настройки воркер не меняет; столбцы и права передач и запросов — раздел «Капитанство (план 2)», R5 плана 2); `admin`
+  на `team_invite_links` — колоночные `SELECT (team_id, mode, created_at, expires_at, revoked_at)` и
+  `UPDATE (revoked_at)` (код сотруднику не виден), `worker` — колоночные `SELECT (team_id, revoked_at, expires_at)` и
+  `UPDATE (revoked_at)` (авто-архив гасит ссылку). Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем в `TestTeamsGrants`.
 
 ## Команда (Task 5)
 
@@ -216,3 +216,67 @@ paths:
   `name_taken`. Архив — `archiveLocked` (общий с `Disband`): `moderator`, члены `left/team_archived`, обращения
   `cancelled/team_archived`, ссылка гаснет, `disbanded` и `member_left`. Стражи — `TestAdminTeamsScope`, `TestAdminSelfAction` (барьер), `TestAdminForceRename`,
   `TestAdminArchive`, `TestAdminClearDescription`, `TestAdminTeamCard`.
+
+## Капитанство (план 2)
+
+План — `docs/superpowers/plans/2026-12-16-teams-2-captaincy.md` (решения R1–R24). Схема — `0033` (identity), `0034`.
+
+- **Статус команды** (R13, Task 4) — только `recomputeLocked(ctx, tx, q, st, now)` (`internal/app/status.go`, функция
+  пакета, не метод `App`: её зовут и сценарии, и воркер со сверкой) под уже взятым замком команды. Факты —
+  `CaptainFacts` (`queries/captaincy.sql`, один запрос по `identity_read_users`, `identity_read_restrictions`,
+  `identity_read_captain_permits`), порядок — `domain.PauseReason`: удалён или в периоде удаления → `captain_deleted`;
+  живая строка `login` (не `users.status`: срочный бан истекает раньше чистки) → `captain_banned`; нет допуска в городе
+  команды или ограничение `captain` → `captain_permit_revoked`; `away_since` → `captain_away`; иначе `active`. Причина
+  изменилась — `SetTeamStatus` (`version + 1`) и `teams.paused {pause_reason}` (и при смене только причины) или
+  `teams.resumed`; не изменилась — ничего. `away_since` пересчёт не трогает: «пропал» переживает другую паузу.
+  Пауза ничего не закрывает (новых обращений нет — `CanCreateRequest`, открытые решаются — `CanDecideOpen`; заявка с
+  карточки при встречном приглашении принимает его и на паузе — F2).
+- **Авто-архив** (П9): `domain.Abandoned` — капитан удалён или бессрочный бан (`login` без `until`) и нет других
+  активных не скрытых членов → `archiveLocked(abandoned, team_abandoned)` (как роспуск: члены `left`, обращения
+  `cancelled/team_abandoned`, ссылка гаснет колоночным `UPDATE (revoked_at)` — код не выбирается). Период удаления —
+  не архив (отмена вернёт капитана). `Leave` и `RemoveMember` на паузе `captain_deleted`/`captain_banned` пересчитывают
+  статус сразу после ухода (`afterLeave`). `ArchiveTeam` сбрасывает `pause_reason` и `away_since` (F1, CHECK
+  `teams_status_paused`).
+- **Правка на паузе** (`editable`): `updateTeam` и `renameTeam` — при `active` и `paused/captain_away` (капитан ведёт
+  команду); прочие паузы — `409 team_not_active`.
+- **Кандидат в капитаны** (Р53) — `candidacy(ctx, q, st, userID)` → `domain.CaptainCandidacy`: `not_member` (не
+  активный член или скрыт), `banned` (то же правило `login`), `restricted`, `captain_elsewhere_in_city` (капитан другой
+  неархивной команды города — **включая** приостановленную, в отличие от порта `teams.city_captaincy`, Р50),
+  `no_permit`. Одна функция для передачи, подписчика, смены города и превью.
+- **«Пропал»** — `domain.ClaimBasis`: пауза без капитана → `team_paused`; иначе `captain_inactive` ровно с начала суток
+  UTC после `last_active_on + 60 дней` (граница и `available_at` совпадают, Р59). Удалённого капитана нет в
+  `identity_read_last_active` — его основание — пауза `captain_deleted`, день активности не нужен.
+- **slug** (F4): после 50 кандидатов — запасной `<база>-<6 знаков base36 из id>` (`domain.SlugFallback`), ошибка —
+  только если занят и он.
+- **Передача** (R9, R10, Task 5; `internal/app/transfer.go`): сценарий по id передачи — `TransferRef` без замка → команда
+  видна → `lockState` → `LockTransfer` (той же команды) FOR UPDATE; порядок «передача раньше команды» — `40P01`
+  (`TestAcceptVsDisband`). Ленивое истечение `pending` (`expires_at <= now` — `expired`; в базу — `ExpireStaleTransfer`
+  при старте новой и `CloseTransfer` при закрытии системой: `decided_at` = срок, `expires_at = NULL`). Принятие:
+  выбор о нике (`checkVisibility`, хранится в передаче) → `candidacy`: `not_member` — `transfer_closed`,
+  `banned`/`restricted` → `restricted`, `captain_elsewhere_in_city` — `handover_ineligible` без вызова identity;
+  только `no_permit` — другая `awaiting_permit` того же города (R4) — `captain_elsewhere_in_city`, иначе
+  `Identity.SubmitHandoverApplicationInTx` (город команды): `ErrAlreadyPermitted` — снова `candidacy` и завершение,
+  `*intx.HandoverIneligibleError` — его причины и `available_at`, `ErrUserNotFound`/`ErrUserDeleted` —
+  `transfer_closed`; `23505 captaincy_transfers_application_idx` (уникальный, одна живая передача на заявку) —
+  `captain_elsewhere_in_city`. `Deps.Identity` до сборки `cmd/api` (Task 9) может быть nil — принятие без допуска тогда
+  отвечает 500.
+- **Одна точка смены капитана** — `completeTransferLocked` (`complete.go`, функция пакета): вице-принимающий снят →
+  `SetCaptain` (`away_since` и пауза `captain_away` снимаются; `23505 teams_one_per_captain_per_city` —
+  `errCaptainElsewhere`) → удалённый прежний капитан — `left/account_deleted` и `DELETE` его согласий по команде
+  (право `DELETE` — только у `worker`) → `accepted` → выбор из передачи в журнал (`transfer` или `claim`) → открытый
+  запрос — `withdrawn/captain_changed` → `captain_changed {from, to, via}` → пересчёт статуса против причины **до**
+  смены (снятие `captain_away` публикует он).
+- **Закрытие при уходе и архиве** (R12): `afterLeave` (выход, удаление из состава) и `AccountDeleted` зовут
+  `closeCaptaincyFor` — передачи к ушедшему `cancelled` (`awaiting_permit` — `intx.ClearHandoverInTx`: пометка снята,
+  заявка, созданная передачей, отозвана), его запрос — `withdrawn` (`left_team`, `account_deleted`); `archiveLocked`
+  (теперь с `tx`) — все открытые передачи и запросы (`team_archived`, авто-архив — `team_abandoned`) после событий
+  роспуска. Стражи — `TestTransfer*`, `TestDisbandClosesCaptaincy`, `TestCaptaincyVisibility`,
+  `TestCompleteTransferLocked`, `TestAccountDeletedClosesCaptaincy`, `TestAcceptVsDisband`,
+  `TestAcceptVsApproveApplication` (`internal/app`), `TestTransferClientErrors` (корень, коды контракта).
+- **Права ролей БД** (R5 плана 2, заменяет абзац плана 1 выше): `worker` на `teams` — колоночный `UPDATE (status,
+  pause_reason, away_since, archived_at, archive_reason, captain_id, vice_captain_id, version, updated_at)`, на
+  `team_invite_links` — колоночные `SELECT (team_id, revoked_at, expires_at)` и `UPDATE (revoked_at)`, на
+  `team_captain_consents` — `SELECT, INSERT, DELETE`; `captaincy_transfers` — `api`, `admin` S,I,U, `worker` S,U;
+  `team_captaincy_claims` — `api` S,I,U, `admin` и `worker` S,U. Стражи пересчёта — `TestRecomputeLocked`,
+  `TestRecomputeAbandoned`, `TestCandidacy` (`internal/app`, роль `worker`), `TestUpdatePausedAway`,
+  `TestLastMemberLeavesPaused`, `TestArchivePausedTeam`, `TestRequestToJoinPausedWithInvitation`, `TestSlugFallback`.

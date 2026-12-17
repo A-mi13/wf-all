@@ -44,6 +44,13 @@ func allEvents() map[string]events.Event {
 		"join_decided":       teams.JoinDecided(evRef, evReq, evUser, teams.DecisionDeclined, ptr("not_a_fit")),
 		"invited":            teams.Invited(evRef, evReq, evUser, evOther),
 		"invitation_decided": teams.InvitationDecided(evRef, evReq, evUser, teams.DecisionAccepted),
+		// капитанство (план 2, R13)
+		"paused":           teams.Paused(evRef, "captain_away"),
+		"resumed":          teams.Resumed(evRef),
+		"captain_changed":  teams.CaptainChanged(evRef, evUser, evOther, teams.ViaTransfer),
+		"transfer_started": teams.TransferStarted(evRef, evReq, evUser, evOther, "captain"),
+		"transfer_decided": teams.TransferDecided(evRef, evReq, "failed", ptr("captain_elsewhere_in_city")),
+		"claim_decided":    teams.ClaimDecided(evRef, evReq, "withdrawn", ptr("captain_changed")),
 	}
 }
 

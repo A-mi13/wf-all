@@ -3,3 +3,77 @@
 //   sqlc v1.31.1
 
 package teamsdb
+
+import (
+	"database/sql/driver"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type TeamTransferStatus string
+
+const (
+	TeamTransferStatusPending        TeamTransferStatus = "pending"
+	TeamTransferStatusAccepted       TeamTransferStatus = "accepted"
+	TeamTransferStatusDeclined       TeamTransferStatus = "declined"
+	TeamTransferStatusCancelled      TeamTransferStatus = "cancelled"
+	TeamTransferStatusExpired        TeamTransferStatus = "expired"
+	TeamTransferStatusAwaitingPermit TeamTransferStatus = "awaiting_permit"
+	TeamTransferStatusFailed         TeamTransferStatus = "failed"
+	TeamTransferStatusRejected       TeamTransferStatus = "rejected"
+)
+
+func (e *TeamTransferStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = TeamTransferStatus(s)
+	case string:
+		*e = TeamTransferStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for TeamTransferStatus: %T", src)
+	}
+	return nil
+}
+
+type NullTeamTransferStatus struct {
+	TeamTransferStatus TeamTransferStatus
+	Valid              bool // Valid is true if TeamTransferStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullTeamTransferStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.TeamTransferStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.TeamTransferStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullTeamTransferStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.TeamTransferStatus), nil
+}
+
+type CaptaincyTransfer struct {
+	ID             uuid.UUID
+	TeamID         uuid.UUID
+	FromUserID     uuid.UUID
+	ToUserID       uuid.UUID
+	Source         string
+	ClaimID        *uuid.UUID
+	Status         TeamTransferStatus
+	ExpiresAt      *time.Time
+	ApplicationID  *uuid.UUID
+	FailureCode    *string
+	ConsentVisible *bool
+	ConsentVersion *string
+	ConsentLocale  *string
+	CreatedAt      time.Time
+	DecidedAt      *time.Time
+}

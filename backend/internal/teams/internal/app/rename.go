@@ -17,9 +17,9 @@ import (
 
 // Rename — переименование (спека §3.3, Р18, Р19, Р57). До транзакции: город команды и geo.City (slug города и название
 // на языке страны; не виден — ErrNotFound). В одной db.InTx: замок команды → только капитан (иначе ErrForbiddenRole) →
-// active → версия → CleanName → classifyName: то же название — без записи (и при исчерпанной квоте); исправление
-// написания — name, display_name, version + 1, teams.renamed без квоты (slug и renamed_at прежние; решение
-// пользователя 15.12); иначе 90 дней с прошлого переименования (ErrRenameTooSoon с available_at) → новый slug строкой
+// active или пауза captain_away (editable) → версия → CleanName → classifyName: то же название — без записи (и при
+// исчерпанной квоте); исправление написания — name, display_name, version + 1, teams.renamed без квоты (slug и
+// renamed_at прежние; решение пользователя 15.12); иначе 90 дней с прошлого переименования (ErrRenameTooSoon с available_at) → новый slug строкой
 // истории (прежние остаются навсегда; свой прежний — снова он) → name, display_name, slug, renamed_at, version + 1 →
 // teams.renamed. Занято в городе — 23505 → ErrNameTaken.
 func (a *App) Rename(ctx context.Context, actorID, teamID uuid.UUID, name string, version int64,
@@ -47,7 +47,7 @@ func (a *App) Rename(ctx context.Context, actorID, teamID uuid.UUID, name string
 		if !isCaptain(st, actorID) {
 			return ErrForbiddenRole
 		}
-		if st.Status != domain.StatusActive {
+		if !editable(st) {
 			return ErrTeamNotActive
 		}
 		if st.Version != version {

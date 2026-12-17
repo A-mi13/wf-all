@@ -482,7 +482,8 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
   сохраняется после, `failure_code` ⇔ `failed`, `decided_at` ⇔ не `pending`/`awaiting_permit`, выбор принимающего о
   показе ника (`consent_visible`, `consent_version` 1–64, `consent_locale` из двух строчных латинских букв) — три поля
   вместе. Одна открытая передача на команду (`captaincy_transfers_open_key`, `pending` и `awaiting_permit` вместе);
-  ждущие допуска — `captaincy_transfers_application_idx` (не уникальный: на одну заявку бывает две передачи, R4);
+  ждущие допуска — `captaincy_transfers_application_idx` (уникальный: одна живая передача на заявку, R4; вторая —
+  `23505`, teams отвечает `handover_ineligible`);
   открытые принимающему — `captaincy_transfers_to_user_open_idx`.
 - **`team_captaincy_claims`** (R7): `basis` (`captain_inactive`, `team_paused`), `reason_code` (`captain_unreachable`,
   `team_stalled`, `other`), `status` text (`pending` → `approved` | `rejected` | `withdrawn`), `reject_reason` ⇔

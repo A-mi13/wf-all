@@ -70,9 +70,9 @@ func TestArchivedAndVersionGuards(t *testing.T) {
 		t.Fatal("вице распущенной команды изменён")
 	}
 
-	// пауза: переименование — 409 (план 1: только active; captain_away — план 2)
+	// пауза без капитана: переименование — 409 (captain_away — можно, TestUpdatePausedAway)
 	pausedCap := e.captain(t, "g_pcap")
-	paused := e.team(t, teamstest.Team{CaptainID: pausedCap, Status: "paused"})
+	paused := e.team(t, teamstest.Team{CaptainID: pausedCap, Status: "paused", PauseReason: "captain_banned"})
 	_, err = s.Rename(ctx, pausedCap, paused, "Пауза", 1, "ru")
 	wantCode(t, err, http.StatusConflict, teams.CodeTeamNotActive)
 }
