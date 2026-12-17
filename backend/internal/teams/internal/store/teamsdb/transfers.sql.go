@@ -61,21 +61,6 @@ func (q *Queries) CloseTransfer(ctx context.Context, arg CloseTransferParams) (s
 	return status, err
 }
 
-const deleteTeamConsentsOf = `-- name: DeleteTeamConsentsOf :exec
-DELETE FROM team_captain_consents WHERE team_id = $1 AND user_id = $2
-`
-
-type DeleteTeamConsentsOfParams struct {
-	TeamID uuid.UUID
-	UserID uuid.UUID
-}
-
-// журнал согласий удалённого прежнего капитана по команде (R11; DELETE — только worker)
-func (q *Queries) DeleteTeamConsentsOf(ctx context.Context, arg DeleteTeamConsentsOfParams) error {
-	_, err := q.db.Exec(ctx, deleteTeamConsentsOf, arg.TeamID, arg.UserID)
-	return err
-}
-
 const expireStaleTransfer = `-- name: ExpireStaleTransfer :exec
 UPDATE captaincy_transfers
    SET status = 'expired', decided_at = expires_at, expires_at = NULL

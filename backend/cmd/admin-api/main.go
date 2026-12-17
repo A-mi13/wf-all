@@ -58,6 +58,7 @@ import (
 	"wf/backend/internal/staff/jobs"
 	teamsmod "wf/backend/internal/teams"
 	teamsadmin "wf/backend/internal/teams/admin"
+	teamsjobs "wf/backend/internal/teams/jobs"
 	"wf/backend/locales"
 )
 
@@ -598,11 +599,11 @@ func checkKeys(ctx context.Context, h *staffadmin.Handler, keysLost bool, errOut
 
 // riverConfig — исполняющий клиент admin-api: обслуживание — общее с воркером (queue.ClientConfig от
 // queue.MaintenanceConfig, страж TestAdminRiverMaintenance), очередь — только staff, периодика — платформа, identity
-// media и players, как у воркера (R7 плана I-2: став лидером, admin-api ставит и чистку, анонимизацию, сбросы 2FA identity — исполняет
+// media, players и teams, как у воркера (R7 плана I-2: став лидером, admin-api ставит и чистку, анонимизацию, сбросы 2FA identity — исполняет
 // воркер; страж TestPeriodicSameInBothBinaries).
 func riverConfig(workers *river.Workers, log *slog.Logger) *river.Config {
-	return queue.ClientConfig(staffQueues(), workers, append(append(append(periodic.Jobs(), identityjobs.Periodic()...),
-		mediajobs.Periodic()...), playersjobs.Periodic()...), log)
+	return queue.ClientConfig(staffQueues(), workers, append(append(append(append(periodic.Jobs(), identityjobs.Periodic()...),
+		mediajobs.Periodic()...), playersjobs.Periodic()...), teamsjobs.Periodic()...), log)
 }
 
 // staffQueues — очереди исполняющего клиента admin-api: только staff (у воркера её нет — TestAdminKindsQueues).

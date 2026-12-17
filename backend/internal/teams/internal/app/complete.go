@@ -22,8 +22,8 @@ const (
 // completeTransferLocked — завершение открытой передачи tr команды st под замками команды и передачи (R11; одна точка
 // смены капитана — ручка, подписчик, сверка, смена города): новый капитан был вице — вице снят (version + 1,
 // teams.vice_changed) → captain_id = to, away_since = NULL (version + 1; 23505 teams_one_per_captain_per_city —
-// errCaptainElsewhere) → прежний капитан удалён — его членство left/account_deleted, его согласия по команде удалены,
-// teams.member_left → передача accepted → выбор о нике из передачи — строка журнала (source transfer или claim) →
+// errCaptainElsewhere) → прежний капитан удалён — его членство left/account_deleted, teams.member_left (журнал его
+// согласий стирает подписчик user_deleted — у api нет DELETE) → передача accepted → выбор о нике из передачи — строка журнала (source transfer или claim) →
 // открытый запрос «пропал» — withdrawn/captain_changed → teams.captain_changed {from, to, via} → пересчёт статуса
 // (R13). via: transfer | city_change. Функция пакета, не метод App (ревью плана I1).
 func completeTransferLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, st teamsdb.TeamStateRow,
@@ -53,10 +53,7 @@ func completeTransferLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, 
 		if err != nil {
 			return fmt.Errorf("teams: членство удалённого капитана: %w", err)
 		}
-		if err := q.DeleteTeamConsentsOf(ctx, teamsdb.DeleteTeamConsentsOfParams{TeamID: st.ID,
-			UserID: from}); err != nil {
-			return fmt.Errorf("teams: журнал согласий удалённого капитана: %w", err)
-		}
+		// журнал согласий удалённого стирает подписчик user_deleted (teams.captaincy, по user_id, F3): у api DELETE нет
 		if n > 0 {
 			if _, err := events.Publish(ctx, MemberLeft(ref, from, MemberStatusLeft, LeaveAccountDeleted)); err != nil {
 				return err

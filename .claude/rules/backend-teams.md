@@ -163,7 +163,9 @@ paths:
   (`EveryEvent`, регистрация — `workerhost.Subscriptions`) → `app.AccountDeleted` в транзакции доставки под ролью
   `worker`: команды его активных членств и открытых обращений — `LockTeam` по возрастанию id, роль перечитана под
   замком — где он капитан, не трогается (Р61, план 2); членство — `left/account_deleted` (0 строк — уже закрыто:
-  удалён из состава раньше, повтор), вице — снят (`version + 1`, `vice_changed`), `member_left`; затем его открытые
+  удалён из состава раньше, повтор), вице — снят (`version + 1`, `vice_changed`), `member_left`, команда на паузе
+  `captain_deleted`/`captain_banned` — пересчёт сразу (`recomputeCaptainless`: ушёл последний — авто-архив; m1 волны 3
+  плана 2); затем его открытые
   обращения — `cancelled/account_deleted` (просроченные — `expired`), сообщения всех его заявок — `NULL`, журнал
   согласий по командам, где он не капитан, — `DELETE`. Стражи — `TestUserDeletedSubscriber`, `TestUserDeletedVsRemove`
   (членства раньше команды — `40P01`).
@@ -262,8 +264,8 @@ paths:
   отвечает 500.
 - **Одна точка смены капитана** — `completeTransferLocked` (`complete.go`, функция пакета): вице-принимающий снят →
   `SetCaptain` (`away_since` и пауза `captain_away` снимаются; `23505 teams_one_per_captain_per_city` —
-  `errCaptainElsewhere`) → удалённый прежний капитан — `left/account_deleted` и `DELETE` его согласий по команде
-  (право `DELETE` — только у `worker`) → `accepted` → выбор из передачи в журнал (`transfer` или `claim`) → открытый
+  `errCaptainElsewhere`) → удалённый прежний капитан — `left/account_deleted` (журнал его согласий здесь не трогается:
+  у `api` нет `DELETE`, стирает подписчик `teams.captaincy` на `user_deleted`) → `accepted` → выбор из передачи в журнал (`transfer` или `claim`) → открытый
   запрос — `withdrawn/captain_changed` → `captain_changed {from, to, via}` → пересчёт статуса против причины **до**
   смены (снятие `captain_away` публикует он).
 - **Закрытие при уходе и архиве** (R12): `afterLeave` (выход, удаление из состава) и `AccountDeleted` зовут
@@ -280,3 +282,38 @@ paths:
   `team_captaincy_claims` — `api` S,I,U, `admin` и `worker` S,U. Стражи пересчёта — `TestRecomputeLocked`,
   `TestRecomputeAbandoned`, `TestCandidacy` (`internal/app`, роль `worker`), `TestUpdatePausedAway`,
   `TestLastMemberLeavesPaused`, `TestArchivePausedTeam`, `TestRequestToJoinPausedWithInvitation`, `TestSlugFallback`.
+
+## Подписчики и сверка (план 2, Task 6)
+
+- **Подписчик `teams.captaincy`** (`subscribers/captaincy.go`, ключ `event_inbox` — не менять; `EveryEvent`, роль
+  `worker`, только `tx` доставки; регистрация — `workerhost.Subscriptions` через `Subscriptions(d)`, рядом с прежней
+  `teams.members`) на 8 событий identity (R14): `restrictions_changed`, `user_deletion_scheduled`,
+  `user_deletion_cancelled` → `app.OnUserChanged` (неархивные команды, где он капитан, по возрастанию id, роль
+  перечитана под замком → `recomputeLocked`); `user_deleted` → `app.CaptainAccountDeleted` (то же + `DELETE` журнала
+  согласий **по `user_id` без фильтра** — включая архивные и команды, где он уже не капитан: фильтр при гонке двух
+  подписок со сменой капитана оставил бы строки навсегда; решение 17.12); `captain_permit_granted` →
+  `app.OnPermitGranted`; `captain_permit_revoked` → `app.OnPermitChanged` (команды города); `captain_application_decided
+  {rejected}` и `captain_application_withdrawn` → `app.OnApplicationClosed` (`rejected` / `failed/application_withdrawn`;
+  `approved` — ничего, доводит `permit_granted`). Пустой id в payload — ошибка доставки.
+- **Допуск выдан** (`OnPermitGranted`, Review Focus 1): команды передач заявки (`AwaitingTransferTeams`, чтение без
+  замка) ∪ команды игрока в городе — замки по возрастанию id; затем передачи `LockAwaitingTransfers` (только в
+  запертых командах) по `created_at` → `resolveAwaitingLocked`: `candidacy` пусто — `completeTransferLocked` под
+  `SAVEPOINT` (23505 одного капитана в городе — своя команда принимающего между проверкой и записью — откат к точке и
+  `failed/captain_elsewhere_in_city`, не ошибка доставки), иначе `failed` с первой причиной (R15); затем пересчёт команд
+  города, где он капитан. Отменённая/закрытая передача не находится — без изменений; допуск не трогается (Р41).
+  `identity/intx` не зовётся (кроме `ClearHandoverInTx` в `archiveLocked` при авто-архиве). Стражи —
+  `TestRecomputeOnIdentityEvents`, `TestUserDeletedCaptain`, `TestPermitGrantedCompletesTransfer`,
+  `TestPermitGrantedStaleTransfer`, `TestApplicationClosedFailsTransfer`, `TestCaptaincyBadPayload`,
+  `TestPermitGrantedVsRemove` (передачи раньше команд — `40P01` в порядке «удаление первым»),
+  `TestPermitGrantedOwnTeamRace`.
+- **Сверка `teams.reconcile`** (R23; `jobs/reconcile.go` — вид, очередь `maintenance`, `ByPeriod` сутки, периодика
+  `RunOnStart`, `WorkerDeps{Pool, Log, Clock}`; логика — `app.Reconcile`): сначала `DeleteDeletedConsents` (журнал
+  удалённых аккаунтов); затем неархивные команды пачками по `ReconcileBatch` (200) по id, **каждая — своя
+  `db.InTx`** (`reconcileTeam`): замок команды → просроченные заявки и приглашения (`expires_at <= now`) — `expired`,
+  `decided_at = expires_at`, `join_decided|invitation_decided {expired}` (`DecisionExpired`) → просроченная передача —
+  `transfer_decided {expired}` → `awaiting_permit` с уже решённой заявкой (`identity_read_captain_applications`) — тем же
+  `resolveAwaitingLocked` → `recomputeLocked`. Ошибка команды — строка журнала (`team_id`, ошибка) и `Failed`, дальше;
+  отмена ctx — ошибка наружу. Итог `ReconcileReport{Teams, Changed, Archived, Expired, ConsentsDeleted, Failed}` —
+  в журнал задачи. Регистрация — `workerhost` (`realWorkers`, `periodicJobs`), периодика — и `cmd/admin-api`
+  `riverConfig`, вид — `queue.WorkerKinds`. Стражи — `TestReconcile`, `TestReconcileCanceled`, `TestReconcileEmpty`
+  (`internal/app`), `TestReconcileWorker`, `TestReconcileArgs` (`jobs`).

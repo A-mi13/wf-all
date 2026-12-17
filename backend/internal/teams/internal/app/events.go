@@ -79,6 +79,8 @@ const (
 	DecisionDeclined  = "declined"
 	DecisionWithdrawn = "withdrawn"
 	DecisionCancelled = "cancelled"
+	// истекло (сверка teams.reconcile, план teams 2, R23)
+	DecisionExpired = "expired"
 )
 
 // JoinRequestedPayload — teams.join_requested: заявка, игрок, источник (request, link); сообщения нет (Р38).

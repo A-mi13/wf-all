@@ -35,8 +35,8 @@ func Subscriptions(d Deps) []events.Subscription {
 	if c == nil {
 		c = clock.System
 	}
-	return []events.Subscription{{Subscriber: SubscriberMembers, EventType: identity.EventUserDeleted,
-		Delivery: events.EveryEvent, Handle: userDeleted(d.Log, c)}}
+	return append([]events.Subscription{{Subscriber: SubscriberMembers, EventType: identity.EventUserDeleted,
+		Delivery: events.EveryEvent, Handle: userDeleted(d.Log, c)}}, captaincySubscriptions(d.Log, c)...)
 }
 
 // userDeleted — спека §3.15, часть 1 (Р61): app.AccountDeleted в транзакции доставки; команды, где он капитан, — план 2.

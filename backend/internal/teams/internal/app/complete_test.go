@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"wf/backend/internal/platform/db"
@@ -64,7 +65,8 @@ func TestCompleteTransferLocked(t *testing.T) {
 			AND pause_reason IS NULL`, []any{tid, m}},
 		{"удалённый прежний — left/account_deleted", `SELECT count(*) FROM team_members WHERE team_id = $1
 			AND user_id = $2 AND status = 'left' AND leave_reason = 'account_deleted'`, []any{tid, gone}},
-		{"согласий удалённого нет", `SELECT 1 - count(*) FROM team_captain_consents WHERE team_id = $1
+		// журнал удалённого стирает подписчик user_deleted по user_id (F3, решение 17.12), не завершение передачи
+		{"согласие удалённого не тронуто", `SELECT count(*) FROM team_captain_consents WHERE team_id = $1
 			AND user_id = $2`, []any{tid, gone}},
 		{"журнал source claim", `SELECT count(*) FROM team_captain_consents WHERE team_id = $1 AND user_id = $2
 			AND source = 'claim' AND visible AND text_version = 'v1' AND locale = 'ru'`, []any{tid, m}},
@@ -81,6 +83,44 @@ func TestCompleteTransferLocked(t *testing.T) {
 		if n := e.count(c.sql, c.args...); n != 1 {
 			t.Errorf("%s: %d", c.what, n)
 		}
+	}
+}
+
+// TestCompleteTransferDeletedCaptainAPI — передача от удалённого капитана, принятая под ролью api (у api нет DELETE на
+// журнале согласий, grants.sql): завершение без 42501, прежний капитан — left/account_deleted, его строка журнала не
+// трогается (её стирает подписчик user_deleted, решение 17.12).
+func TestCompleteTransferDeletedCaptainAPI(t *testing.T) {
+	t.Parallel()
+	e := newTransferEnv(t)
+	ctx := context.Background()
+	gone, m := e.user("da_cap", true), e.user("da_m", true)
+	tid := e.team(teamstest.Team{CaptainID: gone, Status: domain.StatusPaused, PauseReason: domain.PauseCaptainDeleted})
+	e.member(tid, m)
+	if err := teamstest.SeedConsent(ctx, e.owner, tid, gone, true, "v0", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	trID, err := teamstest.SeedTransfer(ctx, e.owner, tid, gone, m, "pending", statusNow.Add(time.Hour), uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE users SET status = 'deleted', deleted_at = now() WHERE id = $1`, gone)
+
+	got, err := e.a.AcceptTransfer(ctx, m, trID, visible(), "")
+	if err != nil {
+		t.Fatalf("принятие под api: %v", err)
+	}
+	if got.Status != TransferAccepted {
+		t.Fatalf("передача %+v", got)
+	}
+	if captain, _ := e.captainOf(tid); captain != m {
+		t.Fatalf("капитан %v", captain)
+	}
+	if n := e.count(`SELECT count(*) FROM team_members WHERE team_id = $1 AND user_id = $2 AND status = 'left'
+		AND leave_reason = 'account_deleted'`, tid, gone); n != 1 {
+		t.Fatal("удалённый прежний капитан не left/account_deleted")
+	}
+	if n := e.count(`SELECT count(*) FROM team_captain_consents WHERE team_id = $1 AND user_id = $2`, tid, gone); n != 1 {
+		t.Fatalf("строк журнала удалённого %d, ждали 1", n)
 	}
 }
 

@@ -24,6 +24,7 @@ import (
 	"wf/backend/internal/platform/ratelimit"
 	playersjobs "wf/backend/internal/players/jobs"
 	playerssubs "wf/backend/internal/players/subscribers"
+	teamsjobs "wf/backend/internal/teams/jobs"
 	teamssubs "wf/backend/internal/teams/subscribers"
 )
 
@@ -32,6 +33,7 @@ import (
 // подписчиков (итоги — только числа).
 func Subscriptions(log *slog.Logger) (*events.Registry, error) {
 	// удаление аккаунта: media (спека media §3.10), players (спека players §3.8) и teams (спека teams §3.15, часть 1);
+	// капитанство teams (план teams 2, R14): аккаунт, допуск и заявка капитана — teams.captaincy;
 	// отклонение и снятие фото поля: pitches (спека pitches §3.5)
 	return events.NewRegistry(slices.Concat(mediasubs.Subscriptions(mediasubs.Deps{Log: log}),
 		playerssubs.Subscriptions(playerssubs.Deps{Log: log}),
@@ -53,7 +55,7 @@ func mails(idd identity.WorkerDeps) (*mail.Registry, error) {
 // realWorkers — исполнители воркера; их виды — ровно queue.WorkerKinds (сверка — TestWorkerKinds). idd — зависимости
 // задач identity (письма, чистка, анонимизация, сброс 2FA; R7: исполнители identity — только у воркера); md — media
 // (обработка, удаление файлов, чистка; хранилище none — задачи файлов отменяются, чистка идёт по строкам); players —
-// сверка удалённых на пуле pool.
+// сверка удалённых, teams — суточная сверка (план teams 2, R23) на пуле pool.
 func realWorkers(pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config, log *slog.Logger, sender mail.Sender,
 	idd identity.WorkerDeps, md mediajobs.WorkerDeps) (*river.Workers, error) {
 	workers := queue.NewWorkers()
@@ -72,6 +74,9 @@ func realWorkers(pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config, l
 		return nil, err
 	}
 	if err := playersjobs.AddWorkers(workers, playersjobs.WorkerDeps{Pool: pool, Log: log}); err != nil {
+		return nil, err
+	}
+	if err := teamsjobs.AddWorkers(workers, teamsjobs.WorkerDeps{Pool: pool, Log: log, Clock: clock.System}); err != nil {
 		return nil, err
 	}
 	if err := mediajobs.AddWorkers(workers, md); err != nil {
@@ -94,12 +99,14 @@ func allWorkers(pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config, lo
 
 // riverConfig — исполняющий клиент воркера на очередях served (queues): обслуживание — общее с admin-api
 // (queue.ClientConfig от queue.MaintenanceConfig, страж TestWorkerRiverMaintenance), периодика — платформа, identity,
-// media и players: тот же список у admin-api, лидером River может стать любой (P27, R7; страж TestPeriodicSameInBothBinaries).
+// media, players и teams: тот же список у admin-api, лидером River может стать любой (P27, R7; страж
+// TestPeriodicSameInBothBinaries).
 func riverConfig(served map[string]river.QueueConfig, workers *river.Workers, log *slog.Logger) *river.Config {
 	return queue.ClientConfig(served, workers, periodicJobs(), log)
 }
 
-// periodicJobs — периодика воркера: платформа, identity, media, players (тот же список у admin-api).
+// periodicJobs — периодика воркера: платформа, identity, media, players, teams (тот же список у admin-api).
 func periodicJobs() []*river.PeriodicJob {
-	return slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic())
+	return slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic(),
+		teamsjobs.Periodic())
 }

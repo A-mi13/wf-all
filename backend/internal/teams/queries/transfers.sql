@@ -130,7 +130,3 @@ UPDATE teams
        updated_at   = sqlc.arg(now)::timestamptz
  WHERE id = @id
 RETURNING version;
-
--- name: DeleteTeamConsentsOf :exec
--- журнал согласий удалённого прежнего капитана по команде (R11; DELETE — только worker)
-DELETE FROM team_captain_consents WHERE team_id = @team_id AND user_id = @user_id;

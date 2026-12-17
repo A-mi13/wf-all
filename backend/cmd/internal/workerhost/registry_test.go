@@ -30,6 +30,7 @@ import (
 	"wf/backend/internal/platform/testkit/clocktest"
 	"wf/backend/internal/platform/testkit/rivertest"
 	playersjobs "wf/backend/internal/players/jobs"
+	teamsjobs "wf/backend/internal/teams/jobs"
 	"wf/backend/locales"
 )
 
@@ -79,6 +80,7 @@ func TestWorkerKinds(t *testing.T) {
 		"media.purge":                (&mediajobs.PurgeWorker{}).Timeout(nil),
 		"media.cleanup":              (&mediajobs.CleanupWorker{}).Timeout(nil),
 		"players.reconcile_deleted":  (&playersjobs.ReconcileWorker{}).Timeout(nil),
+		"teams.reconcile":            (&teamsjobs.ReconcileWorker{}).Timeout(nil),
 	}
 	for _, k := range queue.WorkerKinds() {
 		d, ok := timeouts[k.Name]
@@ -117,7 +119,7 @@ func TestWorkerKindsQueues(t *testing.T) {
 		identityjobs.MaintenanceArgs{}, identityjobs.AnonymizeArgs{}, identityjobs.MfaResetExecuteArgs{},
 		withOpts{mediajobs.ProcessArgs{}, mediajobs.ProcessInsertOpts()},
 		withOpts{mediajobs.PurgeArgs{}, mediajobs.PurgeInsertOpts()}, mediajobs.CleanupArgs{},
-		playersjobs.ReconcileDeletedArgs{})
+		playersjobs.ReconcileDeletedArgs{}, teamsjobs.ReconcileArgs{})
 	c := defaultWorker(t)
 	if !c.GeoImportEnabled {
 		t.Fatal("по умолчанию импорт выключен")
@@ -195,7 +197,8 @@ func TestWorkerRiverMaintenance(t *testing.T) {
 		t.Fatalf("настройки River воркера мимо queue.MaintenanceConfig: %v", d)
 	}
 	if c.Workers != workers || c.Queues[queue.Events].MaxWorkers != 3 ||
-		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic())+len(playersjobs.Periodic()) {
+		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic())+
+			len(playersjobs.Periodic())+len(teamsjobs.Periodic()) {
 		t.Fatalf("поля воркера: %+v", c)
 	}
 }
@@ -217,8 +220,9 @@ func periodicIDs(jobs []*river.PeriodicJob) []string {
 func TestPeriodicSameInBothBinaries(t *testing.T) {
 	t.Parallel()
 	c := riverConfig(queue.Config(config.Queues{Maintenance: 1}), river.NewWorkers(), slog.New(slog.DiscardHandler))
-	want := periodicIDs(slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic()))
-	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 9 {
+	want := periodicIDs(slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic(),
+		teamsjobs.Periodic()))
+	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 10 {
 		t.Fatalf("периодика воркера %v, ждали %v", got, want)
 	}
 }
@@ -272,6 +276,15 @@ func TestWorkerSubscriptions(t *testing.T) {
 	for _, sub := range []string{"media.uploaders", "players.profiles", "teams.members"} {
 		if _, ok := reg.Get(sub, "identity.user_deleted"); !ok {
 			t.Fatalf("подписки %s на identity.user_deleted нет в реестре воркера", sub)
+		}
+	}
+	// teams.captaincy (план teams 2, R14): события аккаунта, допуска и заявки капитана
+	for _, typ := range []string{"identity.restrictions_changed", "identity.user_deletion_scheduled",
+		"identity.user_deletion_cancelled", "identity.user_deleted", "identity.captain_permit_granted",
+		"identity.captain_permit_revoked", "identity.captain_application_decided",
+		"identity.captain_application_withdrawn"} {
+		if _, ok := reg.Get("teams.captaincy", typ); !ok {
+			t.Fatalf("подписки teams.captaincy на %s нет в реестре воркера", typ)
 		}
 	}
 	// pitches: снятие и отклонение фото поля (спека pitches §3.5)
