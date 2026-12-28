@@ -261,7 +261,9 @@ type Settings struct { PushMuted, ImportantEmail bool; Quiet Quiet; OpenToCityCa
 func DefaultSettings() Settings
 func (s Settings) PushOn(g Group, adult bool) bool      // §3.6: умолчание, тумблер, городское — только взрослому
 func EffectiveQuiet(s Settings, adult bool) Quiet        // ребёнку — не уже 22:00–08:00
-type Occasion struct { StartsAt *time.Time; Early bool } // повод-матч: «утренний» — старт раньше 10:00
+type Occasion struct { … } // поля закрыты; вид не о матче — Occasion{}; «утренний» — старт раньше 10:00 по поясу матча
+func MatchAt(startsAt time.Time, zone *time.Location) Occasion
+func MatchMoved(newStart time.Time, zone *time.Location, early bool) Occasion
 // DeliverAt — когда можно слать: now либо конец тишины (для «С» и «Р» — свои правила §3.6) плюс Jitter(userID).
 func DeliverAt(now time.Time, loc *time.Location, u Urgency, q Quiet, adult bool, o Occasion, userID uuid.UUID) time.Time
 func Jitter(userID uuid.UUID) time.Duration              // 2–12 мин, постоянен у игрока
@@ -1056,7 +1058,7 @@ func NewSweepWorker(d WorkerDeps) (*SweepWorker, error) // очередь notify
   устройства не осталось — шаг 4 заново. Повторов не ждём — `Finish`: хоть одно приняло — `sent`; все отказали — письмо или `failed`.
 - **`Retry-After`** (R21): `429` — квота проекта, а не телефона, поэтому ждёт вся задача: `Snooze` = наибольший `After`, но не дальше
   `push_until`; FCM до срока не зовём. Срок уходит за десятую минуту от первой попытки — `mailLocked` ставится **сразу**: пуш за эти десять
-  минут всё равно не пройдёт. `5xx` и сеть — `Next.Err`.
+  минут всё равно не пройдёт. Так же ждёт любой ответ с `After > 0` (`503`, сервер токенов); `5xx` и сеть без срока — `Next.Err`.
 - **Письмо не ждёт:** есть устройства в повторе, ни одно не приняло и с первой попытки прошло 10 минут — `mailLocked`, повторы дальше.
   `push_until` вышел — `mailLocked(ReasonNoPush)`, затем `Finish(failed)`: `sent` или `mailed` он выберет сам.
 - **`ErrUnauthorized`** — `ERROR` в журнал (тревога), устройства целы. **Значок** iOS — непрочитанные без городских.

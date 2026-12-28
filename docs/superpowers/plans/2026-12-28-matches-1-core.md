@@ -209,7 +209,7 @@ review-r1,plan-review-r0,progress}.md`. Спека бэкенда `docs/superpow
 | `backend/cmd/internal/workerhost/registry_test.go` (54, 272), `backend/cmd/api/teams_captaincy_test.go` (582) | вызовы `Subscriptions` по новой подписи | — |
 | `backend/cmd/admin-api/main.go` (`riverConfig`) | `matchesjobs.Periodic()`, `notifyjobs.Periodic()` | — |
 | `backend/sqlc.yaml`, `backend/internal/{matches,notify}/queries/locks.sql`, `…/internal/store/{matchesdb,notifydb}` | элемент на модуль по образцу `teams` (без `querier.go`, `omit_unused_structs: true`) и один настоящий запрос замка: `LockMatch` — `SELECT id FROM matches WHERE id = $1 FOR UPDATE`; у `notify` — `LockPlayer` (`pg_advisory_xact_lock`): его прежние таблицы удалит `0040` | прочие запросы — задачи |
-| `backend/internal/platform/ratelimit/rules.go` | — | классы вносит задача контракта: класс без операции ловит `StrayClasses` |
+| `backend/internal/platform/ratelimit/rules.go` | — | классы `match_write`, `match_join`, `pitch_busy` вносит m1а вместе с контрактом: без них `cmd/api` не стартует (`UnknownClasses`) |
 
 **Done when:** `go build ./... && go vet ./...`; `go test -p 2 ./internal/archtest/... ./internal/httpapi/...
 ./cmd/internal/workerhost/... ./cmd/worker/... ./cmd/api/... ./cmd/admin-api/...`; `./task gen` повторно — без диффа; `pnpm --filter
@@ -463,7 +463,7 @@ http.not_implemented».
 `closed_from` в событиях нет: это столбец участника, `notify` читает его из `matches_read_participants` (§9, §10.3).
 
 **Временный список `pendingMatches`:** все операции матчей и `getMenuCounts`, замороженное множество с SHA-256 и страж
-`TestPendingMatchesExpire` по образцу `pendingTeams2`. Кроме образца страж сверяет описания: операция с пометкой «Ещё не построено»
+`TestPendingMatchesExpire` по образцу `TestPendingOpsExpire` (`httpapi/public`). Кроме образца страж сверяет описания: операция с пометкой «Ещё не построено»
 обязана быть в списке. Операции этапа 1 снимают Task 11б (public) и Task 12 (admin); 21 операция планов 2–3 остаётся.
 
 **Tests:**
