@@ -181,7 +181,9 @@ func TestTransferAcceptWithPermit(t *testing.T) {
 	ctx := context.Background()
 	vice := e.user("ap_vice", true)
 	tid, capID := e.squad("ap", true, vice)
-	e.exec(`UPDATE teams SET status = 'paused', pause_reason = 'captain_away', away_since = now() WHERE id = $1`, tid)
+	// пороги, под которые принимающий не подходит: капитан от них свободен (П6)
+	e.exec(`UPDATE teams SET status = 'paused', pause_reason = 'captain_away', away_since = now(), min_age = 98,
+		max_age = 99 WHERE id = $1`, tid)
 	tr := e.start(tid, capID, vice)
 
 	got, err := e.a.AcceptTransfer(ctx, vice, tr.ID, visible(), "")

@@ -94,7 +94,7 @@
 | Р51 | Ревью I4: передача `awaiting_permit` закрывается при отзыве заявки (`failed`); отмена в `awaiting_permit` разрешена и снимает пометку заявки (`identity/intx.ClearHandoverInTx`) | §3.10 |
 | Р52 | Ревью I5: одобрение запроса «пропал» модератором создаёт передачу `pending` заявителю; стать капитаном — только подтверждением передачи (`api`), одна точка входа | §3.12 |
 | Р53 | Ревью I6: одна функция «может стать капитаном этой команды» (допуск в городе команды, не капитан другой неархивной команды там — **включая приостановленную** `captain_permit_revoked`: индекс `teams_one_per_captain_per_city` её считает, Р50 касается только заявки в капитаны, ревью m-r5 —, не забанен, не скрыт) — для прямой передачи, `transfer_to_vice`, подписчика, превью | §3.10, §3.14 |
-| Р54 | Ревью I7: `409 teams.handover_ineligible {reasons, available_at?}` с причинами identity; выбор о нике — в теле `acceptCaptaincyTransfer` | §3.10, §6.4 |
+| Р54 | Ревью I7: `409 teams.handover_ineligible {reasons?, available_at?}` с причинами identity (одна пауза после отказа — причин нет, приходит только `available_at`); выбор о нике — в теле `acceptCaptaincyTransfer` | §3.10, §6.4 |
 | Р55 | Ревью I8: приглашение при открытой заявке той же пары принимает заявку; заявка или вступление по ссылке при открытом приглашении принимает приглашение (проверки §3.7); ответ всех трёх операций — `TeamJoinOutcome {outcome: invitation | request | member, …}` (`201` — создано обращение, `200` — сразу членство; ревью m-r3) | §3.5, §3.6 |
 | Р56 | Ревью I9, m12: выпуск ссылки — `x-idempotency: no-store` и `Cache-Control: no-store`; код в API — заголовком или телом, не в пути и query | §3.4 |
 | Р57 | Ревью m9: `team_slug_history` хранит все slug, включая текущий — уникальность одним ключом | §5.2 |
@@ -355,7 +355,7 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
    (`captain_application_withdrawn`, в том числе запросом удаления) → `failed` (`application_withdrawn`, Р51). Отмена в
    `awaiting_permit` разрешена и закрывает пометку заявки через `identity/intx.ClearHandoverInTx` в той же транзакции
    (Р51, §10.5). Заявку подать нельзя (пауза 7 дней, ограничение, возраст по стране города команды) — `409
-   teams.handover_ineligible {reasons, available_at?}` с причинами `CaptainIneligibility` identity (Р54).
+   teams.handover_ineligible {reasons?, available_at?}` с причинами `CaptainIneligibility` identity (Р54).
 4. Срок открытой передачи — 7 дней (`awaiting_permit` — до решения по заявке); истечение ленивое, как у обращений (§3.6).
 5. Принимающий ушёл, удалён из состава или удалил аккаунт — передача к нему `cancelled`, его запрос «пропал» —
    `withdrawn` (R12 плана 2).
@@ -608,11 +608,11 @@ teams.forbidden_role`; ограничение `captain` — `403 identity.restri
 страница (кода «город не найден» у `teams` нет); `disbandTeam` с неверным `confirm_name` — `422 validation.failed`
 (`body.confirm_name`, правило `mismatch`). Неизвестный город в `previewCityChange`/`changeMyCity` —
 `422 validation.failed` по `query.city_id`/`body.city_id`, а не `identity.city_not_found` (страж
-`TestCrossModuleCodesNotInIdentityOps`;
-решение контроллера, раунд 1 Task 2). Код вне перечисления в теле (`reason_code`, `choice`) отвергает валидатор контракта —
-`400 validation.failed`. Поля `reasons` и `available_at` у `Problem` описаны в общей схеме как поля
-`identity` (схема заморожена хэшем), но приходят и с кодами `teams` (`join_ineligible`, `*_cooldown`,
-`rename_too_soon`, `thresholds_too_soon`, часть 2 — `handover_ineligible`, `claim_not_allowed`) — описаны в операциях.
+`TestCrossModuleCodesNotInIdentityOps`; решение контроллера, раунд 1 Task 2). `changeMyCity` удалённого аккаунта с ещё живой
+сессией — `401`, как мёртвая сессия. Код вне перечисления в теле (`reason_code`, `choice`) отвергает валидатор контракта —
+`400 validation.failed`. Поля `reasons` и `available_at` у `Problem` приходят и с кодами `teams` (`join_ineligible`, `*_cooldown`,
+`rename_too_soon`, `thresholds_too_soon`, часть 2 — `handover_ineligible`, `claim_not_allowed`); их называют и общая схема
+(с 28.12, новый хэш заморозки), и операции.
 
 ## 7. Админка
 

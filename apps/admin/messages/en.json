@@ -2381,7 +2381,7 @@
     },
     "archive": {
       "title": "Archive “{name}”?",
-      "requests": "Open join requests, invitations and the invite link will be closed",
+      "requests": "Open join requests, invitations, the invite link, the captaincy transfer and the “captain is missing” request will be closed",
       "members": "Players will leave the roster",
       "final": "An archived team cannot be restored",
       "note": "The action is logged with the reason"
@@ -2449,7 +2449,7 @@
       },
       "reject": {
         "title": "Reject the captaincy request",
-        "text": "The requester will see the request was rejected; the team captain does not change.",
+        "text": "The team captain does not change. The decision is recorded in the action log.",
         "submit": "Reject"
       },
       "toasts": {

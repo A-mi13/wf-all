@@ -2114,7 +2114,8 @@ captain-applications:
       - `identity.captain_ineligible` (409) — условия не выполнены, причины в `reasons` (значения
         `CaptainIneligibility`: `too_young`, `restricted`, `profile_incomplete`,
         `captain_elsewhere_in_city`, `already_permitted`, `checks_unavailable`);
-      - `identity.application_exists` (409) — открытая заявка в этом городе уже есть;
+      - `identity.application_exists` (409) — открытая заявка в этом городе уже есть, в том числе заявка
+        с `team_handover`;
       - `identity.application_cooldown` (409) — после отказа прошло меньше 7 дней; `available_at` —
         с какого момента можно подать снова.
     parameters:
@@ -2175,7 +2176,9 @@ captain-application-withdraw:
     summary: Отозвать заявку в капитаны
     description: |
       Отзыв своей заявки, пока она ждёт решения; паузы перед новой заявкой отзыв не ставит. Ответ —
-      заявка со статусом `withdrawn`.
+      заявка со статусом `withdrawn`. Отзыв заявки с `team_handover` завершает передачу капитанства
+      неудачей (`failed`, `failure_code: application_withdrawn`) — в фоне, вскоре после ответа: до
+      этого `getTeamCaptaincy` ещё может отдать передачу `awaiting_permit`.
 
       - `identity.application_not_found` (404) — заявки нет или она чужая;
       - `identity.application_closed` (409) — заявка уже решена или отозвана.

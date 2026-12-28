@@ -14,8 +14,10 @@ import { bullet, operationsOf, section, sha256, slice } from '../src/freeze.mjs'
 // 16.12.2026, план teams-2, R2: поле team_handover заявки в капитаны (CaptainApplication, IdentityCaptainApplication),
 // схемы CaptainTeamHandover и IdentityCaptainTeamHandover, примеры трёх операций, порядок очереди (R22) и город заявки
 // с пометкой (Р42); запись — в журнале native-handoff.md.
-const PUBLIC_IDENTITY_SHA256 = '7fd20b2edac1a9937e593fdf18bd9edbe1c255a788a764de2d389ee801e6bb6f';
-const ADMIN_IDENTITY_SHA256 = 'a71abaf6a71f056eb88c44ff77b264ff83dbabadc6809777a5baae6c1e3e5445';
+// 28.12.2026, итоговое ревью teams 2 (часть C, пункты 15–18): только тексты описаний — Problem.reasons,
+// Problem.available_at (коды teams), withdrawCaptainApplication и submitCaptainApplication (заявка с team_handover).
+const PUBLIC_IDENTITY_SHA256 = '7bbd0520ebc7d6276a52517e0e7acf1d2156431339479ba20564e193f5d58dd4';
+const ADMIN_IDENTITY_SHA256 = '8970cd7a6a7f1dd81565b87d8eaded8794ba08ca9c873a8b2a0ad2175d598ccc';
 
 const load = async (path) =>
   parse(await readFile(new URL(`../openapi/${path}`, import.meta.url), 'utf8'));

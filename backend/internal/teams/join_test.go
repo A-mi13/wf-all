@@ -168,6 +168,7 @@ func TestJoinByInvite(t *testing.T) {
 	if st := e.reqStatus(t, inv); st != "accepted" {
 		t.Fatalf("приглашение %s", st)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.invitation_decided accepted")
 
 	incomplete := e.player(t, "ji_inc")
 	e.exec(t, `UPDATE player_profiles SET primary_position = NULL WHERE user_id = $1`, incomplete)

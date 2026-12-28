@@ -903,8 +903,8 @@ type CityFieldError = FieldError // 422 validation.failed по query.city_id / b
 - `TestChangeCityNewCaptaincyUnderLock` (ревью плана m9): между чтением набора и замками игрок стал капитаном
   команды города — первой (посев через `hooks` между шагами) → `409 city_change_needs_choices`, город прежний.
 - `TestChangeCityVsTransferAccept` (`city_locks_test.go`): `HoldTeam` → смена города с `transfer_to_vice` (1) → вице
-  принимает открытую передачу этой же команды (2) → `release`; итог — капитан один, вторая операция — `409`
-  (`choice_unavailable` или `transfer_closed`), без `40P01`.
+  принимает открытую передачу этой же команды (2) → `release`; итог — капитан один, вторая операция — `409
+  transfer_closed`, а если первым прошло принятие — `422 body.captaincy_choices` (исправлено 28.12: R19), без `40P01`.
 
 **Подсадка** (исправлено 28.12 по отчёту Task 8): звать `ChangeCityInTx` до замков команд →
 `TestChangeCityVsHandoverCancel/cancel_first` красный (открытая заявка в прежнем городе; `40P01` не бывает — принятие

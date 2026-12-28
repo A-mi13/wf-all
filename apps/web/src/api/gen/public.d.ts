@@ -1524,7 +1524,8 @@ export interface paths {
          *     - `identity.captain_ineligible` (409) — условия не выполнены, причины в `reasons` (значения
          *       `CaptainIneligibility`: `too_young`, `restricted`, `profile_incomplete`,
          *       `captain_elsewhere_in_city`, `already_permitted`, `checks_unavailable`);
-         *     - `identity.application_exists` (409) — открытая заявка в этом городе уже есть;
+         *     - `identity.application_exists` (409) — открытая заявка в этом городе уже есть, в том числе заявка
+         *       с `team_handover`;
          *     - `identity.application_cooldown` (409) — после отказа прошло меньше 7 дней; `available_at` —
          *       с какого момента можно подать снова.
          */
@@ -1547,7 +1548,9 @@ export interface paths {
         /**
          * Отозвать заявку в капитаны
          * @description Отзыв своей заявки, пока она ждёт решения; паузы перед новой заявкой отзыв не ставит. Ответ —
-         *     заявка со статусом `withdrawn`.
+         *     заявка со статусом `withdrawn`. Отзыв заявки с `team_handover` завершает передачу капитанства
+         *     неудачей (`failed`, `failure_code: application_withdrawn`) — в фоне, вскоре после ответа: до
+         *     этого `getTeamCaptaincy` ещё может отдать передачу `awaiting_permit`.
          *
          *     - `identity.application_not_found` (404) — заявки нет или она чужая;
          *     - `identity.application_closed` (409) — заявка уже решена или отозвана.
@@ -2213,9 +2216,9 @@ export interface paths {
         /**
          * Распустить команду
          * @description Только капитан, необратимо (§3.13, Р32): команда `archived` (`archive_reason: disbanded`), открытые заявки,
-         *     приглашения и ссылка закрываются, активные члены выходят с причиной `team_disbanded`. История и `slug`
-         *     остаются, название и место капитана в городе освобождаются. `confirm_name` — текущее название (защита от
-         *     промаха). Ответ — карточка распущенной команды.
+         *     приглашения, ссылка, передача капитанства и запрос «капитан пропал» закрываются, активные члены выходят с
+         *     причиной `team_disbanded`. История и `slug` остаются, название и место капитана в городе освобождаются.
+         *     `confirm_name` — текущее название (защита от промаха). Ответ — карточка распущенной команды.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — команды нет или она вам не видна.
@@ -2911,7 +2914,7 @@ export interface paths {
         /**
          * Начать передачу капитанства
          * @description Капитан предлагает капитанство активному члену состава (§3.10, Р33): открытая передача на команду одна, срок — 7
-         *     дней, отменяет инициатор. Команда работает с прежним капитаном до подтверждения. Ответ — передача `pending`.
+         *     дней, отменяет текущий капитан. Команда работает с прежним капитаном до подтверждения. Ответ — передача `pending`.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — команды нет, она вам не видна или принимающий не активный член.
@@ -2942,8 +2945,8 @@ export interface paths {
          *     Ответ — передача `cancelled`.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
-         *     - 404 `teams.not_found` — передачи нет или она не вашей команды.
-         *     - 403 `teams.forbidden_role` — вы не инициатор передачи.
+         *     - 404 `teams.not_found` — передачи нет или вы не в составе этой команды.
+         *     - 403 `teams.forbidden_role` — вы член команды, но не её капитан.
          *     - 409 `teams.transfer_closed` — передача уже завершена, отклонена, отменена или истекла.
          */
         post: operations["cancelCaptaincyTransfer"];
@@ -2966,17 +2969,22 @@ export interface paths {
          * Принять капитанство
          * @description Принимающий подтверждает передачу (§3.10, П3, Р53): может стать капитаном (живой допуск в городе команды, не
          *     капитан другой неархивной команды там, не заблокирован) — роль переходит сразу (`accepted`); допуска нет —
-         *     передача `awaiting_permit` и заявка в капитаны в городе команды с пометкой «принимает команду» (Р42), команду
-         *     до решения ведёт прежний капитан. Выбор о показе ника — `captain_visibility` в теле (Р43, как у `createTeam`).
+         *     передача `awaiting_permit` и заявка в капитаны в городе команды с пометкой «принимает команду» (Р42); открытая
+         *     заявка в этом городе уже есть — помечается она, вторая не создаётся. Команду до решения ведёт прежний капитан.
+         *     Выбор о показе ника — `captain_visibility` в теле (Р43, как у `createTeam`); если выбор уже дан в
+         *     `claimTeamCaptaincy`, он перенесён в передачу и поле можно не присылать.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — передачи нет или она не вам.
          *     - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена.
-         *     - 409 `teams.handover_ineligible` — заявку в капитаны подать нельзя; поля ошибки `reasons` (значения
-         *       `CaptainIneligibility` identity) и `available_at` (Р54).
-         *     - 422 `teams.consent_outdated` — версия текста согласия устарела.
-         *     - 422 `validation.failed` по `body.captain_visibility` (правило `required`) — нет выбора у взрослого при
-         *       непустой версии текста.
+         *     - 409 `teams.handover_ineligible` — стать капитаном или подать заявку в капитаны нельзя; поля ошибки `reasons`
+         *       (значения `CaptainIneligibility`) и `available_at` — конец паузы после отказа (Р54). Мешает только пауза —
+         *       приходит `available_at` без `reasons`. Причина `captain_elsewhere_in_city` — и когда вы уже ждёте допуска по
+         *       другой команде этого города.
+         *     - 422 `teams.consent_outdated` — версия текста согласия устарела, в том числе у выбора, перенесённого из запроса
+         *       «капитан пропал».
+         *     - 422 `validation.failed` по `body.captain_visibility` (правило `required`) — нет выбора ни в теле, ни в запросе
+         *       «капитан пропал» у взрослого при непустой версии текста.
          */
         post: operations["acceptCaptaincyTransfer"];
         delete?: never;
@@ -2996,11 +3004,12 @@ export interface paths {
         put?: never;
         /**
          * Отказаться от капитанства
-         * @description Принимающий отказывается от открытой передачи (`declined`). Ответ — передача после отказа.
+         * @description Принимающий отказывается от передачи `pending` (`declined`). Ответ — передача после отказа.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — передачи нет или она не вам.
-         *     - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена.
+         *     - 409 `teams.transfer_closed` — передача отменена, истекла или уже решена, или вы её уже приняли
+         *       (`awaiting_permit`); передумали — отзовите заявку `withdrawCaptainApplication`.
          */
         post: operations["declineCaptaincyTransfer"];
         delete?: never;
@@ -3053,9 +3062,9 @@ export interface paths {
          *     `captain_visibility` (Р43).
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
-         *     - 404 `teams.not_found` — команды нет или она вам не видна.
+         *     - 404 `teams.not_found` — команды нет, она вам не видна или она распущена.
          *     - 403 `teams.forbidden_role` — вы не активный член, вы капитан, вице есть, а вы не вице, или вы вице, но
-         *       заблокированы.
+         *       заблокированы или в периоде удаления.
          *     - 409 `teams.claim_not_allowed` — основания нет; поле `available_at` ошибки — с точностью до суток (Р59).
          *     - 409 `teams.claim_exists` — открытый запрос уже есть.
          *     - 422 `teams.consent_outdated` — версия текста согласия устарела.
@@ -3083,7 +3092,7 @@ export interface paths {
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — запроса нет или он не ваш.
-         *     - 409 `teams.request_closed` — запрос уже одобрен, отклонён или отозван.
+         *     - 409 `teams.request_closed` — запрос уже одобрен, отклонён, отозван или закрыт системой.
          */
         post: operations["withdrawTeamCaptaincyClaim"];
         delete?: never;
@@ -3168,6 +3177,7 @@ export interface paths {
          *     - 409 `teams.city_change_needs_choices` — ответов не на все команды (и на ту, где вы стали капитаном после
          *       превью); без списка команд — перечитайте `previewCityChange`.
          *     - 409 `teams.choice_unavailable` — `transfer_to_vice`, а вице нет или он не может стать капитаном.
+         *     - 400 `validation.failed` по `body.captaincy_choices.<n>.choice` — ответ вне перечисления.
          *     - 422 `validation.failed` по `body.city_id` (правило `enum`) — города нет или его страна выключена.
          *     - 422 `validation.failed` по `body.captaincy_choices` (правило `conflict`) — лишний `team_id` (вы не капитан этой
          *       команды в текущем городе) или повторный `team_id`: перечитайте `previewCityChange` и соберите ответы заново.
@@ -3230,7 +3240,7 @@ export interface components {
              */
             attempts_left?: number;
             /**
-             * @description Причины отказа машинными значениями — только у двух кодов. У identity.captain_ineligible — невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение captain — причина restricted). У identity.password_weak — ровно одно значение: too_short (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее потолка). Список открытый: незнакомое значение показывайте общим текстом кода
+             * @description Причины отказа машинными значениями — только у четырёх кодов. У identity.captain_ineligible — невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение captain — причина restricted). У identity.password_weak — ровно одно значение: too_short (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее потолка). У teams.join_ineligible — почему вступить в команду нельзя (значения схемы TeamJoinIneligibility). У teams.handover_ineligible — почему нельзя принять капитанство (значения схемы CaptainIneligibility); мешает только пауза после отказа — поля нет, есть available_at. Список открытый: незнакомое значение показывайте общим текстом кода
              * @example [
              *       "too_short"
              *     ]
@@ -3246,7 +3256,7 @@ export interface components {
             methods?: string[];
             /**
              * Format: date-time
-             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней) и identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа)
+             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней), identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа), teams.rename_too_soon (переименование команды раньше 90 дней), teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан пропал»)
              * @example 2026-12-13T09:30:00Z
              */
             available_at?: string;
@@ -5894,7 +5904,7 @@ export interface components {
          */
         TeamJoinOutcomeKind: "invitation" | "request" | "member";
         /**
-         * @description Статус передачи капитанства (§4, план teams-2): pending — ждёт принимающего; accepted — роль перешла; declined — принимающий отказался; cancelled — капитан отменил; expired — истёк срок 7 дней; awaiting_permit — принята, ждёт решения по заявке в капитаны; failed — условия не выполнены при завершении (failure_code); rejected — заявку в капитаны отклонили
+         * @description Статус передачи капитанства (§4, план teams-2): pending — ждёт принимающего; accepted — роль перешла; declined — принимающий отказался; cancelled — отменил капитан или закрыла система (принимающий ушёл, команда распущена, капитаном при смене города стал вице); expired — истёк срок 7 дней; awaiting_permit — принята, ждёт решения по заявке в капитаны; failed — условия не выполнены при завершении (failure_code); rejected — заявку в капитаны отклонили
          * @enum {string}
          */
         CaptaincyTransferStatus: "pending" | "accepted" | "declined" | "cancelled" | "expired" | "awaiting_permit" | "failed" | "rejected";
@@ -5904,7 +5914,7 @@ export interface components {
          */
         TeamCaptaincyClaimBasis: "captain_inactive" | "team_paused";
         /**
-         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — заявитель отозвал
+         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — отозвал заявитель или закрыла система (сменился капитан, заявитель ушёл, команда распущена)
          * @enum {string}
          */
         TeamCaptaincyClaimStatus: "pending" | "approved" | "rejected" | "withdrawn";
@@ -6686,7 +6696,7 @@ export interface components {
             team_id: string;
             /**
              * Format: uuid
-             * @description Прежний капитан — инициатор
+             * @description Капитан команды на момент создания передачи (по одобренному запросу «капитан пропал» её создаёт модератор)
              * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
              */
             from_user_id: string;
@@ -6759,7 +6769,7 @@ export interface components {
             created_at: string;
             /**
              * Format: date-time
-             * @description Когда решён или отозван; null — открыт
+             * @description Когда решён, отозван или закрыт; null — открыт
              * @example null
              */
             decided_at: string | null;

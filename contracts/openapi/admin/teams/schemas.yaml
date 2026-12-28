@@ -86,7 +86,8 @@ TeamCaptaincyClaimStatus:
   type: string
   description: >-
     Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача);
-    rejected — отклонён; withdrawn — заявитель отозвал
+    rejected — отклонён; withdrawn — отозвал заявитель или закрыла система (сменился капитан, заявитель ушёл, команда
+    распущена)
   enum: [pending, approved, rejected, withdrawn]
   x-extensible-enum: true
   x-enum-varnames:
@@ -555,12 +556,12 @@ AdminCaptaincyClaim:
       type: string
       format: date-time
       nullable: true
-      description: Когда решён или отозван; null — открыт
+      description: Когда решён, отозван или закрыт; null — открыт
       example: null
     decided_by_label:
       type: string
       nullable: true
-      description: Подпись решившего сотрудника; null — не решён
+      description: Подпись решившего сотрудника; null — открыт или закрыт без решения сотрудника
       example: Ольга В. (модератор)
 AdminCaptaincyClaimPage:
   type: object

@@ -203,6 +203,10 @@ func TestTeamsCaptaincyUniqueness(t *testing.T) {
 func TestTeamsCaptaincyDown(t *testing.T) {
 	t.Parallel()
 	db := dbtest.New(t)
+	// эталон — на версии 0034, а не на голове: иначе тест сломает первая же следующая миграция
+	if err := migrateTo(t, db, teamsCaptaincyVersion); err != nil {
+		t.Fatalf("до 0034: %v", err)
+	}
 	up := snapshotOf(t, db, identitySnapshotSQL)
 	if err := migrateTo(t, db, 0); err != nil {
 		t.Fatalf("down до 0: %v", err)

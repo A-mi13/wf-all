@@ -2366,9 +2366,9 @@ export interface paths {
         /**
          * Отправить команду в архив
          * @description Модератор своего города распускает команду с кодом причины (П9, §3.13): `archived`, `archive_reason: moderator`,
-         *     открытые заявки, приглашения и ссылка закрываются, активные члены выходят с причиной `team_archived`. Уже в
-         *     архиве — `200` с текущей карточкой. Событие `teams.disbanded`, в журнале — код причины и версия. Ответ —
-         *     карточка.
+         *     открытые заявки, приглашения, ссылка, передача капитанства и запрос «капитан пропал» закрываются, активные члены
+         *     выходят с причиной `team_archived`. Уже в архиве — `200` с текущей карточкой. Событие
+         *     `teams.disbanded`, в журнале — код причины и версия. Ответ — карточка.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
@@ -2515,7 +2515,7 @@ export interface components {
              */
             attempts_left?: number;
             /**
-             * @description Причины отказа машинными значениями — только у двух кодов. У identity.captain_ineligible — невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение captain — причина restricted). У identity.password_weak — ровно одно значение: too_short (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее потолка). Список открытый: незнакомое значение показывайте общим текстом кода
+             * @description Причины отказа машинными значениями — только у четырёх кодов. У identity.captain_ineligible — невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение captain — причина restricted). У identity.password_weak — ровно одно значение: too_short (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее потолка). У teams.join_ineligible — почему вступить в команду нельзя (значения схемы TeamJoinIneligibility). У teams.handover_ineligible — почему нельзя принять капитанство (значения схемы CaptainIneligibility); мешает только пауза после отказа — поля нет, есть available_at. Список открытый: незнакомое значение показывайте общим текстом кода
              * @example [
              *       "too_short"
              *     ]
@@ -2531,7 +2531,7 @@ export interface components {
             methods?: string[];
             /**
              * Format: date-time
-             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней) и identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа)
+             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней), identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа), teams.rename_too_soon (переименование команды раньше 90 дней), teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан пропал»)
              * @example 2026-12-13T09:30:00Z
              */
             available_at?: string;
@@ -5785,7 +5785,7 @@ export interface components {
          */
         TeamCaptaincyClaimBasis: "captain_inactive" | "team_paused";
         /**
-         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — заявитель отозвал
+         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — отозвал заявитель или закрыла система (сменился капитан, заявитель ушёл, команда распущена)
          * @enum {string}
          */
         TeamCaptaincyClaimStatus: "pending" | "approved" | "rejected" | "withdrawn";
@@ -6143,12 +6143,12 @@ export interface components {
             created_at: string;
             /**
              * Format: date-time
-             * @description Когда решён или отозван; null — открыт
+             * @description Когда решён, отозван или закрыт; null — открыт
              * @example null
              */
             decided_at: string | null;
             /**
-             * @description Подпись решившего сотрудника; null — не решён
+             * @description Подпись решившего сотрудника; null — открыт или закрыт без решения сотрудника
              * @example Ольга В. (модератор)
              */
             decided_by_label: string | null;
