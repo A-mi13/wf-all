@@ -325,8 +325,9 @@ paths:
   (409 `claim_not_allowed` + `available_at`), `ErrClaimExists`, `PermDecideClaims` (`teams.captaincy.decide`); событие
   `teams.captaincy_claimed {claim_id, claimant_id, basis}` (версия команды не меняется).
 - **Запрос** (R16): одна `db.InTx` — замок команды → `archived` — `404` → роль (`claimantRole`: не капитан; активный не
-  скрытый член; вице есть — только он; иначе `403 forbidden_role`) → основание `claimBasis` (пауза без капитана —
-  `team_paused` без чтения активности; иначе `identity_read_last_active` → `domain.ClaimBasis`; нет строки — удалён,
+  скрытый член; вице есть — только он; вице скрыт или в живом бане `login` — отсутствует (`viceAbsent`, правило
+  `CaptainFacts`, не `users.status`): любой такой член, кроме него; иначе `403 forbidden_role`) → основание
+  `claimBasis` (пауза без капитана — `team_paused` без чтения активности; иначе `identity_read_last_active` → `domain.ClaimBasis`; нет строки — удалён,
   нулевой день) → открытый есть — `claim_exists` (и 23505 `team_captaincy_claims_open_key`) → выбор о нике
   (необязателен; дан — правила `checkVisibility`, хранится в `consent_*` запроса, язык — страны города). День визита —
   никуда, кроме `domain.ClaimBasis`: наружу только начало суток (Р59). Отзыв — заявитель (чужой — `404` до транзакции),

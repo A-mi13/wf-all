@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"wf/backend/internal/platform/id"
 	"wf/backend/internal/teams/internal/domain"
 	"wf/backend/internal/teams/teamstest"
 )
@@ -97,6 +98,55 @@ func TestClaimAllowed(t *testing.T) {
 	wantErr(t, err, ErrNotFound)
 	_, err = e.a.Claim(ctx, vice, uuid.New(), reason(), "")
 	wantErr(t, err, ErrNotFound)
+}
+
+// TestClaimAllowedViceAbsent — R16 (решение 17.12): вице скрыт или в живом бане login — отсутствует: рядовой член —
+// 201, сам вице, капитан и посторонний — 403; бан истёк (users.status ещё banned) или бана нет — вице присутствует:
+// рядовой — 403, вице — 201.
+func TestClaimAllowedViceAbsent(t *testing.T) {
+	t.Parallel()
+	e := newTransferEnv(t)
+	ctx := context.Background()
+	past, future := time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)
+	stranger := e.user("va_x", false)
+	for _, c := range []struct {
+		name   string
+		setup  func(vice uuid.UUID)
+		absent bool
+	}{
+		{"hidden", func(v uuid.UUID) {
+			if err := teamstest.SetStatus(ctx, e.owner, v, "pending_deletion"); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"banned", func(v uuid.UUID) { e.ban(v, &future) }, true},
+		{"banned_forever", func(v uuid.UUID) { e.ban(v, nil) }, true},
+		{"ban_expired", func(v uuid.UUID) { e.ban(v, &past) }, false},
+		{"captain_restricted", func(v uuid.UUID) {
+			e.exec(`INSERT INTO user_restrictions (id, user_id, capability, source_id, created_at)
+				VALUES ($1, $2, 'captain', $3, now())`, id.New(), v, id.New())
+		}, false},
+		{"present", func(uuid.UUID) {}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			vice, m := e.user("va_v_"+c.name, false), e.user("va_m_"+c.name, false)
+			tid, capID := e.claimTeam("va_"+c.name, "paused", domain.PauseCaptainBanned, true, vice, m)
+			c.setup(vice)
+			allowed, denied := vice, m
+			if c.absent {
+				allowed, denied = m, vice
+			}
+			for _, who := range []uuid.UUID{denied, capID, stranger} {
+				_, err := e.a.Claim(ctx, who, tid, reason(), "")
+				wantErr(t, err, ErrForbiddenRole)
+			}
+			if got, err := e.a.Claim(ctx, allowed, tid, reason(), ""); err != nil || got.Status != ClaimPending ||
+				e.count(`SELECT count(*) FROM team_captaincy_claims WHERE id = $1 AND claimant_id = $2`, got.ID,
+					allowed) != 1 {
+				t.Fatalf("запрос: %+v %v", got, err)
+			}
+		})
+	}
 }
 
 // TestClaimInactive — Р59, R16: визит 59 дней назад — claim_not_allowed с available_at = начало суток UTC после

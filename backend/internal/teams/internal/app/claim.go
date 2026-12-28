@@ -43,11 +43,11 @@ type ClaimInput struct {
 
 // Claim — запрос «капитан пропал» (спека §3.12, Р35, Р59, R8, R16). До транзакции: причина из перечисления (иначе
 // 422 body.reason_code enum), команда есть и её город виден (иначе ErrNotFound). Одна db.InTx: замок команды →
-// archived — ErrNotFound (у распущенной запросов нет) → роль: капитан, не активный не скрытый член, при вице — не
-// вице — ErrForbiddenRole → основание domain.ClaimBasis (пауза без капитана — team_paused; иначе день активности
-// капитана из identity_read_last_active, нет строки — удалён, день нулевой) → нет — ClaimNotAllowedError с началом
-// суток → открытый запрос есть — ErrClaimExists (и 23505) → выбор о нике (checkVisibility, как у createTeam;
-// хранится в запросе, язык — страны города) → pending и teams.captaincy_claimed {claim_id, claimant_id, basis}.
+// archived — ErrNotFound (у распущенной запросов нет) → роль (claimantRole): не та — ErrForbiddenRole → основание
+// domain.ClaimBasis (пауза без капитана — team_paused; иначе день активности капитана из identity_read_last_active,
+// нет строки — удалён, день нулевой) → нет — ClaimNotAllowedError с началом суток → открытый запрос есть —
+// ErrClaimExists (и 23505) → выбор о нике (checkVisibility, как у createTeam; хранится в запросе, язык — страны
+// города) → pending и teams.captaincy_claimed {claim_id, claimant_id, basis}.
 func (a *App) Claim(ctx context.Context, userID, teamID uuid.UUID, in ClaimInput, locale string) (Claim, error) {
 	if !slices.Contains(claimReasons, in.ReasonCode) {
 		return Claim{}, &domain.FieldError{Field: fieldReasonCode, Rule: domain.RuleEnum}
@@ -124,7 +124,8 @@ func (a *App) Claim(ctx context.Context, userID, teamID uuid.UUID, in ClaimInput
 	return out, nil
 }
 
-// claimantRole — кто может просить (R16): не капитан; активный не скрытый член; вице есть — только он.
+// claimantRole — кто может просить (R16): не капитан; активный не скрытый член; вице есть — только он; вице отсутствует
+// (viceAbsent) — любой такой член, кроме самого вице.
 func claimantRole(ctx context.Context, q *teamsdb.Queries, st teamsdb.TeamStateRow, userID uuid.UUID) error {
 	if isCaptain(st, userID) {
 		return ErrForbiddenRole
@@ -133,10 +134,31 @@ func claimantRole(ctx context.Context, q *teamsdb.Queries, st teamsdb.TeamStateR
 	if err != nil {
 		return fmt.Errorf("teams: членство: %w", err)
 	}
-	if !member || st.ViceCaptainID != nil && !isVice(st, userID) {
+	if !member {
+		return ErrForbiddenRole
+	}
+	if st.ViceCaptainID == nil {
+		return nil
+	}
+	absent, err := viceAbsent(ctx, q, st.ID, *st.ViceCaptainID)
+	if err != nil {
+		return err
+	}
+	if isVice(st, userID) == absent {
 		return ErrForbiddenRole
 	}
 	return nil
+}
+
+// viceAbsent — вице скрыт (период удаления, удалён) или в живом бане login: команда считается оставшейся без вице
+// (R16). Бан — по правилу CaptainFacts (R13), не users.status: restricted здесь не подходит, он держит вице
+// забаненным и после истечения срока.
+func viceAbsent(ctx context.Context, q *teamsdb.Queries, teamID, viceID uuid.UUID) (bool, error) {
+	f, err := q.CandidateFacts(ctx, teamsdb.CandidateFactsParams{UserID: viceID, TeamID: teamID})
+	if err != nil {
+		return false, fmt.Errorf("teams: факты вице: %w", err)
+	}
+	return f.Hidden || f.Banned, nil
 }
 
 // claimBasis — основание запроса (domain.ClaimBasis, Р59): день активности читается, только если пауза не даёт
