@@ -476,7 +476,7 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 (`P0001`, `TestTeamsCaptaincyMigrationGuard`): таблица заготовки `0004` пересоздаётся `DROP` + `CREATE`.
 
 - **`captaincy_transfers`** (R6): свой тип `team_transfer_status` (владелец — teams; `pending` → `accepted` |
-  `declined` | `cancelled` | `expired` | `awaiting_permit` → `accepted` | `failed` | `rejected`; `application_status`
+  `declined` | `cancelled` | `expired` | `awaiting_permit`; тот → `accepted` | `cancelled` | `failed` | `rejected`; `application_status`
   остаётся identity), `source` (`captain`, `claim` ⇔ `claim_id` → `team_captaincy_claims`), `expires_at` — только у
   `pending` (у прочих `NULL`), `application_id` (заявка identity, без FK) — обязателен у `awaiting_permit` и
   сохраняется после, `failure_code` ⇔ `failed`, `decided_at` ⇔ не `pending`/`awaiting_permit`, выбор принимающего о

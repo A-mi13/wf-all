@@ -130,7 +130,7 @@
 | Разблокировка приложения по биометрии (локальная) | клиент (decisions) |
 | Карточка игрока для модератора: блокировки, санкции, связанные аккаунты глазами модератора | `moderation` (decisions, граница (К)) |
 | Позиция, уровень, имя (`display_name`), нога, рост, номер, клуб, девиз, аватар — профиль игрока | `players` (спека бэкенда §4.1; колонки ушли из `users` в `player_profiles` миграцией `0029`, спека players §5.1); шаг онбординга «Кто ты на поле» — ручки `players`. Identity имя не показывает и не меняет |
-| Смена города (`PATCH /v1/me/city`) | `teams` через `identity/intx.ChangeCityInTx` (спека бэкенда §4.3); до `teams` смены города нет (решение контроллера 13.11, В5) |
+| Смена города (`PATCH /v1/me/city`) | `teams` через `identity/intx.ChangeCityInTx` (спека бэкенда §4.3, спека teams §3.14) |
 | Смена даты рождения | только поддержка, модуль `moderation`; в контракте identity операции нет (решение пользователя 13.11, В6) |
 | Санкции, бан, отзыв сессий модератором | `moderation`; в identity — только интерфейс `intx.SetRestrictionsInTx`, в этом этапе его никто не вызывает (решение контроллера 13.11, К2) |
 | Веб (Next.js BFF): экраны, route handlers, cookie | спека веба (решение контроллера 13.11, К4); здесь — только то, что API ждёт от BFF |
@@ -525,7 +525,8 @@ deletion_restore`) → прежний статус из `status_before_deletion`
 - удаляются `credentials`, `user_mfa`, `user_recovery_codes`, `passkeys`, `user_identities` (Apple — отзыв токена
   задачей после коммита), `consents`; `device_accounts` остаются (связи прошлых голосов нужны `results`);
 - затираются все ПД (решение пользователя 15.11): в `users` — телефон, `birth_date` (NULL допустим только
-  у `deleted`, CHECK `users_birth_date_required`), `city_id`, `timezone`, `webauthn_handle`, `last_login_at`; остаются
+  у `deleted`, CHECK `users_birth_date_required`), `city_id`, `timezone`, `webauthn_handle`, `last_login_at`,
+  `last_seen_on`; остаются
   `id`, `locale` (язык письма), времена и `version`. Имя и игровые поля с `0029` — в `player_profiles`: профиль и журнал
   согласий удаляет подписчик `players` на `identity.user_deleted` и его сверка (спека players §3.8;
   `identity/queries/deletion.sql`, запрос анонимизации); в `captain_applications` — телефон, ссылка, заметка и поля формы, комментарий модератора
@@ -586,7 +587,13 @@ deletion_restore`) → прежний статус из `status_before_deletion`
   из справочника) или страна города выключена — `checks_unavailable`; в `eligibility.city_id` тогда нулевой uuid
   («города нет», как `Me.city_id`).
 - Смена города (`ChangeCityInTx`) отзывает открытую заявку: `withdrawn`, без паузы, письмо
-  `identity.captain_application_withdrawn_city` (решение пользователя Q6, R8, R39).
+  `identity.captain_application_withdrawn_city` (решение пользователя Q6, R8, R39). Заявку «принимает команду» — нет.
+- **Заявка «принимает команду»** (план teams 2; спека teams §3.10, §10.5): игрок принял передачу капитанства без
+  допуска — `teams` подаёт за него заявку в **городе команды** (`SubmitHandoverApplicationInTx`, §10.2) с пометкой
+  `team_handover {transfer_id, team_id}` или помечает уже открытую. Условия — то же правило, но для города команды;
+  полей формы у новой заявки нет. В очереди модератора такие заявки первые; одобрение и отказ — обычные, передачу
+  завершает `teams` по событиям. Передачу отменили — пометка снимается, а заявка, созданная передачей или поданная не
+  в текущем городе игрока, отзывается (без письма).
 - Свободные поля: `proposed_format`, `proposed_pitch`, `play_frequency`, `note` — без управляющих символов (в `note`
   допустимы `\n` и `\t`, `\r` — нет); `contact_link` — без пробелов и невидимых символов. Поле только из пробелов или
   невидимых — `400 validation.failed` с `minLength`, прочее — с `pattern`. Схема `https` ссылки в любом регистре
@@ -751,10 +758,10 @@ JWKS Apple, уязвимость в проверке WebAuthn), и выключ�
 
 | Таблица | Изменение |
 | --- | --- |
-| `users` | `email SET NOT NULL`; `DROP CONSTRAINT users_contact_present`; `email_verified_at SET NOT NULL`; `+ version bigint NOT NULL DEFAULT 1`; `+ webauthn_handle bytea UNIQUE` (NULL до первого ключа, `CHECK octet_length = 32`); `+ last_login_at timestamptz`; `+ deletion_requested_at timestamptz`, `+ purge_at timestamptz` (CHECK: заданы ⇔ `status = 'pending_deletion'`; индекс `(purge_at) WHERE purge_at IS NOT NULL`); `+ CHECK users_email_format` (каноническая форма §5.7, ≤ 254 байт); игровые колонки (`primary_position` … `avatar_item_id`) не трогаются — их переносит спека `players` |
+| `users` | `email SET NOT NULL`; `DROP CONSTRAINT users_contact_present`; `email_verified_at SET NOT NULL`; `+ version bigint NOT NULL DEFAULT 1`; `+ webauthn_handle bytea UNIQUE` (NULL до первого ключа, `CHECK octet_length = 32`); `+ last_login_at timestamptz`; `+ last_seen_on date` (`0033`: день последнего входа или обновления токена, сутки UTC, не чаще записи в сутки; переживает выход и чистку сессий); `+ deletion_requested_at timestamptz`, `+ purge_at timestamptz` (CHECK: заданы ⇔ `status = 'pending_deletion'`; индекс `(purge_at) WHERE purge_at IS NOT NULL`); `+ CHECK users_email_format` (каноническая форма §5.7, ≤ 254 байт); игровые колонки (`primary_position` … `avatar_item_id`) не трогаются — их переносит спека `players` |
 | `sessions` | перестраивается (таблица пуста): строка = вход (семья). Удаляются `refresh_hash`, `family_id`, `parent_id`, `device_name`, `device_os`, `expires_at`; добавляются колонки §5.3 |
 | `role_assignments` | `+ granted_by_staff_id uuid` (без FK: `staff_*` у `api` недоступны), `+ application_id uuid REFERENCES captain_applications`, `+ revoked_by_staff_id uuid`, `+ revoke_reason text`; `DROP COLUMN granted_by` (ссылка на `users` — наследие ролей сотрудников-игроков, строк нет) |
-| `captain_applications` | `+ phone text` (CHECK E.164: `^\+[1-9][0-9]{6,14}$`); `+ reviewed_by_staff_id uuid`, `+ reviewed_by_label text`; `+ rejection_code text` (CHECK по списку §7.3); `+ comment text` (≤ 1000, виден игроку); `+ closed_at timestamptz`; `+ version bigint NOT NULL DEFAULT 1`; `DROP COLUMN reviewed_by`, `DROP COLUMN rejection_reason`; CHECK длины полей формы (`note` ≤ 1000, прочие ≤ 200, `contact_link` — `https://`, ≤ 300); CHECK согласованности: решённая ⇔ `reviewed_at IS NOT NULL`, `rejected` ⇔ `rejection_code IS NOT NULL` |
+| `captain_applications` | `+ phone text` (CHECK E.164: `^\+[1-9][0-9]{6,14}$`); `+ reviewed_by_staff_id uuid`, `+ reviewed_by_label text`; `+ rejection_code text` (CHECK по списку §7.3); `+ comment text` (≤ 1000, виден игроку); `+ closed_at timestamptz`; `+ version bigint NOT NULL DEFAULT 1`; `DROP COLUMN reviewed_by`, `DROP COLUMN rejection_reason`; CHECK длины полей формы (`note` ≤ 1000, прочие ≤ 200, `contact_link` — `https://`, ≤ 300); CHECK согласованности: решённая ⇔ `reviewed_at IS NOT NULL`, `rejected` ⇔ `rejection_code IS NOT NULL`; `0033`: `+ team_handover uuid`, `+ team_handover_team_id uuid` (передача и команда, без FK, CHECK «только вместе»), `+ handover_created boolean NOT NULL DEFAULT false` (заявку создала передача), индекс очереди — с пометкой первыми |
 | `feature_flags` | `INSERT` шести ключей §4.1 (`ON CONFLICT DO NOTHING`, версия 1): основные — `enabled_globally = false`, аварийные `auth_*_login` — `true` |
 
 ### 5.3. Новые таблицы
@@ -866,7 +873,9 @@ CREATE TYPE identity_provider AS ENUM ('apple', 'google');
 | `identity_read_users` | `id`, `nickname` (у удалённого — заглушка), `status`, `city_id`, `locale`, `created_at`, `deleted`, `hidden` (`pending_deletion` или `deleted` — не показывать в выдачах, §3.11); с `0029` (план players) в конце — `adult` (возраст ≥ `age_of_majority` страны города; без города, без даты рождения и у удалённого — `false`) и `age_years` (полных лет; в тех же случаях — `NULL`): дата — `now()` базы в поясе города, порог и пояс — `geo_read_city_settings` (спека players §10.4) | все модули: ленты, карточки, «Удалённый игрок»; `adult`, `age_years` — `players` (публичность, «Показывать возраст») |
 | `identity_read_linked_accounts` | `user_id`, `linked_user_id`, `device_id`, `last_seen_at` (пара — в обе стороны) | `results` (подсчёт голосов), `moderation` |
 | `identity_read_captain_permits` | `user_id`, `city_id`, `granted_at`, `application_id`, `is_probationary` (живые допуски) | `teams` |
-| `identity_read_restrictions` | `user_id`, `capability`, `until` (действующие) | `moderation`, отчёты |
+| `identity_read_restrictions` | `user_id`, `capability`, `until` (действующие) | `teams`, `moderation`, отчёты |
+| `identity_read_last_active` (`0033`) | `user_id`, `last_active_on` (день; `last_seen_on`, иначе день входа, иначе день регистрации; удалённых нет) | `teams` («капитан пропал») |
+| `identity_read_captain_applications` (`0033`) | `id`, `user_id`, `city_id`, `status` — без формы, телефона и решения | `teams` (сверка передач, ждущих допуска) |
 | `identity_read_auth_method_usage` (`0027`, план I-4 R2) | `method` (`apple`, `google`, `passkeys`), `only_method`, `linked` — агрегаты без `user_id` | `identity` в admin-api (экран флагов) |
 
 Приватного (почта, телефон, дата рождения) в представлениях нет (спека бэкенда §4.2). Возраст на дату матча для
@@ -1017,7 +1026,8 @@ app_attest_assertion | play_integrity`, `key_id` (App Attest, base64), `payload`
 - `AuthMethods`: `password` (bool, всегда `true`), `apple` и `google` — `{signup, login}`, `passkeys` —
   `{register, login}` (bool; §4.4).
 - `Captaincy`, `CaptainApplication` (`id`, `city_id`, `status` enum `pending|approved|rejected|withdrawn`, поля
-  формы, `has_phone`, `created_at`, `decided_at`, `rejection_code`, `comment`), `CaptainIneligibility` (enum §3.12).
+  формы, `has_phone`, `created_at`, `decided_at`, `rejection_code`, `comment`, `team_handover` — `{transfer_id, team_id}`
+  или `null`, §3.12), `CaptainIneligibility` (enum §3.12).
 
 ### 6.3. Операции
 
@@ -1216,7 +1226,7 @@ CSRF, `x-permission`, идемпотентность — admin-api как ест
 
 | Метод и путь | operationId | `x-permission` | Что |
 | --- | --- | --- | --- |
-| `GET /v1/identity/captain-applications?status=&city_id=&cursor=&limit=` | `listCaptainApplications` | `identity.captain_applications.read` | очередь; по умолчанию `pending`, старые сверху; модератору — только его города (фильтр сценария) |
+| `GET /v1/identity/captain-applications?status=&city_id=&cursor=&limit=` | `listCaptainApplications` | `identity.captain_applications.read` | очередь; по умолчанию `pending`: «принимает команду» первыми, внутри — старые сверху; модератору — только его города (фильтр сценария) |
 | `GET /v1/identity/captain-applications/{applicationId}` | `getCaptainApplication` | `identity.captain_applications.read` | карточка; модератор чужого города — `404 identity.application_not_found` |
 | `GET /v1/identity/captain-applications/{applicationId}/contact` (заголовок `X-WF-Access-Reason`) | `getCaptainApplicationContact` | `identity.pii.read` | почта и телефон заявителя; причина обязательна всем (3–200 символов после декодирования; U6 требует для поддержки — решение автора спеки: для всех) — в заголовке, не в query (план I-1, R19, CWE-598), значение — UTF-8 в percent-encoding (`encodeURIComponent`; битая кодировка — `400 validation.failed` по полю заголовка); чтение — в аудит |
 | `POST /v1/identity/captain-applications/{applicationId}/approve` | `approveCaptainApplication` | `identity.captain_applications.decide` | одобрить; `{comment?}` → `200 IdentityCaptainApplication` — решённая заявка (план I-1, R13) |
@@ -1373,8 +1383,8 @@ Payload — только идентификаторы, `v = 1`, без почт�
 | `identity.sessions_revoked` | user | `user_id`, `session_ids` (≤ 100), `reason` | notify (снять пуш-токены сессий), реалтайм (закрыть сокеты) |
 | `identity.restrictions_changed` | user | `user_id`, `status`, `capabilities` | teams (пауза команды), notify |
 | `identity.captain_application_submitted` | captain_application | `application_id`, `user_id`, `city_id` | notify (счётчик модераторам — позже) |
-| `identity.captain_application_withdrawn` | captain_application | `application_id`, `user_id`, `city_id` | — |
-| `identity.captain_application_decided` | captain_application | `application_id`, `user_id`, `city_id`, `decision`, `rejection_code` | notify (пуш игроку) |
+| `identity.captain_application_withdrawn` | captain_application | `application_id`, `user_id`, `city_id` | teams (передача, ждущая допуска) |
+| `identity.captain_application_decided` | captain_application | `application_id`, `user_id`, `city_id`, `decision`, `rejection_code` | teams (отказ — передача, ждущая допуска), notify (пуш игроку) |
 | `identity.captain_permit_granted`, `identity.captain_permit_revoked` | captain_application (решение контроллера 13.11, К2: admin-api не меняет `users.version`) | `user_id`, `city_id`, `application_id` | teams |
 | `identity.mfa_reset_scheduled`, `identity.mfa_reset_cancelled` | `mfa_reset` — `mfa_resets.id`, версия 1 (назначен), 2 (отменён); не `user`: исполнитель в admin-api `users` не пишет (К2) | `reset_id`, `user_id`, `execute_at` | notify (пуш владельцу — позже) |
 | `identity.device_shared` | device | `device_id`, `accounts_30d` | moderation |
@@ -1578,30 +1588,35 @@ Payload — только идентификаторы, `v = 1`, без почт�
 | --- | --- | --- |
 | `RevokeRoleInTx(ctx, tx, userID, cityID, by RevokeBy, reason)` | `moderation` (`teams` допуски не отзывает никогда — спека teams Р41, §1.5) | отзыв допуска капитана; событие `captain_permit_revoked` |
 | `SetRestrictionsInTx(ctx, tx, userID, RestrictionsChange) (RestrictionsResult, error)` | `moderation` (спека `moderation`; в этом этапе только интерфейс и реализация с тестами, вызовов из admin-api нет — решение контроллера 13.11, К2) | статус (`active\|suspended\|banned`) и ограничения возможностей; бан отзывает все сессии; событие `restrictions_changed` |
-| `ChangeCityInTx(ctx, tx, userID, cityID)` | `teams` (план teams 2) | смена города; событие `city_changed` |
-| `SubmitHandoverApplicationInTx(tx, userID, cityID, transferID)` | `teams` (план teams 2, спека teams §10.5) | заявка в капитаны «принимает команду» в **городе команды** (параметр, Р42) с пометкой `team_handover`; условия — для этого города; уже есть открытая заявка — она получает пометку; смена города игроком такую заявку не отзывает |
-| `ClearHandoverInTx(tx, applicationID)` | `teams` (план teams 2) | снять пометку `team_handover` при отмене или неудаче передачи, роспуске и архиве команды |
+| `ChangeCityInTx(ctx, tx, userID, cityID)` | `teams` | смена города; событие `city_changed`; открытая заявка прежнего города отзывается, кроме помеченной `team_handover` |
+| `SubmitHandoverApplicationInTx(ctx, tx, userID, cityID, transferID, teamID) (uuid.UUID, error)` | `teams` (спека teams §3.10, §10.5) | заявка в капитаны «принимает команду» в **городе команды** (параметр, Р42) с пометкой `team_handover`; условия — для этого города; уже есть открытая заявка — она получает пометку (без события); возвращает id заявки |
+| `ClearHandoverInTx(ctx, tx, applicationID, transferID, now) error` — функция пакета, без сборки `intx.New` | `teams` (`api`, `admin-api`, воркер) | передача отменена, команда распущена или принимающий ушёл: заявка `pending`, помеченная именно этой передачей, — пометка снимается; создана передачей или не в текущем городе игрока — отзывается (`captain_application_withdrawn`, без письма); иная — ничего |
 
 `GrantRoleInTx` из §4.4 удаляется (одобрение — внутри identity, §2.3). Страж §12.3 сверяет пары. `teams` вызывает
 `identity/intx` только после своих замков (порядок «`teams` → `users`», спека teams §3.16, спека бэкенда §4.4).
 
-Реализация плана I-4 (`identity/intx`, сборка `intx.New(Deps{Pool, Clock, Geo, River, Log})`; вызывающих пока нет,
-кроме тестов):
+Реализация (`identity/intx`, сборка `intx.New(Deps{Pool, Clock, Geo, River, Log, CaptainChecks})`; план I-4, заявка
+«принимает команду» — план teams 2; вызывает `teams`, методы `moderation` — пока только тесты):
 
 - **Транзакция.** `tx` — параметром и на том же соединении, что транзакция `db.InTx` в ctx: события и аудит берут tx из
   ctx, запросы — из параметра. SAVEPOINT вызывающего (`tx.Begin` — так исполнитель `platform/approvals` получает tx)
   законен; tx другого `db.InTx` или ctx без транзакции — `ErrTxMismatch` до любых записей.
 - **Порядок замков (R7).** Вызывающий берёт `users` первым: `SetRestrictionsInTx`, `ChangeCityInTx` — раньше
   `RevokeRoleInTx` (строка заявки, затем допуск); обратный порядок против анонимизации даёт `40P01`.
+  `SubmitHandoverApplicationInTx` берёт `users`, затем заявку. `ClearHandoverInTx` берёт только строку заявки — после
+  замков `teams`; до операций с `users` её зовёт одна `transfer_to_vice` (спека teams §3.14): заявка принимающего и
+  `users` капитана — строки разных игроков, цикла замков нет.
 - **Ошибки** (`errors.Is`): `ErrUserNotFound`, `ErrUserDeleted`, `ErrPermitNotFound`, `ErrCityNotFound`,
-  `ErrBanNeedsLogin` (бан без строки `login`), `ErrLoginNeedsBan` (R42). `SetRestrictionsInTx` применяет изменение под
+  `ErrBanNeedsLogin` (бан без строки `login`), `ErrLoginNeedsBan` (R42); заявка «принимает команду» —
+  `*HandoverIneligibleError {Reasons, AvailableAt}`, `ErrAlreadyPermitted` (допуск уже есть). `SetRestrictionsInTx`
+  применяет изменение под
   SAVEPOINT — отказ не оставляет записей в tx вызывающего.
 - **Статус.** Бан отзывает все сессии; в периоде удаления меняется только `status_before_deletion`, `purge_at` не
   трогается (R11); снятие последней живой `login` → `active` (R12). Допуск без заявки — ошибка инварианта (R25).
   Пустая причина отзыва (и из одних пробелов) — `revoke_reason = NULL` «без причины», не `''`.
   `ChangeCityInTx` отзывает открытую заявку (R39), пишет аудит `identity.city_changed` и событие `city_changed`.
-- **Правило условий** в `intx` не считается (сборка `app.NewTx` без портов); если посчитается — без портов отказывает
-  `checks_unavailable` (К1).
+- **Правило условий** считает только `SubmitHandoverApplicationInTx` — с портами `Deps.CaptainChecks` (ровно
+  `RequiredCaptainChecks`, иначе сборка отказывает).
 
 ### 10.3. Порты условий капитанства
 

@@ -885,7 +885,8 @@ type CityFieldError = FieldError // 422 validation.failed по query.city_id / b
 капитана), открытые передачи команды → `cancelled` (+ снятие пометки), `completeTransferLocked(via = city_change)` без
 выбора о нике.
 
-**Tests:**
+**Tests** (посев двух команд капитана в одном городе живая схема не пускает — `teams_one_per_captain_per_city`:
+`TestPreviewCityChange` и `TestChangeCityAtomic` снимают индекс в своём клоне, `allowTwoTeams`; исправлено 28.12):
 - `TestPreviewCityChange`: капитан двух команд в городе A и одной в B (переехал раньше) — в превью две команды A;
   вице с допуском — `available: true`; вице без допуска — `false`; вице — капитан другой команды города A — `false`;
   нет вице — `vice: null`; тот же город — пусто, `choices_required: false`; невидимый город — `422 query.city_id`.
@@ -899,14 +900,16 @@ type CityFieldError = FieldError // 422 validation.failed по query.city_id / b
   заявка с пометкой — нет (R21, интеграция с Task 3).
 - `TestChangeCitySameCity` (ревью плана m4): капитан команды города A меняет город на A без ответов → `200`, ничего не
   записано.
-- `TestChangeCityNewCaptaincyUnderLock` (ревью плана m9): между чтением набора и замками игрок стал капитаном ещё одной
-  команды города (посев через `hooks` между шагами) → `409 city_change_needs_choices`, город прежний.
+- `TestChangeCityNewCaptaincyUnderLock` (ревью плана m9): между чтением набора и замками игрок стал капитаном
+  команды города — первой (посев через `hooks` между шагами) → `409 city_change_needs_choices`, город прежний.
 - `TestChangeCityVsTransferAccept` (`city_locks_test.go`): `HoldTeam` → смена города с `transfer_to_vice` (1) → вице
   принимает открытую передачу этой же команды (2) → `release`; итог — капитан один, вторая операция — `409`
   (`choice_unavailable` или `transfer_closed`), без `40P01`.
 
-**Подсадка:** звать `ChangeCityInTx` до замков команд → `TestChangeCityVsTransferAccept` (`40P01`) красный;
-писать паузу до проверки всех ответов → `TestChangeCityAtomic` красный.
+**Подсадка** (исправлено 28.12 по отчёту Task 8): звать `ChangeCityInTx` до замков команд →
+`TestChangeCityVsHandoverCancel/cancel_first` красный (открытая заявка в прежнем городе; `40P01` не бывает — принятие
+запирает `users` вице, а не капитана); писать паузу до проверки всех ответов **и коммитить при отказе** →
+`TestChangeCityAtomic` красный (без коммита мутант выживает: отказ откатывает транзакцию).
 
 **Done when:** `go test -p 2 ./internal/teams/...` зелёный; `sqlc generate` без диффа.
 

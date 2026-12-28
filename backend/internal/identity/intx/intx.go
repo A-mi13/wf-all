@@ -1,5 +1,5 @@
 // Package intx — операции identity в транзакции вызывающего модуля (спека identity §10.2, спека бэкенда §4.4):
-// RevokeRoleInTx (teams, moderation), SetRestrictionsInTx (moderation), ChangeCityInTx (teams),
+// RevokeRoleInTx (moderation), SetRestrictionsInTx (moderation), ChangeCityInTx (teams),
 // SubmitHandoverApplicationInTx и ClearHandoverInTx (teams, план teams 2). Транзакция — явным параметром; событие,
 // письмо и строки identity пишутся в ней, аудит своего действия пишет вызывающий (кроме смены города и новой заявки
 // «принимает команду»: их автор — сам игрок, записи identity.city_changed и captain_application_submitted — здесь).
@@ -16,9 +16,11 @@
 //     (Conn) и при чужом (tx другого db.InTx, ctx без транзакции) отказывают ErrTxMismatch до любых записей (m7, I2
 //     ревью T7);
 //   - порядок замков (R7): операции, берущие users (SetRestrictionsInTx, ChangeCityInTx,
-//     SubmitHandoverApplicationInTx), — в транзакции первыми, RevokeRoleInTx (строка заявки, затем допуск; users не
-//     берёт) и ClearHandoverInTx (только строка заявки) — после них. Обратный порядок против анонимизации
-//     (users → заявки → допуски) даёт взаимную блокировку 40P01 (m6 ревью T7).
+//     SubmitHandoverApplicationInTx), — раньше RevokeRoleInTx (строка заявки, затем допуск; users не берёт). Обратный
+//     порядок против анонимизации (users → заявки → допуски) даёт взаимную блокировку 40P01 (m6 ревью T7).
+//     ClearHandoverInTx запирает только строку заявки — после замков teams; transfer_to_vice (смена города, спека
+//     teams §3.14) зовёт её до ChangeCityInTx: заявка принимающего и users капитана — строки разных игроков, цикла
+//     замков нет.
 package intx
 
 import (

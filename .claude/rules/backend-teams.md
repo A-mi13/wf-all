@@ -5,15 +5,17 @@ paths:
 
 # Модуль teams (команды, составы, обращения, ссылка-приглашение, согласие капитана)
 
-Спека — `docs/superpowers/specs/2026-12-09-teams-design.md`; решения плана (R1–R23) и общие ограничения —
-`docs/superpowers/plans/2026-12-09-teams-1-core.md`. Задачи плана дополняют этот файл своими разделами.
+Спека — `docs/superpowers/specs/2026-12-09-teams-design.md`; решения (R1–R23) — план
+`docs/superpowers/plans/2026-12-09-teams-1-core.md`, капитанство (R1–R25 плана 2) —
+`docs/superpowers/plans/2026-12-16-teams-2-captaincy.md`.
 
 - **Владение (спека §5, §10.3, `archtest.Schema`).** Таблицы `teams`, `team_slug_history`, `team_members`,
-  `team_join_requests`, `team_invite_links`, `team_captain_consents`, `captaincy_transfers` пишет только `teams`;
+  `team_join_requests`, `team_invite_links`, `team_captain_consents`, `captaincy_transfers`, `team_captaincy_claims` пишет
+  только `teams`;
   соседи (`matches`, `stats`) читают команду и состав только через `teams_read_teams` и `teams_read_members` (колонки —
   контракт модуля: удалить или переименовать — то же, что сломать API). Чужое `teams` читает только из представлений
   владельцев (`identity_read_users`, `players_read_profiles`, `geo_read_city_settings`). Схема —
-  `migrations/0032_teams.sql` (README миграций, раздел `0032`): `id` и время — из Go (умолчаний и триггера `updated_at`
+  `migrations/{0032_teams,0034_teams_captaincy}.sql` (README миграций, разделы `0032`, `0034`): `id` и время — из Go (умолчаний и триггера `updated_at`
   нет), FK — `RESTRICT` (команда не удаляется — `archived`), CHECK пар «статус — поля» и лимита по формату, ключ
   названия по NFKC-копии, пустой текст — только `NULL` (описание, сообщение заявки). slug — сперва строкой
   `team_slug_history` (`ON CONFLICT DO NOTHING RETURNING`, отложенный FK), затем `teams` с ним: история хранит все slug
@@ -40,18 +42,18 @@ paths:
   `409 teams.request_closed`; превью ссылки — `404 invite_invalid`). Сценарий, создающий новое обращение пары, под
   замком команды сперва переводит просроченное открытое в `expired`, иначе `team_join_requests_open_key` не пустит новое
   (`23505` → `500`). У истёкшего `decided_at = expires_at` везде (решение контроллера, раунд 1 Task 7): ленивое чтение
-  (`requestRows`), `ExpireStaleOfPair`, роспуск (`CloseOpenRequests`), подписчик удаления аккаунта. Фонового задания в
-  плане 1 нет.
+  (`requestRows`), `ExpireStaleOfPair`, роспуск (`CloseOpenRequests`), подписчик удаления аккаунта. Событий
+  ленивое истечение не публикует; остаток раз в сутки закрывает сверка `teams.reconcile` — с событием `expired`.
 - **Скрытые места не держат (R9, Р48).** Человек в периоде удаления (`identity_read_users.hidden`) не виден в составах
   ни одной роли, не входит в `hidden_count`, `active_count`, `recruiting` и лимит; отмена удаления возвращает его даже
   сверх лимита (никого не выкидываем, у капитана `over_limit`), новое принятие при `активных не скрытых >= roster_limit` —
   `409 teams.roster_full`. Правило одно — счёт «активные не скрытые» (`teams_read_teams.active_count` считает так же).
-- **Права ролей БД (R22, `platform/grants/grants.sql`, страж `TestTeamsGrants`).** `DELETE` — ни у кого, кроме `worker`
-  на `team_captain_consents` (удаление аккаунта); `worker` на `teams` — `SELECT` и колоночный `UPDATE` (название и
-  настройки воркер не меняет; столбцы и права передач и запросов — раздел «Капитанство (план 2)», R5 плана 2); `admin`
-  на `team_invite_links` — колоночные `SELECT (team_id, mode, created_at, expires_at, revoked_at)` и
-  `UPDATE (revoked_at)` (код сотруднику не виден), `worker` — колоночные `SELECT (team_id, revoked_at, expires_at)` и
-  `UPDATE (revoked_at)` (авто-архив гасит ссылку). Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем в `TestTeamsGrants`.
+- **Права ролей БД (R22, R5 плана 2; `platform/grants/grants.sql`, страж `TestTeamsGrants`)** — таблица в спеке §5.3.
+  `DELETE` — только `worker` на `team_captain_consents`; `worker` на `teams` — колоночный `UPDATE` (статус, пауза, архив,
+  капитан, вице, версия — не название и не настройки); код ссылки (`code_hash`, `code_enc`) не видят ни `admin`, ни
+  `worker` — у обоих на `team_invite_links` колоночные `SELECT` и `UPDATE (revoked_at)`; `worker` передач и запросов не
+  создаёт, `admin` не создаёт запросов. Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем
+  в `TestTeamsGrants`.
 
 ## Команда (Task 5)
 
@@ -144,8 +146,10 @@ paths:
   Недействительный код на превью — один `ErrInviteInvalid` на все случаи; вступление по ссылке на паузе —
   `team_not_active`, распущенной — `invite_invalid`.
 - **События обращений** — `join_requested {request_id, user_id, source}`, `join_decided {decision, reason}`
-  (`accepted`, `declined` с кодом, `withdrawn`), `invited {invitation_id, user_id, invited_by}`, `invitation_decided
-  {decision}` (`accepted`, `declined`, `cancelled`); версия агрегата — текущая версия команды (обращения её не меняют).
+  (`accepted`, `declined` с кодом, `withdrawn`, `expired`), `invited {invitation_id, user_id, invited_by}`,
+  `invitation_decided {invitation_id, user_id, invited_by, decision}` (`accepted`, `declined`, `cancelled`, `expired`;
+  `invited_by: null` — позвавшего нет); версия агрегата — текущая версия команды (обращения её не меняют). Роспуск, архив
+  и удаление аккаунта закрывают обращения без `join_decided|invitation_decided`.
 
 ## Порты и подписчик (Task 8)
 
@@ -162,7 +166,7 @@ paths:
 - **Подписчик `teams.members`** (`subscribers`, ключ `event_inbox` — не менять) на `identity.user_deleted`
   (`EveryEvent`, регистрация — `workerhost.Subscriptions`) → `app.AccountDeleted` в транзакции доставки под ролью
   `worker`: команды его активных членств и открытых обращений — `LockTeam` по возрастанию id, роль перечитана под
-  замком — где он капитан, не трогается (Р61, план 2); членство — `left/account_deleted` (0 строк — уже закрыто:
+  замком — где он капитан, не трогается (ведёт `teams.captaincy`); членство — `left/account_deleted` (0 строк — уже закрыто:
   удалён из состава раньше, повтор), вице — снят (`version + 1`, `vice_changed`), `member_left`, команда на паузе
   `captain_deleted`/`captain_banned` — пересчёт сразу (`recomputeCaptainless`: ушёл последний — авто-архив; m1 волны 3
   плана 2); затем его открытые
@@ -221,7 +225,7 @@ paths:
 
 ## Капитанство (план 2)
 
-План — `docs/superpowers/plans/2026-12-16-teams-2-captaincy.md` (решения R1–R24). Схема — `0033` (identity), `0034`.
+Схема — `0033` (identity), `0034` (README миграций).
 
 - **Статус команды** (R13, Task 4) — только `recomputeLocked(ctx, tx, q, st, now)` (`internal/app/status.go`, функция
   пакета, не метод `App`: её зовут и сценарии, и воркер со сверкой) под уже взятым замком команды. Факты —
@@ -275,13 +279,13 @@ paths:
   роспуска. Стражи — `TestTransfer*`, `TestDisbandClosesCaptaincy`, `TestCaptaincyVisibility`,
   `TestCompleteTransferLocked`, `TestAccountDeletedClosesCaptaincy`, `TestAcceptVsDisband`,
   `TestAcceptVsApproveApplication` (`internal/app`), `TestTransferClientErrors` (корень, коды контракта).
-- **Права ролей БД** (R5 плана 2, заменяет абзац плана 1 выше): `worker` на `teams` — колоночный `UPDATE (status,
-  pause_reason, away_since, archived_at, archive_reason, captain_id, vice_captain_id, version, updated_at)`, на
-  `team_invite_links` — колоночные `SELECT (team_id, revoked_at, expires_at)` и `UPDATE (revoked_at)`, на
-  `team_captain_consents` — `SELECT, INSERT, DELETE`; `captaincy_transfers` — `api`, `admin` S,I,U, `worker` S,U;
-  `team_captaincy_claims` — `api` S,I,U, `admin` и `worker` S,U. Стражи пересчёта — `TestRecomputeLocked`,
-  `TestRecomputeAbandoned`, `TestCandidacy` (`internal/app`, роль `worker`), `TestUpdatePausedAway`,
-  `TestLastMemberLeavesPaused`, `TestArchivePausedTeam`, `TestRequestToJoinPausedWithInvitation`, `TestSlugFallback`.
+- **События** (спека §9; все — с `team_id`, `city_id`): `captain_changed {from, to, via}`, `transfer_started {transfer_id,
+  from, to, source}`, `transfer_decided {transfer_id, from_user_id, to_user_id, status, failure_code}`,
+  `captaincy_claimed {claim_id, claimant_id, basis}`, `claim_decided {claim_id, claimant_id, status, close_reason}`,
+  `paused {pause_reason}`, `resumed`. Id участников — адресаты для `notify`: новый путь публикации их заполняет.
+- **Стражи** пересчёта — `TestRecomputeLocked`, `TestRecomputeAbandoned`, `TestCandidacy` (`internal/app`, роль
+  `worker`), `TestUpdatePausedAway`, `TestLastMemberLeavesPaused`, `TestArchivePausedTeam`,
+  `TestRequestToJoinPausedWithInvitation`, `TestSlugFallback`.
 
 ## Подписчики и сверка (план 2, Task 6)
 
