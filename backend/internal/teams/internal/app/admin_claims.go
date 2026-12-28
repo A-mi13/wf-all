@@ -245,7 +245,8 @@ func (a *Admin) RejectClaim(ctx context.Context, st *auth.Staff, claimID uuid.UU
 
 // decideClaim — каркас решения по запросу (R17): право decide (нет вовсе — ErrForbidden); чтение без замка — команда
 // запроса (нет — ErrNotFound); одна db.InTx: замок команды → право в её городе (не Allow — ErrNotFound) → U5 →
-// запрос той же команды FOR UPDATE → pending (иначе ErrRequestClosed) → fn; после коммита — запрос для ответа.
+// запрос той же команды FOR UPDATE → pending (иначе ErrRequestClosed) → fn; после коммита — запрос для ответа
+// (rereadTimeout).
 func (a *Admin) decideClaim(ctx context.Context, st *auth.Staff, claimID uuid.UUID,
 	fn func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow, c teamsdb.TeamCaptaincyClaim,
 		now time.Time) error,
@@ -289,7 +290,9 @@ func (a *Admin) decideClaim(ctx context.Context, st *auth.Staff, claimID uuid.UU
 	if err != nil {
 		return AdminClaim{}, err
 	}
-	r, err := q0.AdminClaim(ctx, claimID)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rereadTimeout)
+	defer cancel()
+	r, err := q0.AdminClaim(rctx, claimID)
 	if err != nil {
 		return AdminClaim{}, fmt.Errorf("teams: запрос после решения: %w", err)
 	}

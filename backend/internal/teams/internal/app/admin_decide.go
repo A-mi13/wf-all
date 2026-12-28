@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -38,8 +39,13 @@ const (
 	fieldDescription         = "description"
 )
 
+// rereadTimeout — срок чтения ответа после коммита решения (moderate, decideClaim). Читается на ctx без отмены: обрыв
+// клиента или срок запроса сразу после коммита иначе дали бы 500 при выполненном решении, а повтор тем же ключом —
+// replay_unavailable.
+const rereadTimeout = 5 * time.Second
+
 // moderate — каркас решения: право moderate (нет вовсе — ErrForbidden), одна db.InTx с замком команды, правом в
-// городе и U5, затем fn; после коммита — карточка сотрудника.
+// городе и U5, затем fn; после коммита — карточка сотрудника (rereadTimeout).
 func (a *Admin) moderate(ctx context.Context, st *auth.Staff, teamID uuid.UUID,
 	fn func(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error,
 ) (AdminTeam, error) {
@@ -63,7 +69,9 @@ func (a *Admin) moderate(ctx context.Context, st *auth.Staff, teamID uuid.UUID,
 	if err != nil {
 		return AdminTeam{}, uniqueToCode(err)
 	}
-	return a.Team(ctx, st, teamID)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rereadTimeout)
+	defer cancel()
+	return a.Team(rctx, st, teamID)
 }
 
 // checkSelf — U5 (R17): связь «сотрудник → учётка игрока», перечитанная портом под замком учётки в транзакции решения

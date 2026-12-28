@@ -62,7 +62,7 @@ func (e *env) apiSvc(t *testing.T) teams.Service {
 	}
 	t.Cleanup(pool.Close)
 	return teams.New(teams.Deps{DB: pool, Clock: e.clock, Geo: geo.New(pool), Consent: consentV1, InviteKeys: e.ring,
-		WebOrigin: "https://wf.example"})
+		WebOrigin: "https://wf.example", Identity: teamstest.Identity(t, pool, e.clock)})
 }
 
 // staffOf — учётка сотрудника в базе (версия 1) и его сессия с правами роли.

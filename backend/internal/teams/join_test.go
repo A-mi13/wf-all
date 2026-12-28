@@ -20,7 +20,7 @@ import (
 // svcRing — сервис с кольцом кодов ссылок ring (ротация ключей).
 func (e *env) svcRing(ring *keys.Ring) teams.Service {
 	return teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: consentV1, InviteKeys: ring,
-		WebOrigin: "https://wf.example"})
+		WebOrigin: "https://wf.example", Identity: e.idtx})
 }
 
 // squad — команда посевом с капитаном (взрослый игрок города env); tm — поверх умолчаний (лимит 10, 7x7).

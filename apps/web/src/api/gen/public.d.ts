@@ -3045,14 +3045,17 @@ export interface paths {
         put?: never;
         /**
          * Запросить капитанство («капитан пропал»)
-         * @description Вице (или любой активный член, если вице нет) просит модератора города передать ему капитанство (§3.12, Р35):
-         *     команда на паузе `captain_banned`, `captain_deleted` или `captain_permit_revoked` (основание `team_paused`) или
-         *     капитан не заходил больше 60 дней (основание `captain_inactive`). Открытый запрос на команду один. Одобрение
-         *     создаёт передачу `pending` заявителю (Р52). Выбор о показе ника — `captain_visibility` (Р43).
+         * @description Вице (или любой активный член, если вице нет) просит модератора города передать ему капитанство (§3.12, Р35).
+         *     Вице, который заблокирован или в периоде удаления, считается отсутствующим: запрос может подать любой другой
+         *     активный член. Условие: команда на паузе `captain_banned`, `captain_deleted` или `captain_permit_revoked`
+         *     (основание `team_paused`) или капитан не заходил больше 60 дней (основание `captain_inactive`). Открытый запрос
+         *     на команду один. Одобрение создаёт передачу `pending` заявителю (Р52). Выбор о показе ника —
+         *     `captain_visibility` (Р43).
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — команды нет или она вам не видна.
-         *     - 403 `teams.forbidden_role` — вы не активный член или вице есть, а вы не вице.
+         *     - 403 `teams.forbidden_role` — вы не активный член, вы капитан, вице есть, а вы не вице, или вы вице, но
+         *       заблокированы.
          *     - 409 `teams.claim_not_allowed` — основания нет; поле `available_at` ошибки — с точностью до суток (Р59).
          *     - 409 `teams.claim_exists` — открытый запрос уже есть.
          *     - 422 `teams.consent_outdated` — версия текста согласия устарела.
@@ -3129,7 +3132,7 @@ export interface paths {
          *     ли он стать капитаном (`vice.available`, функция Р53). `choices_required: true` — `changeMyCity` потребует ответ
          *     на каждую такую команду. Тот же город — пустой список.
          *
-         *     Коды ошибок: 422 `validation.failed` по `query.city_id` — города нет или его страна выключена.
+         *     Коды ошибок: 422 `validation.failed` по `query.city_id` (правило `enum`) — города нет или его страна выключена.
          */
         get: operations["previewCityChange"];
         put?: never;
@@ -3165,9 +3168,9 @@ export interface paths {
          *     - 409 `teams.city_change_needs_choices` — ответов не на все команды (и на ту, где вы стали капитаном после
          *       превью); без списка команд — перечитайте `previewCityChange`.
          *     - 409 `teams.choice_unavailable` — `transfer_to_vice`, а вице нет или он не может стать капитаном.
-         *     - 422 `validation.failed` по `body.city_id` — города нет или его страна выключена.
-         *     - 422 `validation.failed` по `body.captaincy_choices` — лишний `team_id` (вы не капитан этой команды в текущем
-         *       городе) или повторный `team_id`.
+         *     - 422 `validation.failed` по `body.city_id` (правило `enum`) — города нет или его страна выключена.
+         *     - 422 `validation.failed` по `body.captaincy_choices` (правило `conflict`) — лишний `team_id` (вы не капитан этой
+         *       команды в текущем городе) или повторный `team_id`: перечитайте `previewCityChange` и соберите ответы заново.
          */
         patch: operations["changeMyCity"];
         trace?: never;
@@ -6800,7 +6803,7 @@ export interface components {
              * @example Быки
              */
             name: string;
-            /** @description Вице команды; null — вице нет */
+            /** @description Вице команды; null — вице нет или он в периоде удаления */
             vice: components["schemas"]["CityChangeVice"] | null;
         };
         /** @description Что нужно ответить по командам при смене города (§3.14) */

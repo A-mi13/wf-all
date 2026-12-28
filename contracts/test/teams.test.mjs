@@ -322,7 +322,7 @@ const PUBLIC = {
     'team_join',
     t('not_found', 'request_closed'),
   ],
-  // часть 2 (план teams-2): в контракте с плана 1, до реализации — 501
+  // часть 2 (план teams-2): капитанство, «капитан пропал», смена города
   startCaptaincyTransfer: [
     'post',
     '/v1/teams/{teamId}/captaincy-transfers',

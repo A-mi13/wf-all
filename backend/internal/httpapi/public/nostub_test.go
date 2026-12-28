@@ -199,7 +199,7 @@ var pendingOpsAtFreeze = []string{
 }
 
 // Страж «без заглушек» (план I-1, R2): собранный public.Server (подделки geo, версий и сессий) на каждой операции
-// контракта: операция из pendingOps или pendingTeams2 (план teams 1, R1; pendingTeams1 удалён в Task 9) — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
+// контракта: операция из pendingOps — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
 // списка — не 501 и не 401 (запрос дошёл до хендлера). Операции с замком идут с access-токеном живой подделанной
 // сессии, мутации — с новым Idempotency-Key.
 func TestNoStubOperations(t *testing.T) {
@@ -231,8 +231,6 @@ func TestNoStubOperations(t *testing.T) {
 		}
 		return strings.Compare(opID(a), opID(b))
 	})
-	// временные списки заглушек: identity I-3 и teams часть 2 до плана teams-2 (план teams 1, R1)
-	pending := slices.Concat(pendingOps, pendingTeams2)
 	n := 0
 	{
 		for _, op := range ops {
@@ -262,13 +260,13 @@ func TestNoStubOperations(t *testing.T) {
 			body := rec.Body.String()
 			stub := rec.Code == http.StatusNotImplemented || strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`)
 			switch {
-			case slices.Contains(pending, id):
+			case slices.Contains(pendingOps, id):
 				if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-					t.Errorf("%s: в pendingOps или pendingTeams2, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
 				}
 			case stub:
-				t.Errorf("%s: заглушка вне pendingOps и pendingTeams2 — %d %s", id, rec.Code, body)
+				t.Errorf("%s: заглушка вне pendingOps — %d %s", id, rec.Code, body)
 			// 401 хендлера (identity.refresh_invalid, отозванная сессия под замком) — честный ответ; не дошёл — 401 края:
 			// WWW-Authenticate ставят только auth.Middleware и валидатор, хендлеры — нет
 			case rec.Code == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") != "":
@@ -317,94 +315,6 @@ func TestPendingOpsExpire(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("проба стража:\n%v\nждали:\n%v", got, want)
 	}
-}
-
-// Срок временного списка teams (план teams 1, R1): (а) каждое имя pendingTeams2 есть в контракте; (б) у операции тег
-// teams; (в) список ⊆ своего замороженного множества; (г) списки не пересекаются; (д) замороженное множество по
-// алфавиту, его SHA-256 = константа, его имена есть в контракте. Проба на подставных списках ловит каждое нарушение —
-// страж не вакуумен и после опустошения списка. pendingTeams1 (часть 1) с замороженным множеством удалён в Task 9.
-func TestPendingTeamsExpire(t *testing.T) {
-	t.Parallel()
-	spec, err := oapi.GetSpec()
-	if err != nil {
-		t.Fatal(err)
-	}
-	lists := []teamsPending{
-		{"pendingTeams2", pendingTeams2, pendingTeams2AtFreeze},
-	}
-	for _, v := range teamsPendingViolations(spec, lists...) {
-		t.Error(v)
-	}
-	for _, c := range []struct {
-		name, sha string
-		frozen    []string
-	}{
-		{"pendingTeams2AtFreeze", pendingTeams2AtFreezeSHA256, pendingTeams2AtFreeze},
-	} {
-		if !slices.IsSorted(c.frozen) {
-			t.Errorf("%s: не по алфавиту", c.name)
-		}
-		if got := frozenSHA256(c.frozen); got != c.sha {
-			t.Errorf("%s изменён (SHA-256 %s): замороженное множество правится только через контроллера плана teams "+
-				"вместе с константой SHA-256 (план teams 1, R1)", c.name, got)
-		}
-		for _, id := range c.frozen {
-			if !slices.Contains(opsIDs(spec), id) {
-				t.Errorf("%s: %s — нет в контракте", c.name, id)
-			}
-		}
-	}
-	// проба: нет в контракте, чужой тег, вне замороженного множества, имя в обоих списках — каждое ловится
-	got := teamsPendingViolations(spec,
-		teamsPending{"a", []string{"getNothing", "listCities", "createTeam", "getTeam"}, []string{"listCities", "createTeam", "getTeam"}},
-		teamsPending{"b", []string{"getTeam"}, []string{"getTeam"}})
-	want := []string{
-		"a: getNothing — нет в замороженном множестве",
-		"a: getNothing — нет в контракте",
-		"a: listCities — тег [geo], а в списках teams бывают только операции teams",
-		"getTeam — в двух списках (a, b)",
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("проба стража:\n%v\nждали:\n%v", got, want)
-	}
-}
-
-// teamsPending — временный список заглушек teams и его замороженное множество.
-type teamsPending struct {
-	name        string
-	ops, frozen []string
-}
-
-// teamsPendingViolations — нарушения срока списков заглушек teams по алфавиту.
-func teamsPendingViolations(spec *openapi3.T, lists ...teamsPending) []string {
-	tags := map[string][]string{}
-	for _, item := range spec.Paths.Map() {
-		for _, op := range item.Operations() {
-			tags[opID(op)] = op.Tags
-		}
-	}
-	var out []string
-	owner := map[string]string{}
-	for _, l := range lists {
-		for _, id := range l.ops {
-			tag, ok := tags[id]
-			switch {
-			case !ok:
-				out = append(out, l.name+": "+id+" — нет в контракте")
-			case !slices.Equal(tag, []string{"teams"}):
-				out = append(out, l.name+": "+id+" — тег ["+strings.Join(tag, ",")+"], а в списках teams бывают только операции teams")
-			}
-			if !slices.Contains(l.frozen, id) {
-				out = append(out, l.name+": "+id+" — нет в замороженном множестве")
-			}
-			if prev, ok := owner[id]; ok && prev != l.name {
-				out = append(out, id+" — в двух списках ("+prev+", "+l.name+")")
-			}
-			owner[id] = l.name
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // pendingViolations — нарушения срока списка заглушек по алфавиту.

@@ -639,7 +639,7 @@ func newAdminHandler(log *slog.Logger, pool *pgxpool.Pool, cfg config.Admin, pc 
 		Players: a.players,
 		// pitches (план pitches, Task 8–10): собран wirePitches на media-ките сервера
 		Pitches: a.pitches,
-		// teams (план teams 1, Task 10): часть 2 — 501 до плана teams-2
+		// teams (план teams 1, Task 10; запросы «капитан пропал» — план teams 2, Task 9)
 		Teams: a.teams,
 		Clock: a.deps.Clock,
 		// побудка wf-api (dev-стенд): команды оператора её не получают

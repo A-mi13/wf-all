@@ -364,9 +364,6 @@ func (a *App) acceptLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, s
 			return elsewhere()
 		}
 		a.hook(func(h *hooks) func() { return h.beforeSubmit })
-		if a.d.Identity == nil {
-			return errors.New("teams: заявка «принимает команду» без identity (Deps.Identity)")
-		}
 		appID, err := a.d.Identity.SubmitHandoverApplicationInTx(ctx, tx, tr.ToUserID, st.CityID, tr.ID, st.ID)
 		switch he, ok := errors.AsType[*intx.HandoverIneligibleError](err); {
 		case ok:

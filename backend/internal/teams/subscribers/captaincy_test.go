@@ -70,8 +70,9 @@ func apiService(t *testing.T, owner *pgxpool.Pool) teams.Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(api.Close)
-	return teams.New(teams.Deps{DB: api, Clock: clocktest.New(time.Now().UTC()), Geo: geo.New(api),
-		InviteKeys: teamstest.TestRing(t)})
+	clk := clocktest.New(time.Now().UTC())
+	return teams.New(teams.Deps{DB: api, Clock: clk, Geo: geo.New(api), InviteKeys: teamstest.TestRing(t),
+		Identity: teamstest.Identity(t, api, clk)})
 }
 
 // captain — игрок города с живым допуском капитана в нём.

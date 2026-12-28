@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"wf/backend/internal/geo"
+	"wf/backend/internal/identity/intx"
 	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/platform/testkit/clocktest"
@@ -32,6 +33,7 @@ type env struct {
 	clock *clocktest.Fake
 	city  uuid.UUID // город включённой страны XA (min_signup_age 14, совершеннолетие 18)
 	ring  *keys.Ring
+	idtx  *intx.Tx // обязательный Deps.Identity (порты условий — разрешают всё)
 }
 
 func newEnv(t *testing.T) *env {
@@ -39,6 +41,7 @@ func newEnv(t *testing.T) *env {
 	p := dbtest.NewPoolsAs(t, "api")
 	e := &env{owner: p.Owner, as: p.As, clock: clocktest.New(testNow), ring: teamstest.TestRing(t)}
 	e.city = e.seedCity(t, teamstest.City{Code: "XA", Enabled: true})
+	e.idtx = teamstest.Identity(t, e.as, e.clock)
 	return e
 }
 
@@ -47,7 +50,7 @@ func (e *env) svc() teams.Service { return e.svcWith(consentV1) }
 
 func (e *env) svcWith(c teams.ConsentText) teams.Service {
 	return teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: c, InviteKeys: e.ring,
-		WebOrigin: "https://wf.example"})
+		WebOrigin: "https://wf.example", Identity: e.idtx})
 }
 
 func (e *env) seedCity(t *testing.T, c teamstest.City) uuid.UUID {

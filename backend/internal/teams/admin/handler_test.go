@@ -31,15 +31,17 @@ type call struct {
 	staff        *auth.Staff
 	team         uuid.UUID
 	filter       teams.AdminListFilter
+	claims       teams.AdminClaimFilter
 	name, reason string
 	version      int64
 }
 
 // fakeAdmin — подставной teams.AdminService: запоминает вызов, отвечает card или err.
 type fakeAdmin struct {
-	calls []call
-	card  teams.AdminTeam
-	err   error
+	calls  []call
+	card   teams.AdminTeam
+	claims teams.AdminClaimPage
+	err    error
 }
 
 func (f *fakeAdmin) List(_ context.Context, st *auth.Staff, fl teams.AdminListFilter) (teams.AdminTeamPage, error) {
@@ -71,17 +73,19 @@ func (f *fakeAdmin) Archive(_ context.Context, st *auth.Staff, id uuid.UUID, rea
 	return f.card, f.err
 }
 
-// Запросы «капитан пропал» (план teams 2, Task 7): ручки подключает Task 9 — до него подделке хватает нулевых значений.
-func (f *fakeAdmin) ListClaims(context.Context, *auth.Staff, teams.AdminClaimFilter) (teams.AdminClaimPage, error) {
-	return teams.AdminClaimPage{}, f.err
+func (f *fakeAdmin) ListClaims(_ context.Context, st *auth.Staff, fl teams.AdminClaimFilter) (teams.AdminClaimPage, error) {
+	f.calls = append(f.calls, call{op: "claims", staff: st, claims: fl})
+	return f.claims, f.err
 }
 
-func (f *fakeAdmin) ApproveClaim(context.Context, *auth.Staff, uuid.UUID) (teams.AdminClaim, error) {
-	return teams.AdminClaim{}, f.err
+func (f *fakeAdmin) ApproveClaim(_ context.Context, st *auth.Staff, id uuid.UUID) (teams.AdminClaim, error) {
+	f.calls = append(f.calls, call{op: "approve", staff: st, team: id})
+	return f.claims.Items[0], f.err
 }
 
-func (f *fakeAdmin) RejectClaim(context.Context, *auth.Staff, uuid.UUID, string) (teams.AdminClaim, error) {
-	return teams.AdminClaim{}, f.err
+func (f *fakeAdmin) RejectClaim(_ context.Context, st *auth.Staff, id uuid.UUID, reason string) (teams.AdminClaim, error) {
+	f.calls = append(f.calls, call{op: "reject", staff: st, team: id, reason: reason})
+	return f.claims.Items[0], f.err
 }
 
 func card() teams.AdminTeam {
@@ -129,7 +133,7 @@ func wantStatus(t *testing.T, err error, status int) {
 }
 
 // TestTeamsAdminHandlerNotBuilt — нулевой хендлер — 501 на всех операциях; собранный без сотрудника — 401 без
-// вызова сервиса; часть 2 — 501 и у собранного (pendingTeams2).
+// вызова сервиса.
 func TestTeamsAdminHandlerNotBuilt(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
@@ -142,7 +146,11 @@ func TestTeamsAdminHandlerNotBuilt(t *testing.T) {
 		_, e4 := h.ForceRenameTeam(ctx, oapi.ForceRenameTeamRequestObject{TeamId: id,
 			Body: &oapi.AdminTeamForceRename{Name: "Имя", ReasonCode: "offensive", Version: 1}})
 		_, e5 := h.ArchiveTeam(ctx, oapi.ArchiveTeamRequestObject{TeamId: id, Body: body})
-		return []error{e1, e2, e3, e4, e5}
+		_, e6 := h.ListCaptaincyClaims(ctx, oapi.ListCaptaincyClaimsRequestObject{})
+		_, e7 := h.ApproveCaptaincyClaim(ctx, oapi.ApproveCaptaincyClaimRequestObject{ClaimId: id})
+		_, e8 := h.RejectCaptaincyClaim(ctx, oapi.RejectCaptaincyClaimRequestObject{ClaimId: id,
+			Body: &oapi.AdminCaptaincyClaimReject{ReasonCode: "other"}})
+		return []error{e1, e2, e3, e4, e5, e6, e7, e8}
 	}
 	ctx, _ := asStaff()
 	for _, err := range ops(&teamsadmin.Handler{}, ctx) {
@@ -155,13 +163,6 @@ func TestTeamsAdminHandlerNotBuilt(t *testing.T) {
 	if len(fake.calls) != 0 {
 		t.Fatalf("сервис вызван без сотрудника: %v", fake.calls)
 	}
-	h := teamsadmin.New(fake)
-	_, err := h.ListCaptaincyClaims(ctx, oapi.ListCaptaincyClaimsRequestObject{})
-	wantStatus(t, err, http.StatusNotImplemented)
-	_, err = h.ApproveCaptaincyClaim(ctx, oapi.ApproveCaptaincyClaimRequestObject{})
-	wantStatus(t, err, http.StatusNotImplemented)
-	_, err = h.RejectCaptaincyClaim(ctx, oapi.RejectCaptaincyClaimRequestObject{})
-	wantStatus(t, err, http.StatusNotImplemented)
 }
 
 // TestTeamsAdminHandlerCard — карточка: поля контракта ровно (без birth_date и age), скрытый член — hidden, цвета,

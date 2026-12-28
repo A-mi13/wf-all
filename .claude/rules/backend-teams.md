@@ -172,10 +172,10 @@ paths:
 
 ## HTTP (Task 9)
 
-- **Ручки** — `teams/httpapi` (`teams.go`, `members.go`, `links.go`, `requests.go`) на `teams.Service`, без логики домена:
+- **Ручки** — `teams/httpapi` (`teams.go`, `members.go`, `links.go`, `requests.go`, `captaincy.go`, `city.go`) на `teams.Service`, без логики домена:
   тело → вход сервиса (R4: `null` — `nil`, очистить), ответ → схема (`Details=false` — без позиции, номера и даты;
   срезы — `[]`, не `null`), ошибки сервиса — как есть (коды и 422 по полю переводит `clientError` корня). Нулевой
-  `Handler` — 501 на все 43; часть 2 — 501 и у настоящего до плана teams-2 (`pendingTeams2`; `pendingTeams1` удалён).
+  `Handler` — 501 на все 43; временных списков заглушек нет (`TestNoStubOperations` строгий).
 - **Статусы и заголовки.** `TeamJoinOutcome` (`inviteToTeam`, `joinTeamByInvite`, `requestToJoinTeam`) — `201`, если
   `Created`, иначе `200` (Р55); `createTeam` — `201` и `Location` (повтор по ключу отдаёт его же — `savedHeaders`);
   `Cache-Control: private, no-store` у каждого ответа с телом, `no-store` — у `issueTeamInviteLink`/`getTeamInviteLink`
@@ -198,8 +198,8 @@ paths:
   (`admin.go`, `adminError`: `app.ErrForbidden` → 403 `auth.forbidden`, `ErrBadQuery` → 400 `query.q`, прочее —
   `clientError`); сценарии — `internal/app/{admin_read,admin_decide}.go` (`app.Admin` без кольца ссылок: код сотруднику
   не нужен); SQL — `queries/admin.sql` (код ссылки не выбирается никогда: роль `admin` видит у `team_invite_links` только
-  `team_id, mode, created_at, expires_at, revoked_at`, R22); ручки — `teams/admin` (`New(svc)`, нулевой — 501, часть 2 —
-  501 всегда до плана teams-2, `pendingTeams2`); сборка — `cmd/admin-api` `assemble` (`assembly.teams`, `Options.Teams`).
+  `team_id, mode, created_at, expires_at, revoked_at`, R22); ручки — `teams/admin` (`New(svc)`, нулевой — 501;
+  запросы «капитан пропал» — `claims.go`); сборка — `cmd/admin-api` `assemble` (`assembly.teams`, `Options.Teams`).
 - **Права.** Чтение — `teams.teams.read`, решения — `teams.teams.moderate`; права нет вовсе или сессия не active — 403;
   модератор чужого города — `404 teams.not_found` (карточка и решения; проверка под замком — раньше версии и U5);
   фильтр чужого города в таблице — пустая страница; `can_moderate` — `Grant(moderate) != Deny`.
@@ -260,8 +260,8 @@ paths:
   `Identity.SubmitHandoverApplicationInTx` (город команды): `ErrAlreadyPermitted` — снова `candidacy` и завершение,
   `*intx.HandoverIneligibleError` — его причины и `available_at`, `ErrUserNotFound`/`ErrUserDeleted` —
   `transfer_closed`; `23505 captaincy_transfers_application_idx` (уникальный, одна живая передача на заявку) —
-  `captain_elsewhere_in_city`. `Deps.Identity` до сборки `cmd/api` (Task 9) может быть nil — принятие без допуска тогда
-  отвечает 500.
+  `captain_elsewhere_in_city`. `Deps.Identity` обязателен: `teams.New` без него — паника (`TestNewWithoutIdentityPanics`);
+  в тестах модуля — `teamstest.Identity` (порты разрешают всё).
 - **Одна точка смены капитана** — `completeTransferLocked` (`complete.go`, функция пакета): вице-принимающий снят →
   `SetCaptain` (`away_since` и пауза `captain_away` снимаются; `23505 teams_one_per_captain_per_city` —
   `errCaptainElsewhere`) → удалённый прежний капитан — `left/account_deleted` (журнал его согласий здесь не трогается:
@@ -364,6 +364,8 @@ paths:
   нет ответа на команду или её замок не взят (капитаном стал после чтения набора) — `needs_choices`; лишний или
   повторный — 422; вице нет или `candidacy` с причинами (не член, скрыт, забанен, без допуска, капитан в городе) и 23505
   при записи — `choice_unavailable`.
+- **Превью.** `vice: null` — вице нет или он в периоде удаления (`hidden`: в составе его не видит никто, Р48);
+  забаненный вице остаётся с `available: false`.
 - **Действия.** `stay_remote` — ничего; `pause` — `away_since = now` и `recomputeLocked`; `transfer_to_vice` —
   `cancelTransfersOfTeam` и `completeTransferLocked` с передачей без id (`tr.ID = uuid.Nil`: строки нет, закрывать и
   публиковать `transfer_decided` нечего), `via = city_change`, без строки журнала согласий (Р43).
@@ -374,3 +376,25 @@ paths:
 - **Команд в текущем городе не больше одной** (`teams_one_per_captain_per_city`), список — форма контракта; тесты на двух
   командах снимают индекс в своём клоне (`allowTwoTeams`). Стражи — `TestPreviewCityChange`, `TestChangeCity*`
   (`internal/app`), `TestCityChangeClientErrors` (корень).
+
+## HTTP части 2 (план 2, Task 9)
+
+- **`changeMyCity` → `Me`** (R20): `teamshttp.New(svc, me)`, `MeSource` — ручка `getMe` identity того же процесса; `Me`
+  читается **после** коммита смены (до — старый город), при отказе не читается. Без сервиса или `MeSource` — паника
+  сборки. Чтение — на ctx без отмены со сроком 5 с: обрыв запроса после коммита ответа не теряет
+  (`TestChangeMyCityAnswersAfterCancel`). Сбой самого чтения `Me` — его ошибка при уже сменённом городе; повтор с тем
+  же ключом — `409 replay_unavailable`.
+- **Ответ решений админки** (`moderate`, `decideClaim`) — то же чтение после коммита без отмены, `rereadTimeout`
+  (`TestTeamsDecisionAnswersAfterCancel`, `internal/httpapi/admin`).
+- **Сборка** — `cmd/api` `newTeams`: `identity/intx` на том же пуле, клиенте River (`run` создаёт его один раз — и для
+  `buildIdentity`) и `captainChecks()`, что у ручек identity (`TestCaptainChecksProdBuild`); отказ `intx.New` — отказ
+  старта. `internal/httpapi/public` импортировать `identity/intx` не может (archtest): там сервис настоящий, кроме
+  `ChangeCity` (`nostubTeams`).
+- **Коды.** Причину вне перечисления (`claimTeamCaptaincy`, `rejectCaptaincyClaim`) и ответ вне списка
+  (`changeMyCity`, поле `body.captaincy_choices.0.choice`) отвергает валидатор — `400`; `422` сервиса до клиента не
+  доходит. Пустой `captaincy_choices` у капитана — `409 needs_choices`, у не капитана — `200`. Аккаунт удалён, а сессия
+  ещё в кэше — `401` сценария; забаненный вице с сессией в кэше — `403 forbidden_role`.
+- **Стражи** — `TestTeamsCaptaincyHTTP` (каждый код `x-error-codes` десяти операций получен на настоящем сервисе),
+  `TestChangeMyCityReturnsMe`, `TestTeamsAbsentViceHTTP`, `TestTeamsCaptaincyIdempotent`, `TestTeamsCaptaincyFullFlow`
+  (`cmd/api`), `TestAdminClaimsHTTP` (`internal/httpapi/admin`), `TestAdminClaimsWired`, `TestAdminArchiveClosesHandover`
+  (`cmd/admin-api`).

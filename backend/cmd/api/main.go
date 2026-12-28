@@ -23,6 +23,7 @@ import (
 	"wf/backend/internal/httpapi/public"
 	"wf/backend/internal/identity"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	"wf/backend/internal/identity/intx"
 	"wf/backend/internal/pitches"
 	pitcheshttp "wf/backend/internal/pitches/httpapi"
 	"wf/backend/internal/platform/appversion"
@@ -143,10 +144,20 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 		limiter := ratelimit.NewPG(pool, clock.System, ratelimit.Players)
 		// один справочник городов на сборку: geo-ручки, identity, карточки players, поля pitches и команды teams
 		g := geo.New(pool)
+		// клиент River только для вставки (письма identity в транзакции действия): один у identity и у её операций в
+		// транзакциях teams
+		ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
+		if err != nil {
+			return nil, err
+		}
 		idh, err := buildIdentity(log, pool, identity.Deps{Clock: clock.System, Secrets: secrets, Devices: devices,
 			Limiter: limiter, LimiterTx: func(tx pgx.Tx) ratelimit.Limiter { return ratelimit.NewPG(tx, clock.System, ratelimit.Players) },
 			Human: pow, Geo: g, Flags: flags.NewStore(pool), IPGeo: loc, Legal: legal,
-			Tokens: tokens, TOTPIssuer: cfg.Identity.TOTPIssuer, CaptainChecks: captainChecks()})
+			Tokens: tokens, TOTPIssuer: cfg.Identity.TOTPIssuer, CaptainChecks: captainChecks(), River: ins})
+		if err != nil {
+			return nil, err
+		}
+		th, err := newTeams(log, pool, clock.System, g, captainConsent, webOrigin, inviteKeys, ins, idh)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +174,7 @@ func run(ctx context.Context, environ []string, logOut io.Writer) error {
 			Identity:       idh,
 			Players:        newPlayers(pool, clock.System, g, consent, webOrigin),
 			Pitches:        newPitches(pool, clock.System, g, mk),
-			Teams:          newTeams(log, pool, clock.System, g, captainConsent, webOrigin, inviteKeys),
+			Teams:          th,
 			WellKnown:      wellKnown,
 			// загрузчик identity (статус, отзыв, сроки, ограничения, допуски) под кэшем 5 с: отзыв действует ≤ 5 с
 			Sessions:    auth.NewCachedLoader(identity.NewSessionLoader(pool, clock.System), 5*time.Second, clock.System, 100_000),
@@ -219,12 +230,18 @@ func newPlayers(pool *pgxpool.Pool, clk clock.Clock, g geo.Service, consent play
 
 // newTeams — ручки teams на пуле api (спека teams §6.2): тот же справочник городов, origin веба — для готовой ссылки
 // приглашения (тот же API_WEB_PUBLIC_ORIGIN, что у карточки игрока), кольцо кодов ссылок, журнал api — ошибки ключа
-// ссылки (team_id, key_id). Подписчик удаления аккаунта у встроенного воркера — через workerhost, здесь не нужен.
+// ссылки (team_id, key_id). Операции identity в транзакциях teams (заявка «принимает команду», смена города) — intx на
+// том же пуле, клиенте River ins и тех же портах условий (captainChecks), что у ручек identity; me — эти ручки
+// (ответ changeMyCity). Подписчики и сверка teams у встроенного воркера — через workerhost, здесь не нужны.
 func newTeams(log *slog.Logger, pool *pgxpool.Pool, clk clock.Clock, g geo.Service, consent teams.ConsentText,
-	webOrigin string, ring *keys.Ring,
-) teamshttp.Handler {
+	webOrigin string, ring *keys.Ring, ins *river.Client[pgx.Tx], me teamshttp.MeSource,
+) (teamshttp.Handler, error) {
+	idtx, err := intx.New(intx.Deps{Pool: pool, Clock: clk, Geo: g, River: ins, Log: log, CaptainChecks: captainChecks()})
+	if err != nil {
+		return teamshttp.Handler{}, err
+	}
 	return teamshttp.New(teams.New(teams.Deps{DB: pool, Clock: clk, Geo: g, Consent: consent, WebOrigin: webOrigin,
-		InviteKeys: ring, Log: log}))
+		InviteKeys: ring, Log: log, Identity: idtx}), me), nil
 }
 
 // newPitches — ручки pitches на пуле api (спека pitches §6.2): тот же справочник городов, что у geo-ручек и players,
@@ -235,8 +252,8 @@ func newPitches(pool *pgxpool.Pool, clk clock.Clock, g geo.Service, mk mediaKit)
 }
 
 // buildIdentity — ручки identity на пуле api (план I-2, Task 8): хэшер argon2id под семафором по числу ядер (R13),
-// оценка риска на лимитере игроков, клиент River только для вставки (письма в транзакции действия), аттестация и
-// внешние провайдеры выключены до I-3 (R2, R4). Остальное — d вызывающего.
+// оценка риска на лимитере игроков, аттестация и внешние провайдеры выключены до I-3 (R2, R4). Остальное, включая
+// клиент River только для вставки, — d вызывающего.
 func buildIdentity(log *slog.Logger, pool *pgxpool.Pool, d identity.Deps) (identityhttp.Handler, error) {
 	hasher, err := password.NewHasher(password.DefaultParams(), max(1, runtime.GOMAXPROCS(0)))
 	if err != nil {
@@ -246,11 +263,7 @@ func buildIdentity(log *slog.Logger, pool *pgxpool.Pool, d identity.Deps) (ident
 	if err != nil {
 		return identityhttp.Handler{}, err
 	}
-	ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
-	if err != nil {
-		return identityhttp.Handler{}, err
-	}
-	d.Pool, d.Hasher, d.Risk, d.River, d.Log = pool, hasher, assessor, ins, log
+	d.Pool, d.Hasher, d.Risk, d.Log = pool, hasher, assessor, log
 	d.Attestor, d.Providers = identity.AttestOff{}, identity.NoProviders{}
 	return identityhttp.New(d)
 }

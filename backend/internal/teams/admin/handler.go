@@ -1,18 +1,15 @@
 // Package admin — ручки модуля teams в админке (тег teams контракта admin, спека teams §7.2): список и карточка
-// команды, очистка описания, принудительное переименование, архив (часть 1); запросы «капитан пропал» (часть 2, план
-// teams-2). Handler встраивается в internal/httpapi/admin.Server указателем: тег операции = модуль-реализатор
+// команды, очистка описания, принудительное переименование, архив, запросы «капитан пропал». Handler встраивается в internal/httpapi/admin.Server указателем: тег операции = модуль-реализатор
 // (apitest.TagViolations).
 //
 // Нулевое значение Handler — заглушка: каждая операция отвечает 501 http.not_implemented (тесты конвейера). Собранный
-// New — на teams.AdminService (план teams 1, Task 10): чтения — read.go, решения модератора — decide.go. Операции
-// части 2 отвечают 501 всегда (pendingTeams2, R1) — до плана teams-2.
+// New — на teams.AdminService: чтения — read.go, решения модератора — decide.go, запросы капитанства — claims.go.
 package admin
 
 import (
 	"context"
 	"net/http"
 
-	"wf/backend/internal/httpapi/admin/oapi"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/teams"
@@ -49,18 +46,4 @@ func (h *Handler) staff(ctx context.Context) (*auth.Staff, error) {
 		return nil, errUnauthenticated
 	}
 	return st, nil
-}
-
-// --- часть 2 (план teams-2; до него — 501 и у собранного хендлера) ---
-
-func (h *Handler) ListCaptaincyClaims(context.Context, oapi.ListCaptaincyClaimsRequestObject) (oapi.ListCaptaincyClaimsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h *Handler) ApproveCaptaincyClaim(context.Context, oapi.ApproveCaptaincyClaimRequestObject) (oapi.ApproveCaptaincyClaimResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h *Handler) RejectCaptaincyClaim(context.Context, oapi.RejectCaptaincyClaimRequestObject) (oapi.RejectCaptaincyClaimResponseObject, error) {
-	return nil, errNotImplemented
 }

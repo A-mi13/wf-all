@@ -210,13 +210,16 @@ type Deps struct {
 	WebOrigin  string
 	InviteKeys *keys.Ring
 	Log        *slog.Logger
-	// Identity — операции identity в транзакции teams (заявка «принимает команду», R10): intx.New с портами
-	// CaptainChecks. Сборку cmd/api подключает Task 9; до неё nil — принятие передачи без допуска отвечает 500.
+	// Identity — операции identity в транзакции teams (заявка «принимает команду», R10; смена города, R19): intx.New с
+	// портами CaptainChecks процесса; обязателен.
 	Identity *intx.Tx
 }
 
-// New — сервис; без пула, часов, geo или кольца кодов ссылок — паника (ошибка сборки).
+// New — сервис; без пула, часов, geo, кольца кодов ссылок или Identity — паника (ошибка сборки).
 func New(d Deps) Service {
+	if d.Identity == nil {
+		panic("teams: New без операций identity (Deps.Identity)")
+	}
 	return &service{a: app.New(app.Deps{DB: d.DB, Clock: d.Clock, Geo: d.Geo, Consent: d.Consent,
 		WebOrigin: d.WebOrigin, InviteKeys: d.InviteKeys, Log: d.Log, Identity: d.Identity})}
 }

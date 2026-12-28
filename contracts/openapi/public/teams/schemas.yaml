@@ -1474,7 +1474,7 @@ CityChangeTeam:
     vice:
       type: object
       nullable: true
-      description: Вице команды; null — вице нет
+      description: Вице команды; null — вице нет или он в периоде удаления
       allOf:
         - $ref: '../root.yaml#/components/schemas/CityChangeVice'
 CityChangePreview:

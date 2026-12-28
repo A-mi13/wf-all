@@ -76,8 +76,8 @@ type Deps struct {
 	WebOrigin  string
 	InviteKeys *keys.Ring
 	Log        *slog.Logger
-	// Identity — операции identity в транзакции teams (заявка «принимает команду», план 2, R10); nil — принятие
-	// передачи без допуска отказывает ошибкой (сборка cmd/api подключает его в Task 9).
+	// Identity — операции identity в транзакции teams (заявка «принимает команду», R10; смена города, R19) для
+	// сценариев игрока; наличие проверяет teams.New. У NewAdmin — nil: сценарии сотрудника его не зовут.
 	Identity *intx.Tx
 }
 

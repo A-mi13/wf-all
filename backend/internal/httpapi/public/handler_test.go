@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -65,10 +66,11 @@ func testOptions(t *testing.T) public.Options {
 	pool := dbtest.NewPool(t)
 	g := &fakeGeo{}
 	tokens := token.NewIssuer(k, clock.System)
+	idh := liveIdentity(t, pool, tokens)
 	return public.Options{
 		DB:          pool,
 		Tokens:      tokens,
-		Identity:    liveIdentity(t, pool, tokens),
+		Identity:    idh,
 		Sessions:    auth.NoSessions,
 		Limiter:     ratelimit.Unlimited,
 		RateRules:   ratelimit.DefaultRules(),
@@ -78,10 +80,24 @@ func testOptions(t *testing.T) public.Options {
 		Players: playershttp.New(players.New(players.Deps{DB: pool, Clock: clock.System, Geo: g})),
 		// pitches — подделка сервиса (настоящий собирается только в cmd/api: archtest, pitches_http_test.go)
 		Pitches: nostubPitchesHandler,
-		// teams — настоящие ручки на подделке geo (как players); сквозные тесты на сборке процесса — cmd/api/teams_test.go
-		Teams: teamshttp.New(teams.New(teams.Deps{DB: pool, Clock: clock.System, Geo: g, InviteKeys: inviteRing(t)})),
+		// teams — настоящие ручки на подделке geo (как players), кроме смены города (nostubTeams); сквозные тесты на
+		// сборке процесса — cmd/api/teams_test.go, teams_captaincy_test.go
+		Teams: teamshttp.New(nostubTeams{teams.New(teams.Deps{DB: pool, Clock: clock.System, Geo: g, InviteKeys: inviteRing(t),
+			Identity: newOf(teams.Deps{}.Identity)})}, idh),
 	}
 }
+
+// nostubTeams — настоящий сервис teams, у которого подменена только смена города: операции identity в его транзакции
+// (identity/intx) сборке internal/httpapi archtest импортировать не даёт — Deps.Identity здесь пустой, и ChangeCity на
+// нём упала бы паникой. Смена города на настоящей сборке — TestTeamsCaptaincyHTTP, TestChangeMyCityReturnsMe (cmd/api).
+type nostubTeams struct{ teams.Service }
+
+func (nostubTeams) ChangeCity(context.Context, uuid.UUID, uuid.UUID, []teams.CityChoice) error {
+	return teams.ErrCityChangeNeedsChoices
+}
+
+// newOf — пустое значение типа указателя, пакет которого здесь импортировать нельзя.
+func newOf[T any](*T) *T { return new(T) }
 
 // inviteRing — кольцо кодов ссылок teams из одного случайного ключа (teams.New без кольца паникует).
 func inviteRing(t *testing.T) *keys.Ring {

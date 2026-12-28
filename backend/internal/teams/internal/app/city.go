@@ -36,7 +36,8 @@ const (
 	fieldCaptaincyChoices = "captaincy_choices"
 )
 
-// CityChangeTeam — команда, где игрок капитан в текущем городе (схема CityChangeTeam); Vice nil — вице нет.
+// CityChangeTeam — команда, где игрок капитан в текущем городе (схема CityChangeTeam); Vice nil — вице нет или он в
+// периоде удаления (Р48: в составе его не видит никто).
 type CityChangeTeam struct {
 	TeamID uuid.UUID
 	Name   string
@@ -87,11 +88,17 @@ func (a *App) PreviewCityChange(ctx context.Context, userID, cityID uuid.UUID, l
 		}
 		tm := CityChangeTeam{TeamID: teamID, Name: st.Name}
 		if st.ViceCaptainID != nil {
-			ok, err := viceAvailable(ctx, q, st)
+			vice, err := q.UserFacts(ctx, *st.ViceCaptainID)
 			if err != nil {
-				return CityChangePreview{}, err
+				return CityChangePreview{}, fmt.Errorf("teams: вице: %w", err)
 			}
-			tm.Vice = &CityChangeVice{UserID: *st.ViceCaptainID, Available: ok}
+			if !vice.Hidden {
+				ok, err := viceAvailable(ctx, q, st)
+				if err != nil {
+					return CityChangePreview{}, err
+				}
+				tm.Vice = &CityChangeVice{UserID: *st.ViceCaptainID, Available: ok}
+			}
 		}
 		out.CaptainOf = append(out.CaptainOf, tm)
 	}
@@ -108,9 +115,6 @@ func (a *App) PreviewCityChange(ctx context.Context, userID, cityID uuid.UUID, l
 func (a *App) ChangeCity(ctx context.Context, userID, cityID uuid.UUID, choices []CityChoice) error {
 	if err := a.targetCity(ctx, cityID, ""); err != nil {
 		return err
-	}
-	if a.d.Identity == nil {
-		return errors.New("teams: смена города без identity (Deps.Identity)")
 	}
 	now := a.d.Clock.Now()
 	return db.InTx(ctx, a.d.DB, func(ctx context.Context, tx pgx.Tx) error {

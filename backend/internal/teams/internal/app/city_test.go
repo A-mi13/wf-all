@@ -123,7 +123,8 @@ func TestPreviewCityChange(t *testing.T) {
 		}
 	}
 
-	// вице с допуском, но: капитан другой команды города, скрыт, забанен — недоступен; вице нет — nil
+	// вице с допуском, но: капитан другой команды города, забанен — недоступен; скрыт (период удаления, Р48: в составе его
+	// не видит никто) или вице нет — nil
 	busy, hidden, banned := e.user("pv_busy", true), e.user("pv_hidden", true), e.user("pv_banned", true)
 	e.team(teamstest.Team{CaptainID: busy})
 	if err := teamstest.SetStatus(ctx, e.owner, hidden, "pending_deletion"); err != nil {
@@ -141,7 +142,8 @@ func TestPreviewCityChange(t *testing.T) {
 		if err != nil || len(got.CaptainOf) != 1 {
 			t.Fatalf("случай %d: %+v %v", i, got, err)
 		}
-		if vc := got.CaptainOf[0].Vice; v == uuid.Nil && vc != nil || v != uuid.Nil && (vc == nil || vc.UserID != v || vc.Available) {
+		none := v == uuid.Nil || v == hidden
+		if vc := got.CaptainOf[0].Vice; none && vc != nil || !none && (vc == nil || vc.UserID != v || vc.Available) {
 			t.Fatalf("случай %d: вице %+v", i, vc)
 		}
 	}
