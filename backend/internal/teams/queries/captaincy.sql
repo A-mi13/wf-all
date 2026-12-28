@@ -57,3 +57,21 @@ UPDATE teams
        updated_at   = sqlc.arg(now)::timestamptz
  WHERE id = @id
 RETURNING version;
+
+-- name: CityChangeTeams :many
+-- команды, замки которых берёт смена города (R19, решение 28.12), по возрастанию id: неархивные, где игрок капитан в
+-- своём текущем городе, и неархивные с передачей awaiting_permit к нему (в любом городе — гонка с ClearHandoverInTx)
+SELECT t.id
+  FROM identity_read_users u
+  JOIN teams t ON t.captain_id = u.id AND t.city_id = u.city_id
+ WHERE u.id = @user_id AND t.status <> 'archived'
+ UNION
+SELECT t.id
+  FROM captaincy_transfers tr
+  JOIN teams t ON t.id = tr.team_id
+ WHERE tr.to_user_id = @user_id AND tr.status = 'awaiting_permit' AND t.status <> 'archived'
+ ORDER BY id;
+
+-- name: SetAway :exec
+-- ответ pause при смене города (Р44): флаг «пропал»; статус, версию и событие пишет пересчёт (recomputeLocked)
+UPDATE teams SET away_since = sqlc.arg(now)::timestamptz, updated_at = sqlc.arg(now)::timestamptz WHERE id = @id;

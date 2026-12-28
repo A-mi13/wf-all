@@ -903,6 +903,15 @@ func (s stubService) Resume(ctx context.Context, _, _ uuid.UUID, _ string) (team
 	return teams.Team{}, s.done(ctx)
 }
 
+// Смена города (план teams 2, Task 8): ручки подключает Task 9.
+func (s stubService) PreviewCityChange(context.Context, uuid.UUID, uuid.UUID, string) (teams.CityChangePreview, error) {
+	return teams.CityChangePreview{}, s.err
+}
+
+func (s stubService) ChangeCity(ctx context.Context, _, _ uuid.UUID, _ []teams.CityChoice) error {
+	return s.done(ctx)
+}
+
 // stubRequest — запрос операции с токеном tok (кроме превью) и новым Idempotency-Key у мутации.
 func stubRequest(op teamsOp, tok string) *http.Request {
 	r := pitchesRequest(op.method, op.path, op.body, tok)

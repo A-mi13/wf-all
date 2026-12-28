@@ -93,6 +93,8 @@ type hooks struct {
 	beforeSubmit func()
 	// beforeComplete — завершение передачи: кандидатура проверена, captain_id ещё не записан
 	beforeComplete func()
+	// beforeCityLocks — смена города: набор команд прочитан, их замки ещё не взяты
+	beforeCityLocks func()
 }
 
 func (a *App) hook(f func(*hooks) func()) {

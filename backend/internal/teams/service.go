@@ -67,11 +67,23 @@ type (
 	// ClaimInput — тело claimTeamCaptaincy (Task 7): код причины TeamCaptaincyClaimReason, Visibility nil — выбор о
 	// нике не прислан (его спросит принятие передачи).
 	ClaimInput = app.ClaimInput
+	// Смена города (Task 8; схемы CityChangePreview, CityChangeTeam, CityChangeVice, CityChangeChoice).
+	CityChangePreview = app.CityChangePreview
+	CityChangeTeam    = app.CityChangeTeam
+	CityChangeVice    = app.CityChangeVice
+	CityChoice        = app.CityChoice
 	// Settings, Format, Color, Role — формы домена в подписях Service (подделки сервиса в тестах сборок).
 	Settings = domain.Settings
 	Format   = domain.Format
 	Color    = domain.Color
 	Role     = domain.Role
+)
+
+// Ответы по команде при смене города (TeamCaptaincyChoice).
+const (
+	ChoiceStayRemote     = app.ChoiceStayRemote
+	ChoiceTransferToVice = app.ChoiceTransferToVice
+	ChoicePause          = app.ChoicePause
 )
 
 // Service — сценарии игрока над командами (спека §3.1–§3.9, §3.13). Ошибки — *httpx.Error (ErrNotFound и др.; правило
@@ -175,6 +187,16 @@ type Service interface {
 	// Resume — капитан снимает паузу «пропал» (captain_away); статус — пересчётом, другая пауза остаётся; флага нет —
 	// карточка без записи.
 	Resume(ctx context.Context, actorID, teamID uuid.UUID, locale string) (Team, error)
+
+	// Смена города (план 2, Task 8; спека §3.14, R19).
+
+	// PreviewCityChange — команды, где игрок капитан в текущем городе (по ним ChangeCity ждёт ответ), и может ли вице
+	// стать капитаном; тот же город — пусто; город не виден — CityFieldError query.city_id.
+	PreviewCityChange(ctx context.Context, userID, cityID uuid.UUID, locale string) (CityChangePreview, error)
+	// ChangeCity — новый город игрока и ответы по его командам, всё или ничего; тот же город — без записи и ответов.
+	// Ответов не на все команды — ErrCityChangeNeedsChoices; вице не может стать капитаном — ErrChoiceUnavailable;
+	// город не виден — CityFieldError body.city_id, лишний или повторный team_id — body.captaincy_choices.
+	ChangeCity(ctx context.Context, userID, cityID uuid.UUID, choices []CityChoice) error
 }
 
 // Deps — зависимости сервиса (cmd/api). Consent — разобранный API_TEAMS_CAPTAIN_CONSENT (ParseConsent), WebOrigin —
@@ -232,6 +254,11 @@ var (
 	// «Капитан пропал» (Task 7): нет основания — ClaimNotAllowedError (available_at).
 	ErrClaimExists     = httpx.NewError(http.StatusConflict, CodeClaimExists)
 	ErrClaimNotAllowed = httpx.NewError(http.StatusConflict, CodeClaimNotAllowed)
+	// Смена города (Task 8).
+	ErrCityChangeNeedsChoices = httpx.NewError(http.StatusConflict, CodeCityChangeNeedsChoices)
+	ErrChoiceUnavailable      = httpx.NewError(http.StatusConflict, CodeChoiceUnavailable)
+	// errUserGone — аккаунт удалён, а сессия ещё пропущена: 401, как у операций identity.
+	errUserGone = httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthenticated)
 )
 
 // codeErrors — сигнальная ошибка сценария → ответ клиенту.
@@ -264,6 +291,9 @@ var codeErrors = []struct {
 	{app.ErrTransferExists, ErrTransferExists},
 	{app.ErrTransferClosed, ErrTransferClosed},
 	{app.ErrClaimExists, ErrClaimExists},
+	{app.ErrCityChangeNeedsChoices, ErrCityChangeNeedsChoices},
+	{app.ErrChoiceUnavailable, ErrChoiceUnavailable},
+	{app.ErrUserGone, errUserGone},
 }
 
 type service struct{ a *app.App }
@@ -481,6 +511,10 @@ func clientError(err error) error {
 // fieldProblem — 422 validation.failed по полю (у httpx.NewFieldError всегда 400): правило поля сверх схемы контракта.
 type fieldProblem struct{ field, rule string }
 
+// CityFieldError — 422 смены города: query.city_id, body.city_id (города нет, страна выключена — enum) или
+// body.captaincy_choices (лишний или повторный team_id — conflict, ответ вне списка — enum).
+type CityFieldError = fieldProblem
+
 func (e fieldProblem) Error() string {
 	return "httpx: " + httpx.CodeValidationFailed + ": " + e.field + " " + e.rule
 }
@@ -566,6 +600,18 @@ func (s *service) WithdrawClaim(ctx context.Context, userID, claimID uuid.UUID) 
 func (s *service) Resume(ctx context.Context, actorID, teamID uuid.UUID, locale string) (Team, error) {
 	out, err := s.a.Resume(ctx, actorID, teamID, locale)
 	return out, clientError(err)
+}
+
+func (s *service) PreviewCityChange(ctx context.Context, userID, cityID uuid.UUID, locale string) (CityChangePreview, error) {
+	out, err := s.a.PreviewCityChange(ctx, userID, cityID, locale)
+	if fe, ok := errors.AsType[*domain.FieldError](err); ok {
+		return out, fieldProblem{field: "query." + fe.Field, rule: fe.Rule}
+	}
+	return out, clientError(err)
+}
+
+func (s *service) ChangeCity(ctx context.Context, userID, cityID uuid.UUID, choices []CityChoice) error {
+	return clientError(s.a.ChangeCity(ctx, userID, cityID, choices))
 }
 
 // ClaimNotAllowedError — основания «капитан пропал» нет (409 teams.claim_not_allowed, R16): AvailableAt — начало суток

@@ -25,7 +25,8 @@ const (
 // errCaptainElsewhere) → прежний капитан удалён — его членство left/account_deleted, teams.member_left (журнал его
 // согласий стирает подписчик user_deleted — у api нет DELETE) → передача accepted → выбор о нике из передачи — строка журнала (source transfer или claim) →
 // открытый запрос «пропал» — withdrawn/captain_changed → teams.captain_changed {from, to, via} → пересчёт статуса
-// (R13). via: transfer | city_change. Функция пакета, не метод App (ревью плана I1).
+// (R13). via: transfer | city_change. tr.ID = uuid.Nil — строки передачи нет (transfer_to_vice при смене города): закрывать
+// и публиковать transfer_decided нечего. Функция пакета, не метод App (ревью плана I1).
 func completeTransferLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, st teamsdb.TeamStateRow,
 	tr teamsdb.CaptaincyTransfer, now time.Time, via string,
 ) error {
@@ -60,9 +61,11 @@ func completeTransferLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, 
 			}
 		}
 	}
-	if _, err := q.CloseTransfer(ctx, teamsdb.CloseTransferParams{Status: TransferAccepted, Now: now,
-		ID: tr.ID}); err != nil {
-		return fmt.Errorf("teams: передача принята: %w", err)
+	if tr.ID != uuid.Nil {
+		if _, err := q.CloseTransfer(ctx, teamsdb.CloseTransferParams{Status: TransferAccepted, Now: now,
+			ID: tr.ID}); err != nil {
+			return fmt.Errorf("teams: передача принята: %w", err)
+		}
 	}
 	if tr.ConsentVisible != nil && tr.ConsentVersion != nil && tr.ConsentLocale != nil {
 		source := consentSourceTransfer
@@ -75,8 +78,10 @@ func completeTransferLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, 
 			return fmt.Errorf("teams: согласие нового капитана: %w", err)
 		}
 	}
-	if _, err := events.Publish(ctx, TransferDecided(ref, tr.ID, TransferAccepted, nil)); err != nil {
-		return err
+	if tr.ID != uuid.Nil {
+		if _, err := events.Publish(ctx, TransferDecided(ref, tr.ID, TransferAccepted, nil)); err != nil {
+			return err
+		}
 	}
 	claims, err := q.OpenClaimsOfTeam(ctx, st.ID)
 	if err != nil {
@@ -148,7 +153,22 @@ func closeAllCaptaincy(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, ref T
 	closeReason string,
 ) error {
 	st := teamsdb.TeamStateRow{ID: ref.ID, CityID: ref.CityID, Version: ref.Version}
-	trs, err := q.OpenTransfersOfTeam(ctx, ref.ID)
+	if err := cancelTransfersOfTeam(ctx, tx, q, st, now); err != nil {
+		return err
+	}
+	claims, err := q.OpenClaimsOfTeam(ctx, ref.ID)
+	if err != nil {
+		return fmt.Errorf("teams: запросы команды: %w", err)
+	}
+	return withdrawClaims(ctx, q, ref, claims, closeReason, now)
+}
+
+// cancelTransfersOfTeam — все открытые передачи команды st под её замком — cancelled (просроченная — expired; у
+// awaiting_permit снята пометка заявки): роспуск, архив, transfer_to_vice при смене города.
+func cancelTransfersOfTeam(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, st teamsdb.TeamStateRow,
+	now time.Time,
+) error {
+	trs, err := q.OpenTransfersOfTeam(ctx, st.ID)
 	if err != nil {
 		return fmt.Errorf("teams: передачи команды: %w", err)
 	}
@@ -159,9 +179,5 @@ func closeAllCaptaincy(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, ref T
 			return err
 		}
 	}
-	claims, err := q.OpenClaimsOfTeam(ctx, ref.ID)
-	if err != nil {
-		return fmt.Errorf("teams: запросы команды: %w", err)
-	}
-	return withdrawClaims(ctx, q, ref, claims, closeReason, now)
+	return nil
 }

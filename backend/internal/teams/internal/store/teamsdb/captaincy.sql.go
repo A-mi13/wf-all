@@ -118,6 +118,56 @@ func (q *Queries) CaptainFacts(ctx context.Context, teamID uuid.UUID) (CaptainFa
 	return i, err
 }
 
+const cityChangeTeams = `-- name: CityChangeTeams :many
+SELECT t.id
+  FROM identity_read_users u
+  JOIN teams t ON t.captain_id = u.id AND t.city_id = u.city_id
+ WHERE u.id = $1 AND t.status <> 'archived'
+ UNION
+SELECT t.id
+  FROM captaincy_transfers tr
+  JOIN teams t ON t.id = tr.team_id
+ WHERE tr.to_user_id = $1 AND tr.status = 'awaiting_permit' AND t.status <> 'archived'
+ ORDER BY id
+`
+
+// команды, замки которых берёт смена города (R19, решение 28.12), по возрастанию id: неархивные, где игрок капитан в
+// своём текущем городе, и неархивные с передачей awaiting_permit к нему (в любом городе — гонка с ClearHandoverInTx)
+func (q *Queries) CityChangeTeams(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, cityChangeTeams, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setAway = `-- name: SetAway :exec
+UPDATE teams SET away_since = $1::timestamptz, updated_at = $1::timestamptz WHERE id = $2
+`
+
+type SetAwayParams struct {
+	Now time.Time
+	ID  uuid.UUID
+}
+
+// ответ pause при смене города (Р44): флаг «пропал»; статус, версию и событие пишет пересчёт (recomputeLocked)
+func (q *Queries) SetAway(ctx context.Context, arg SetAwayParams) error {
+	_, err := q.db.Exec(ctx, setAway, arg.Now, arg.ID)
+	return err
+}
+
 const setTeamStatus = `-- name: SetTeamStatus :one
 UPDATE teams
    SET status       = $1::text::team_status,

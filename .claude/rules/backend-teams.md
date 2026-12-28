@@ -350,3 +350,27 @@ paths:
   роль заявителя — по команде сейчас. Стражи — `TestClaim*`, `TestWithdrawClaim`, `TestResume`, `TestAdminClaims*`,
   `TestAdminApproveClaim`, `TestAdminRejectClaim`, `TestClaimThenTransferFlow` (`internal/app`), `TestClaimClientErrors`
   (корень).
+
+## Смена города (план 2, Task 8)
+
+- **Устройство.** `internal/app/city.go`, SQL — `CityChangeTeams`, `SetAway` (`queries/captaincy.sql`); корень —
+  `Service.{PreviewCityChange,ChangeCity}`, `ErrCityChangeNeedsChoices`, `ErrChoiceUnavailable`, `CityFieldError`
+  (`query.city_id` у превью, `body.city_id` и `body.captaincy_choices` у смены; `enum` — города нет или страна
+  выключена, ответ вне списка; `conflict` — лишний или повторный `team_id`). `identity.city_not_found` операции teams не
+  отдают; `ErrUserNotFound`/`ErrUserDeleted` identity — `401 auth.unauthenticated`.
+- **Порядок `ChangeCity`** (R19): geo до транзакции → одна `db.InTx`: замки `CityChangeTeams` по возрастанию `id` → город
+  игрока и его команды в нём перечитаны **под замками** (две вкладки: вторая видит новый город) → тот же город — ответы не
+  нужны и не применяются → проверка **всех** ответов → записи → `ChangeCityInTx` (после замков команд). Порядок отказов:
+  нет ответа на команду или её замок не взят (капитаном стал после чтения набора) — `needs_choices`; лишний или
+  повторный — 422; вице нет или `candidacy` с причинами (не член, скрыт, забанен, без допуска, капитан в городе) и 23505
+  при записи — `choice_unavailable`.
+- **Действия.** `stay_remote` — ничего; `pause` — `away_since = now` и `recomputeLocked`; `transfer_to_vice` —
+  `cancelTransfersOfTeam` и `completeTransferLocked` с передачей без id (`tr.ID = uuid.Nil`: строки нет, закрывать и
+  публиковать `transfer_decided` нечего), `via = city_change`, без строки журнала согласий (Р43).
+- **Передачи к игроку** (Р42, решение 28.12). `awaiting_permit` и её заявку смена города не трогает, в превью их нет,
+  ответа не нужно; но замок команды такой передачи `ChangeCity` берёт (вместе со своими, до `ChangeCityInTx`): под ним же
+  идёт любой `intx.ClearHandoverInTx`, поэтому открытой заявки в прежнем городе не остаётся в обоих порядках (не закрыто:
+  игрок принял передачу между чтением набора и замками, и её тут же отменили).
+- **Команд в текущем городе не больше одной** (`teams_one_per_captain_per_city`), список — форма контракта; тесты на двух
+  командах снимают индекс в своём клоне (`allowTwoTeams`). Стражи — `TestPreviewCityChange`, `TestChangeCity*`
+  (`internal/app`), `TestCityChangeClientErrors` (корень).
