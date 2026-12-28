@@ -46,13 +46,14 @@ type Problem struct {
 	// JobID — id задачи импорта, которая уже стоит в очереди или выполняется (409 geo.import_in_progress админки,
 	// R26 плана B): экран находит её и предлагает отменить без памяти клиента. nil — поля нет.
 	JobID *int64 `json:"job_id,omitempty"`
-	// Reasons — причины отказа машинными значениями (identity.password_weak, identity.captain_ineligible;
-	// спека identity §6.6). Пусто — поля нет.
+	// Reasons — причины отказа машинными значениями (identity.password_weak, identity.captain_ineligible — спека
+	// identity §6.6; teams.join_ineligible, teams.handover_ineligible). Пусто — поля нет.
 	Reasons []string `json:"reasons,omitempty"`
 	// Methods — вторые факторы, которые принимает операция (identity.mfa_required). Пусто — поля нет.
 	Methods []string `json:"methods,omitempty"`
 	// AvailableAt — когда действие станет доступно, UTC (identity.nickname_change_too_soon,
-	// identity.application_cooldown). nil — поля нет.
+	// identity.application_cooldown; у teams — *_cooldown, *_too_soon, handover_ineligible, claim_not_allowed). nil — поля
+	// нет.
 	AvailableAt *time.Time `json:"available_at,omitempty"`
 	// BlockedUntil — до какого момента заблокирован аккаунт, UTC (identity.account_blocked); бессрочная
 	// блокировка — nil, поля нет.

@@ -109,8 +109,9 @@ func (a *App) JoinByInvite(ctx context.Context, userID uuid.UUID, code string, m
 }
 
 // RequestToJoin — заявка с карточки (спека §3.6, Р4, Р23, Р55). До транзакции: сообщение (CleanMessage: длина 200,
-// одна строка — иначе 422 body.message), команда видна. Одна db.InTx: замок команды → active (R10) → просроченное
-// открытое пары — expired (R3) → открытое приглашение — принимается (Р55, 200 member) → joinLocked без лимита (уже член —
+// одна строка — иначе 422 body.message), команда видна. Одна db.InTx: замок команды → не archived → просроченное
+// открытое пары — expired (R3) → открытое приглашение — принимается и на паузе (Р55, CanDecideOpen, F2 плана 2; 200
+// member) → active (CanCreateRequest, R10; иначе ErrTeamNotActive) → joinLocked без лимита (уже член —
 // ErrAlreadyMember, причины — IneligibleError) → своя открытая заявка — 200 с ней → отказ меньше 7 дней назад —
 // ErrRequestCooldown → заявка (source request, 30 дней), teams.join_requested.
 func (a *App) RequestToJoin(ctx context.Context, userID, teamID uuid.UUID, message *string) (JoinOutcome, error) {
@@ -129,17 +130,22 @@ func (a *App) RequestToJoin(ctx context.Context, userID, teamID uuid.UUID, messa
 		if err != nil {
 			return err
 		}
-		if !domain.CanCreateRequest(st.Status) {
+		// архивная — ни встречного, ни новой (её обращения закрыты роспуском)
+		if st.Status == domain.StatusArchived {
 			return ErrTeamNotActive
 		}
 		open, ok, err := openOfPair(ctx, q, teamID, userID, now)
 		if err != nil {
 			return err
 		}
+		// встречное приглашение решается и на паузе (CanDecideOpen в acceptOpen; F2 плана 2)
 		if ok && open.Kind == kindInvite {
 			m, err := a.acceptOpen(ctx, tx, q, teamID, st, open.ID, userID, userID, kindInvite, false, now)
 			out = memberOut(m)
 			return err
+		}
+		if !domain.CanCreateRequest(st.Status) {
+			return ErrTeamNotActive
 		}
 		out, err = a.newRequest(ctx, tx, q, teamID, st, userID, city, SourceRequest, message, open, ok, now)
 		return err

@@ -44,6 +44,22 @@ IdentityAuthMethodKind:
     auth_passkeys). Это не способ входа сессии (там passkey) — значения различаются намеренно
   enum: [apple, google, passkeys]
   x-extensible-enum: true
+IdentityCaptainTeamHandover:
+  type: object
+  description: Передача капитанства команды, при принятии которой подана заявка (teams)
+  required: [transfer_id, team_id]
+  additionalProperties: false
+  properties:
+    transfer_id:
+      type: string
+      format: uuid
+      description: Id передачи капитанства
+      example: 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+    team_id:
+      type: string
+      format: uuid
+      description: Id команды, которую принимает заявитель
+      example: 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
 IdentityCaptainApplication:
   type: object
   description: Заявка в капитаны — строка очереди и решённая заявка
@@ -66,6 +82,7 @@ IdentityCaptainApplication:
     - decided_by_label
     - rejection_code
     - comment
+    - team_handover
   properties:
     id:
       type: string
@@ -154,6 +171,14 @@ IdentityCaptainApplication:
       nullable: true
       description: Комментарий к решению или null
       example: null
+    team_handover:
+      type: object
+      nullable: true
+      description: >-
+        Заявка подана при принятии передачи капитанства команды (teams); название команды — `getTeam`; `null` —
+        обычная заявка
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/IdentityCaptainTeamHandover'
 IdentityCaptainApplicationPage:
   type: object
   description: Страница очереди заявок
@@ -161,7 +186,9 @@ IdentityCaptainApplicationPage:
   properties:
     items:
       type: array
-      description: Заявки страницы (по умолчанию — старые сверху)
+      description: >-
+        Заявки страницы: ожидающие — сначала с `team_handover`, внутри групп старые сверху; решённые — новые решения
+        сверху
       items:
         $ref: '../root.yaml#/components/schemas/IdentityCaptainApplication'
     next_cursor:

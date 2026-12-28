@@ -69,6 +69,8 @@ UPDATE teams
    SET status         = 'archived',
        archived_at    = $1::timestamptz,
        archive_reason = $2::text,
+       pause_reason   = NULL,
+       away_since     = NULL,
        version        = version + 1,
        updated_at     = $1::timestamptz
  WHERE id = $3
@@ -81,7 +83,8 @@ type ArchiveTeamParams struct {
 	ID     uuid.UUID
 }
 
-// роспуск: archived с причиной (CHECK teams_status_archived); название и место капитана освобождают индексы
+// роспуск, архив модератором, авто-архив: archived с причиной (CHECK teams_status_archived); пауза и флаг «пропал»
+// сбрасываются (CHECK teams_status_paused, F1 плана 2); название и место капитана освобождают индексы
 func (q *Queries) ArchiveTeam(ctx context.Context, arg ArchiveTeamParams) (int64, error) {
 	row := q.db.QueryRow(ctx, archiveTeam, arg.Now, arg.Reason, arg.ID)
 	var version int64
@@ -449,7 +452,7 @@ func (q *Queries) SlugOwner(ctx context.Context, slug string) (uuid.UUID, error)
 }
 
 const teamState = `-- name: TeamState :one
-SELECT captain_id, vice_captain_id, city_id, name, status::text AS status, version,
+SELECT id, captain_id, vice_captain_id, city_id, name, status::text AS status, pause_reason, away_since, version,
        primary_format::text AS primary_format, roster_limit, min_age, max_age, description, colors, renamed_at,
        thresholds_changed_at
   FROM teams
@@ -457,11 +460,14 @@ SELECT captain_id, vice_captain_id, city_id, name, status::text AS status, versi
 `
 
 type TeamStateRow struct {
+	ID                  uuid.UUID
 	CaptainID           uuid.UUID
 	ViceCaptainID       *uuid.UUID
 	CityID              uuid.UUID
 	Name                string
 	Status              string
+	PauseReason         *string
+	AwaySince           *time.Time
 	Version             int64
 	PrimaryFormat       string
 	RosterLimit         int16
@@ -473,16 +479,20 @@ type TeamStateRow struct {
 	ThresholdsChangedAt *time.Time
 }
 
-// состояние команды под замком: роли, статус, версия, настройки и сроки (переименование, пороги)
+// состояние команды под замком: роли, статус и причина паузы, флаг «пропал», версия, настройки и сроки (переименование,
+// пороги)
 func (q *Queries) TeamState(ctx context.Context, id uuid.UUID) (TeamStateRow, error) {
 	row := q.db.QueryRow(ctx, teamState, id)
 	var i TeamStateRow
 	err := row.Scan(
+		&i.ID,
 		&i.CaptainID,
 		&i.ViceCaptainID,
 		&i.CityID,
 		&i.Name,
 		&i.Status,
+		&i.PauseReason,
+		&i.AwaySince,
 		&i.Version,
 		&i.PrimaryFormat,
 		&i.RosterLimit,

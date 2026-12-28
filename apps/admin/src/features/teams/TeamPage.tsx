@@ -1,10 +1,12 @@
 import { useParams } from '@tanstack/react-router';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useRef } from 'react';
 import { useTranslations } from 'use-intl';
 import { isApiError } from '../../api/client';
 import type { components } from '../../api/gen/admin';
+import { useSession } from '../../app/session';
 import { useDateTime } from '../../i18n/format';
 import { CopyButton, DataState, PageHeader, Skeleton, StatusChip } from '../../ui';
+import { ClaimBlock } from './ClaimBlock';
 import { DecisionBar } from './DecisionBar';
 import { useTeamLabels } from './labels';
 import { useTeam } from './queries';
@@ -18,7 +20,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Карточка команды (спека teams §7.2–§7.3, R16, R21; план teams 1, Task 11; вложенный адрес «Команд» — право раздела
 // проверяет каркас, решает сервер): поля, состав целиком (скрытый — с пометкой), история адресов (slug, R16: прежние
 // названия не хранятся), открытые обращения числом и есть ли живая ссылка (код сотруднику не показывается). Сбоку —
-// действия модератора (DecisionBar, по can_moderate сервера). Возраста игроков нет (ПД). 404 (нет команды, чужой
+// действия модератора (DecisionBar, по can_moderate сервера) и открытый запрос капитанства с решениями (ClaimBlock, план
+// teams 2). Возраста игроков нет (ПД). 404 (нет команды, чужой
 // город модератора) и id не uuid — «не найдена или вне ваших городов».
 export function TeamPage() {
   const params = useParams({ strict: false });
@@ -61,6 +64,8 @@ function TeamView({ team: tm }: { team: Team }) {
   const labels = useTeamLabels();
   const dateTime = useDateTime();
   const id = useId();
+  const session = useSession();
+  const title = useRef<HTMLHeadingElement>(null);
   const status = labels.status(tm.status);
   const or = (value: ReactNode | null | undefined) =>
     value === null || value === undefined || value === '' ? (
@@ -79,6 +84,7 @@ function TeamView({ team: tm }: { team: Team }) {
   return (
     <div className={styles.page}>
       <PageHeader
+        titleRef={title}
         title={tm.name}
         subtitle={t('subtitle', { city: tm.city.name, captain: labels.player(tm.captain) })}
       />
@@ -135,6 +141,9 @@ function TeamView({ team: tm }: { team: Team }) {
           </dl>
         </section>
         <div className={styles.side}>
+          {session.status === 'active' && (
+            <ClaimBlock team={tm} me={session.me} focusTarget={title} />
+          )}
           <DecisionBar team={tm} />
           <OpenRequests team={tm} />
           <SlugHistory team={tm} />

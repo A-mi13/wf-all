@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -38,10 +39,15 @@ const (
 	fieldDescription         = "description"
 )
 
+// rereadTimeout — срок чтения ответа после коммита решения (moderate, decideClaim). Читается на ctx без отмены: обрыв
+// клиента или срок запроса сразу после коммита иначе дали бы 500 при выполненном решении, а повтор тем же ключом —
+// replay_unavailable.
+const rereadTimeout = 5 * time.Second
+
 // moderate — каркас решения: право moderate (нет вовсе — ErrForbidden), одна db.InTx с замком команды, правом в
-// городе и U5, затем fn; после коммита — карточка сотрудника.
+// городе и U5, затем fn; после коммита — карточка сотрудника (rereadTimeout).
 func (a *Admin) moderate(ctx context.Context, st *auth.Staff, teamID uuid.UUID,
-	fn func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error,
+	fn func(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error,
 ) (AdminTeam, error) {
 	if err := staffFor(st, PermModerate); err != nil {
 		return AdminTeam{}, err
@@ -58,12 +64,14 @@ func (a *Admin) moderate(ctx context.Context, st *auth.Staff, teamID uuid.UUID,
 		if err := a.checkSelf(ctx, tx, q, st, teamID); err != nil {
 			return err
 		}
-		return fn(ctx, q, ts)
+		return fn(ctx, tx, q, ts)
 	})
 	if err != nil {
 		return AdminTeam{}, uniqueToCode(err)
 	}
-	return a.Team(ctx, st, teamID)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rereadTimeout)
+	defer cancel()
+	return a.Team(rctx, st, teamID)
 }
 
 // checkSelf — U5 (R17): связь «сотрудник → учётка игрока», перечитанная портом под замком учётки в транзакции решения
@@ -103,7 +111,9 @@ func entry(ctx context.Context, st *auth.Staff, action string, teamID, cityID uu
 func (a *Admin) ClearDescription(ctx context.Context, st *auth.Staff, teamID uuid.UUID, reasonCode string,
 	version int64,
 ) (AdminTeam, error) {
-	return a.moderate(ctx, st, teamID, func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error {
+	return a.moderate(ctx, st, teamID, func(ctx context.Context, _ pgx.Tx, q *teamsdb.Queries,
+		ts teamsdb.TeamStateRow,
+	) error {
 		if ts.Version != version {
 			return ErrVersionConflict
 		}
@@ -147,7 +157,9 @@ func (a *Admin) ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUI
 	if err != nil {
 		return AdminTeam{}, err
 	}
-	return a.moderate(ctx, st, teamID, func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error {
+	return a.moderate(ctx, st, teamID, func(ctx context.Context, _ pgx.Tx, q *teamsdb.Queries,
+		ts teamsdb.TeamStateRow,
+	) error {
 		if ts.Version != version {
 			return ErrVersionConflict
 		}
@@ -180,14 +192,16 @@ func (a *Admin) ForceRename(ctx context.Context, st *auth.Staff, teamID uuid.UUI
 func (a *Admin) Archive(ctx context.Context, st *auth.Staff, teamID uuid.UUID, reasonCode string,
 	version int64,
 ) (AdminTeam, error) {
-	return a.moderate(ctx, st, teamID, func(ctx context.Context, q *teamsdb.Queries, ts teamsdb.TeamStateRow) error {
+	return a.moderate(ctx, st, teamID, func(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries,
+		ts teamsdb.TeamStateRow,
+	) error {
 		if ts.Status == domain.StatusArchived {
 			return nil
 		}
 		if ts.Version != version {
 			return ErrVersionConflict
 		}
-		v, err := archiveLocked(ctx, q, teamID, ts.CityID, a.d.Clock.Now(), ArchiveModerator, LeaveTeamArchived)
+		v, err := archiveLocked(ctx, tx, q, teamID, ts.CityID, a.d.Clock.Now(), ArchiveModerator, LeaveTeamArchived)
 		if err != nil {
 			return err
 		}

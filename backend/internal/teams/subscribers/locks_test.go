@@ -40,8 +40,9 @@ func TestUserDeletedVsRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(api.Close)
-	svc := teams.New(teams.Deps{DB: api, Clock: clocktest.New(time.Now().UTC()), Geo: geo.New(api),
-		InviteKeys: teamstest.TestRing(t)})
+	clk := clocktest.New(time.Now().UTC())
+	svc := teams.New(teams.Deps{DB: api, Clock: clk, Geo: geo.New(api), InviteKeys: teamstest.TestRing(t),
+		Identity: teamstest.Identity(t, api, clk)})
 	deliver := deliverer(t, p.As)
 
 	release := teamstest.HoldTeam(t, p.Owner, teamID)

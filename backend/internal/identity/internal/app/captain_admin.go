@@ -50,9 +50,13 @@ const (
 	maxCaptainComment   = 1000 // символов (CHECK captain_applications_comment_check, контракт)
 )
 
-// Наборы полей курсоров очереди (page.Keyset): у pending и решённых — разные поля и порядок.
+// Наборы полей курсоров очереди (page.Keyset): у pending и решённых — разные поля и порядок. pending — v2 (план
+// teams 2, R22): заявки «принимает команду» первыми; признак пометки в ключе — int64 0 (с пометкой) / 1 (без): булева
+// вида у page.Keyset нет. Курсор прежнего набора (created_at, id) — 400 query.cursor.
+// Ключ включает изменяемую пометку: заявка, помеченная или снятая между страницами, может перейти между группами
+// (пропуск или повтор на следующей странице) — принято (m3 ревью Task 3).
 const (
-	captainQueuePendingSet = "identity.captain_queue_pending(created_at,id)"
+	captainQueuePendingSet = "identity.captain_queue_pending_v2(handover_first,created_at,id)"
 	captainQueueDecidedSet = "identity.captain_queue_decided(decided_at,id)"
 )
 
@@ -180,7 +184,8 @@ func adminApplicationView(r identitydb.CaptainApplication, nickname string, birt
 		AccountAgeDays: days, DecidedByLabel: r.ReviewedByLabel}
 }
 
-// ListCaptainApplications — listCaptainApplications: pending — (created_at, id) ASC, прочие статусы — (decided_at, id)
+// ListCaptainApplications — listCaptainApplications: pending — с пометкой «принимает команду» первыми, затем
+// (created_at, id) ASC (R22 плана teams 2), прочие статусы — (decided_at, id)
 // DESC; у scoped — только города модератора (без городов — пусто); фильтр чужого города — пустая страница. Курсор
 // другого статуса или испорченный — page.ErrBadCursor. next — "" на последней странице.
 func (a *App) ListCaptainApplications(ctx context.Context, st *auth.Staff, f CaptainQueueFilter) ([]AdminApplication, string, error) {
@@ -198,33 +203,46 @@ func (a *App) ListCaptainApplications(ctx context.Context, st *auth.Staff, f Cap
 	if status == applicationPending {
 		set = captainQueuePendingSet
 	}
+	kinds := []page.Kind{page.KindTime, page.KindUUID}
+	if status == applicationPending {
+		kinds = []page.Kind{page.KindInt64, page.KindTime, page.KindUUID}
+	}
 	var (
-		hasCursor bool
-		curAt     time.Time
-		curID     uuid.UUID
+		hasCursor, curUnmarked bool
+		curAt                  time.Time
+		curID                  uuid.UUID
 	)
 	if f.Cursor != "" {
-		k, err := page.DecodeKeyset(f.Cursor, set, page.KindTime, page.KindUUID)
+		k, err := page.DecodeKeyset(f.Cursor, set, kinds...)
 		if err != nil {
 			return nil, "", err
 		}
-		hasCursor, curAt, curID = true, k.Values[0].(time.Time), k.Values[1].(uuid.UUID)
+		v := k.Values
+		if status == applicationPending {
+			curUnmarked, v = v[0].(int64) != 0, v[1:] // 0 — с пометкой, 1 — без
+		}
+		hasCursor, curAt, curID = true, v[0].(time.Time), v[1].(uuid.UUID)
 	}
 	lim := int32(f.Limit) + 1 //nolint:gosec // G115: limit ≤ page.MaxLimit
 	now := a.clock.Now()
 	q := identitydb.New(a.pool)
 	out := make([]AdminApplication, 0, f.Limit)
-	var keys [][2]any
+	var keys [][]any
 	if status == applicationPending {
 		rows, err := q.AdminCaptainQueuePending(ctx, identitydb.AdminCaptainQueuePendingParams{Scoped: scoped,
-			CityIds: cities, CityID: city, HasCursor: hasCursor, CursorAt: curAt, CursorID: curID, Lim: lim})
+			CityIds: cities, CityID: city, HasCursor: hasCursor, CursorUnmarked: curUnmarked, CursorAt: curAt,
+			CursorID: curID, Lim: lim})
 		if err != nil {
 			return nil, "", fmt.Errorf("identity: очередь заявок: %w", err)
 		}
 		for _, r := range rows {
 			out = append(out, adminApplicationView(r.CaptainApplication, r.Nickname, r.BirthDate, r.UserCreatedAt, now,
 				r.CityTimezone))
-			keys = append(keys, [2]any{r.CaptainApplication.CreatedAt, r.CaptainApplication.ID})
+			unmarked := int64(1)
+			if r.CaptainApplication.TeamHandover != nil {
+				unmarked = 0
+			}
+			keys = append(keys, []any{unmarked, r.CaptainApplication.CreatedAt, r.CaptainApplication.ID})
 		}
 	} else {
 		rows, err := q.AdminCaptainQueueDecided(ctx, identitydb.AdminCaptainQueueDecidedParams{
@@ -236,14 +254,13 @@ func (a *App) ListCaptainApplications(ctx context.Context, st *auth.Staff, f Cap
 		for _, r := range rows {
 			out = append(out, adminApplicationView(r.CaptainApplication, r.Nickname, r.BirthDate, r.UserCreatedAt, now,
 				r.CityTimezone))
-			keys = append(keys, [2]any{r.DecidedKey, r.CaptainApplication.ID})
+			keys = append(keys, []any{r.DecidedKey, r.CaptainApplication.ID})
 		}
 	}
 	var next string
 	if len(out) > f.Limit {
 		out = out[:f.Limit]
-		last := keys[f.Limit-1]
-		next = page.EncodeKeyset(page.Keyset{Set: set, Values: []any{last[0], last[1]}}, page.KindTime, page.KindUUID)
+		next = page.EncodeKeyset(page.Keyset{Set: set, Values: keys[f.Limit-1]}, kinds...)
 	}
 	return out, next, nil
 }

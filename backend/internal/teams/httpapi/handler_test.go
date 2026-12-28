@@ -56,6 +56,7 @@ type fakeService struct {
 	cursor   string
 	limit    int
 	reason   string
+	partTwo  // captaincy_test.go
 }
 
 func (f *fakeService) Create(_ context.Context, _ uuid.UUID, in teams.CreateInput, locale string) (teams.Team, error) {
@@ -137,6 +138,23 @@ func (f *fakeService) DeclineRequest(_ context.Context, _, _ uuid.UUID, reason s
 	return teams.JoinRequest{}, f.err
 }
 
+// fakeMe — MeSource: город cityID и err.
+type fakeMe struct {
+	cityID uuid.UUID
+	err    error
+	called *int
+}
+
+func (f fakeMe) GetMe(context.Context, oapi.GetMeRequestObject) (oapi.GetMeResponseObject, error) {
+	if f.called != nil {
+		*f.called++
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	return oapi.GetMe200JSONResponse{Body: oapi.Me{Id: userID, CityId: f.cityID}}, nil
+}
+
 // signedIn — ctx вошедшего игрока.
 func signedIn() context.Context {
 	return auth.With(context.Background(), &auth.Principal{UserID: userID, SessionID: uuid.New(), Status: "active"})
@@ -198,7 +216,7 @@ func TestJoinOutcomeStatus(t *testing.T) {
 		{"request уже открыта", request, teams.JoinOutcome{Outcome: "request", Request: &jr},
 			oapi.RequestToJoinTeam200JSONResponse{}},
 	} {
-		resp, err := c.do(teamshttp.New(&fakeService{outcome: c.out}))
+		resp, err := c.do(teamshttp.New(&fakeService{outcome: c.out}, fakeMe{}))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -226,7 +244,7 @@ func TestCreateTeam(t *testing.T) {
 	f := &fakeService{team: teams.Team{Summary: summary()}}
 	al := "en-US,en;q=0.9,ru;q=0.5"
 	desc := "Играем по средам"
-	resp, err := teamshttp.New(f).CreateTeam(signedIn(), oapi.CreateTeamRequestObject{
+	resp, err := teamshttp.New(f, fakeMe{}).CreateTeam(signedIn(), oapi.CreateTeamRequestObject{
 		Params: oapi.CreateTeamParams{AcceptLanguage: &al},
 		Body: &oapi.CreateTeamJSONRequestBody{Name: "Быки", PrimaryFormat: "6x6", RosterLimit: 14, Description: &desc,
 			Colors: &oapi.TeamColors{Primary: "red", Secondary: "white"}}})
@@ -245,7 +263,7 @@ func TestCreateTeam(t *testing.T) {
 		t.Fatalf("вход %+v, язык %q", in, f.locale)
 	}
 	tv := "2026-12-09"
-	if _, err := teamshttp.New(f).CreateTeam(signedIn(), oapi.CreateTeamRequestObject{Body: &oapi.CreateTeamJSONRequestBody{
+	if _, err := teamshttp.New(f, fakeMe{}).CreateTeam(signedIn(), oapi.CreateTeamRequestObject{Body: &oapi.CreateTeamJSONRequestBody{
 		Name: "Быки", PrimaryFormat: "6x6", RosterLimit: 14,
 		CaptainVisibility: &oapi.TeamCaptainVisibility{Visible: true, TextVersion: tv}}}); err != nil {
 		t.Fatal(err)
@@ -260,7 +278,7 @@ func TestCreateTeam(t *testing.T) {
 func TestUpdateInputsMapping(t *testing.T) {
 	t.Parallel()
 	f := &fakeService{update: teams.UpdateResult{Team: teams.Team{Summary: summary()}}}
-	resp, err := teamshttp.New(f).UpdateTeam(signedIn(), oapi.UpdateTeamRequestObject{TeamId: teamID,
+	resp, err := teamshttp.New(f, fakeMe{}).UpdateTeam(signedIn(), oapi.UpdateTeamRequestObject{TeamId: teamID,
 		Body: &oapi.UpdateTeamJSONRequestBody{Version: 3, PrimaryFormat: "7x7", RosterLimit: 16}})
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +292,7 @@ func TestUpdateInputsMapping(t *testing.T) {
 	if r.Body.NoLongerEligible == nil || r.Headers.CacheControl != "private, no-store" {
 		t.Fatalf("no_longer_eligible — массив, не null: %#v", r)
 	}
-	if _, err := teamshttp.New(f).SetTeamCaptainVisibility(signedIn(), oapi.SetTeamCaptainVisibilityRequestObject{
+	if _, err := teamshttp.New(f, fakeMe{}).SetTeamCaptainVisibility(signedIn(), oapi.SetTeamCaptainVisibilityRequestObject{
 		TeamId: teamID, Body: &oapi.SetTeamCaptainVisibilityJSONRequestBody{Visible: false}}); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +300,7 @@ func TestUpdateInputsMapping(t *testing.T) {
 		t.Fatalf("выбор %+v", f.vis)
 	}
 	pos := oapi.PlayerPosition("GK")
-	if _, err := teamshttp.New(f).UpdateTeamMember(signedIn(), oapi.UpdateTeamMemberRequestObject{TeamId: teamID,
+	if _, err := teamshttp.New(f, fakeMe{}).UpdateTeamMember(signedIn(), oapi.UpdateTeamMemberRequestObject{TeamId: teamID,
 		UserId: otherID, Body: &oapi.UpdateTeamMemberJSONRequestBody{Position: &pos}}); err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +320,7 @@ func TestMembersView(t *testing.T) {
 			ShirtNumber: &num, JoinedAt: &at}},
 		HiddenCount: 2,
 	}}
-	resp, err := teamshttp.New(f).GetTeamMembers(signedIn(), oapi.GetTeamMembersRequestObject{TeamId: teamID})
+	resp, err := teamshttp.New(f, fakeMe{}).GetTeamMembers(signedIn(), oapi.GetTeamMembersRequestObject{TeamId: teamID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,13 +334,13 @@ func TestMembersView(t *testing.T) {
 		t.Fatalf("член без Details %+v", m)
 	}
 	f.members.Members[0].Details = true
-	resp, _ = teamshttp.New(f).GetTeamMembers(signedIn(), oapi.GetTeamMembersRequestObject{TeamId: teamID})
+	resp, _ = teamshttp.New(f, fakeMe{}).GetTeamMembers(signedIn(), oapi.GetTeamMembersRequestObject{TeamId: teamID})
 	m = resp.(oapi.GetTeamMembers200JSONResponse).Body.Members[0]
 	if m.Position == nil || *m.Position != "MID" || m.ShirtNumber == nil || m.JoinedAt == nil {
 		t.Fatalf("член с Details %+v", m)
 	}
 	f.members = teams.Members{Captain: teams.MemberView{Role: "captain"}}
-	resp, _ = teamshttp.New(f).GetTeamMembers(signedIn(), oapi.GetTeamMembersRequestObject{TeamId: teamID})
+	resp, _ = teamshttp.New(f, fakeMe{}).GetTeamMembers(signedIn(), oapi.GetTeamMembersRequestObject{TeamId: teamID})
 	if resp.(oapi.GetTeamMembers200JSONResponse).Body.Members == nil {
 		t.Fatal("пустой состав — null, ждали []")
 	}
@@ -336,7 +354,7 @@ func TestLinkAndConsentHeaders(t *testing.T) {
 		ExpiresAt: at.AddDate(0, 0, 30)},
 		preview: teams.InvitePreview{Team: teams.TeamPreview{Name: "Быки", DisplayName: "Быки Ставрополь",
 			CityName: "Ставрополь", PrimaryFormat: "6x6", ActiveCount: 9}, Mode: "request", Valid: true}}
-	h := teamshttp.New(f)
+	h := teamshttp.New(f, fakeMe{})
 	issued, err := h.IssueTeamInviteLink(signedIn(), oapi.IssueTeamInviteLinkRequestObject{TeamId: teamID,
 		Body: &oapi.IssueTeamInviteLinkJSONRequestBody{Mode: "direct"}})
 	if err != nil {
@@ -389,7 +407,7 @@ func TestServiceErrorsPassThrough(t *testing.T) {
 	t.Parallel()
 	for _, want := range []error{teams.ErrFeatureDisabled, teams.ErrNotFound, httpx.NewFieldError("body.name", "length"),
 		errors.New("сбой базы")} {
-		h := teamshttp.New(&fakeService{err: want})
+		h := teamshttp.New(&fakeService{err: want}, fakeMe{})
 		resp, err := h.JoinTeamByInvite(signedIn(), oapi.JoinTeamByInviteRequestObject{
 			Body: &oapi.JoinTeamByInviteJSONRequestBody{Code: "Qm9vdHN0cmFwLWNvZGUtMQ"}})
 		if !errors.Is(err, want) || resp != nil {
@@ -408,7 +426,7 @@ func TestServiceErrorsPassThrough(t *testing.T) {
 // Без principal (валидатор отвечает 401 раньше) — 401, сервис не зовётся.
 func TestNoPrincipal401(t *testing.T) {
 	t.Parallel()
-	_, err := teamshttp.New(&fakeService{}).GetTeam(context.Background(), oapi.GetTeamRequestObject{TeamId: teamID})
+	_, err := teamshttp.New(&fakeService{}, fakeMe{}).GetTeam(context.Background(), oapi.GetTeamRequestObject{TeamId: teamID})
 	if pe, ok := errors.AsType[httpx.ProblemError](err); !ok || pe.Problem().Status != http.StatusUnauthorized {
 		t.Fatalf("err = %v", err)
 	}
@@ -420,7 +438,7 @@ func TestListAndReasonParams(t *testing.T) {
 	t.Parallel()
 	next := "eyJ2IjoxfQ"
 	f := &fakeService{reqPage: teams.RequestPage{NextCursor: &next}}
-	h := teamshttp.New(f)
+	h := teamshttp.New(f, fakeMe{})
 	resp, err := h.ListMyTeamJoinRequests(signedIn(), oapi.ListMyTeamJoinRequestsRequestObject{})
 	if err != nil {
 		t.Fatal(err)

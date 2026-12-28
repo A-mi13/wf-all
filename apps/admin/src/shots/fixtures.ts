@@ -5,7 +5,13 @@ import { approvalsServer } from '../test/approvals';
 import { FLAGS, geoImport } from '../test/geo';
 import { CITY_OTHER } from '../test/me';
 import { AUTH_FLAGS, flagsServer } from '../test/flags';
-import { captainApplication, identityServer, UNAVAILABLE, USAGE } from '../test/identity';
+import {
+  captainApplication,
+  HANDOVER_APPLICATION,
+  identityServer,
+  UNAVAILABLE,
+  USAGE,
+} from '../test/identity';
 import { PROFILE_ID, PROFILE_MODERATE, PROFILE_READ, playersServer } from '../test/players';
 import { passProfileReason } from '../features/players/profileQueries';
 import {
@@ -30,10 +36,18 @@ import {
   ARCHIVED_TEAM,
   OTHER_CITY_TEAM,
   PAUSED_TEAM,
+  TEAM_DECIDE,
   TEAM_MODERATE,
   TEAM_READ,
   teamsServer,
 } from '../test/teams';
+import {
+  adminClaim,
+  claimsServer,
+  OTHER_CITY_CLAIM,
+  PAUSED_CLAIM,
+  REJECTED_CLAIM,
+} from '../test/teamsClaims';
 import { http, server } from '../test/server';
 import { account, approval } from '../test/staff';
 
@@ -62,7 +76,9 @@ import { account, approval } from '../test/staff';
 //   цены /pitches/<OTHER_PITCH_ID> (цена в «Изменить» — в валюте города city_currency).
 // - teams — «Команды» (план teams 1, Task 11): таблица всех статусов (Пятигорск — модератору с CITY_OWN её нет),
 //   карточка /teams/<TEAM_ID> с составом (скрытый — «Удаляет аккаунт»), историей адресов и обращениями; действия —
-//   can_moderate; права — чтение и решения (модератору — scoped).
+//   can_moderate; права — чтение и решения (модератору — scoped). План teams 2, Task 10: запросы капитанства
+//   /teams/claims (открытый у «Быков», Пятигорск, пауза, отклонённый) и блок запроса с решениями в карточке.
+//   captains-busy — и заявка «принимает команду» (первой, как отдаёт сервер; название — getTeam).
 // «Ищем…» снимком не показать: скрипт снимков ждёт тишины сети (висящий запрос её не даёт) — состояние держат тесты.
 export const SHOTS_FIXTURES = [
   'home-busy',
@@ -147,8 +163,11 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
       );
       return me;
     case 'captains-busy':
+      // карточка заявки «принимает команду» спрашивает название команды (getTeam) — при teams.teams.read
+      teamsServer();
       identityServer({
         applications: [
+          { ...HANDOVER_APPLICATION, created_at: ago(3 * 60 * MIN) },
           captainApplication({ created_at: ago(26 * 60 * MIN) }),
           captainApplication({
             id: '0193a1c9-7f80-7d91-8a1b-000000000002',
@@ -205,11 +224,13 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
                   'identity.captain_applications.read': 'scoped',
                   'identity.captain_applications.decide': 'scoped',
                   'identity.pii.read': 'scoped',
+                  [TEAM_READ]: 'scoped',
                 }
               : {
                   'identity.captain_applications.read': 'allow',
                   'identity.captain_applications.decide': 'allow',
                   'identity.pii.read': 'allow',
+                  [TEAM_READ]: 'allow',
                 }),
           },
         }
@@ -344,6 +365,20 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
         teams: [adminTeam(), OTHER_CITY_TEAM, PAUSED_TEAM, ARCHIVED_TEAM],
         scope: scoped ? (me?.city_ids ?? []) : undefined,
       });
+      // план teams 2, Task 10: запросы капитанства — открытый у «Быков» (блок в карточке), Пятигорск, пауза, решённый
+      claimsServer({
+        claims: [
+          adminClaim({ created_at: ago(2 * 24 * 60 * MIN) }),
+          { ...OTHER_CITY_CLAIM, created_at: ago(3 * 24 * 60 * MIN) },
+          { ...PAUSED_CLAIM, created_at: ago(5 * 60 * MIN) },
+          {
+            ...REJECTED_CLAIM,
+            created_at: ago(20 * 24 * 60 * MIN),
+            decided_at: ago(19 * 24 * 60 * MIN),
+          },
+        ],
+        scope: scoped ? (me?.city_ids ?? []) : undefined,
+      });
       return (
         me && {
           ...me,
@@ -351,6 +386,7 @@ export function applyShotsFixture(name: string | null, me: Me | null): Me | null
             ...me.permissions,
             [TEAM_READ]: scoped ? 'scoped' : 'allow',
             [TEAM_MODERATE]: scoped ? 'scoped' : 'allow',
+            [TEAM_DECIDE]: scoped ? 'scoped' : 'allow',
           },
         }
       );

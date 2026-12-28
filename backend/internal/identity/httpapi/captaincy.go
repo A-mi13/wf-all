@@ -13,7 +13,8 @@ import (
 // captaincyCachePrivate — Cache-Control ответов капитанства (CachePrivate контракта).
 const captaincyCachePrivate = "private, no-store"
 
-// captainApplication — app.CaptainApplication в схему CaptainApplication: телефон не возвращается (has_phone).
+// captainApplication — app.CaptainApplication в схему CaptainApplication: телефон не возвращается (has_phone);
+// team_handover — пометка «принимает команду» или null (план teams 2, R2).
 func captainApplication(v app.CaptainApplication) oapi.CaptainApplication {
 	out := oapi.CaptainApplication{Id: v.ID, CityId: v.CityID, Status: oapi.CaptainApplicationStatus(v.Status),
 		ProposedFormat: v.ProposedFormat, ProposedPitch: v.ProposedPitch, PlayFrequency: v.PlayFrequency,
@@ -22,6 +23,9 @@ func captainApplication(v app.CaptainApplication) oapi.CaptainApplication {
 	if v.RejectionCode != nil {
 		c := oapi.CaptainRejectionCode(*v.RejectionCode)
 		out.RejectionCode = &c
+	}
+	if h := v.TeamHandover; h != nil {
+		out.TeamHandover = &oapi.CaptainTeamHandover{TransferId: h.TransferID, TeamId: h.TeamID}
 	}
 	return out
 }

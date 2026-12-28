@@ -44,6 +44,8 @@ func WorkerKinds() []Kind {
 		{Name: "media.cleanup", Timeout: 10 * time.Minute},
 		// players (план players, Task 7): сверка удалённых — players/jobs
 		{Name: "players.reconcile_deleted", Timeout: 10 * time.Minute},
+		// teams (план teams 2, Task 6): суточная сверка — teams/jobs
+		{Name: "teams.reconcile", Timeout: 10 * time.Minute},
 	}
 }
 

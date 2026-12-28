@@ -24,17 +24,19 @@ export function DecisionBar({ team }: { team: Team }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   // Решение исполнено — его кнопка может исчезнуть («В архив», «Очистить описание»), а с ней и открыватель, которому
   // окно вернуло фокус: когда перечитанная карточка сменила версию, а фокус упал на body, он уходит на панель (поверх
-  // окна — нет). Версия — на момент открытия окна; при отказе кнопка жива и фокус на ней — ничего не делаем.
+  // окна — нет). Версия — на момент открытия окна; при отказе кнопка жива и фокус на ней — ничего не делаем. Версия
+  // сменилась под открытым окном (мутация ждёт и запрос капитанства, карточка пришла раньше) — перенос после его
+  // закрытия: dialog — в зависимостях, как у ClaimBlock.
   const self = useRef<HTMLElement>(null);
   const openedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (openedAt.current === null || openedAt.current === team.version) return;
+    if (dialog || openedAt.current === null || openedAt.current === team.version) return;
     openedAt.current = null;
     const active = document.activeElement;
     if (active && active !== document.body) return;
     if (document.querySelector('[role="dialog"]')) return;
     self.current?.focus();
-  }, [team.version]);
+  }, [team.version, dialog]);
   if (!team.can_moderate) return null;
   const open = (kind: NonNullable<Dialog>['kind']) => {
     openedAt.current = team.version;

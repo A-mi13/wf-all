@@ -116,7 +116,8 @@ func TestLinkIssueAndGet(t *testing.T) {
 	_, err = s.PreviewInvite(ctx, l2.Code, "ru")
 	wantCode(t, err, http.StatusNotFound, teams.CodeInviteInvalid)
 
-	noWeb := teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: consentV1, InviteKeys: e.ring})
+	noWeb := teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: consentV1, InviteKeys: e.ring,
+		Identity: e.idtx})
 	l3, err := noWeb.IssueLink(ctx, capID, teamID, "request")
 	if err != nil || l3.URL != nil {
 		t.Fatalf("без веба: %v %+v", err, l3)
@@ -181,7 +182,7 @@ func TestLinkRekeyOnRead(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	logged := teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: consentV1, InviteKeys: onlyNew,
-		Log: slog.New(slog.NewJSONHandler(&buf, nil))})
+		Log: slog.New(slog.NewJSONHandler(&buf, nil)), Identity: e.idtx})
 	_, err = logged.Link(ctx, cap2, t2)
 	wantCode(t, err, http.StatusNotFound, teams.CodeInviteInvalid)
 	line := buf.String()

@@ -4,6 +4,7 @@ import { CITY_OTHER, CITY_OWN, meModerator, meOwner } from './me';
 import { problem } from './problem';
 import { http, server } from './server';
 import { approval } from './staff';
+import { TEAM_ID } from './teams';
 
 // Сервер identity для моков — по схемам контракта admin.d.ts (план I-4, Task 8): очередь заявок в капитаны
 // (status — по умолчанию pending, city_id, курсор — позиция строки, как keyset сервера), карточка, контакты
@@ -65,6 +66,7 @@ export function captainApplication(over: Partial<Application> = {}): Application
     decided_by_label: null,
     rejection_code: null,
     comment: null,
+    team_handover: null,
     ...over,
   };
 }
@@ -79,6 +81,17 @@ export const OTHER_CITY_APPLICATION = captainApplication({
   account_age_days: 12,
   has_phone: false,
   created_at: '2026-10-12T10:00:00Z',
+});
+
+// Заявка, поданная при принятии передачи «Быков» (план teams 2, R2): сервер отдаёт такие первыми.
+export const HANDOVER_APPLICATION = captainApplication({
+  id: '0193a1c9-7f80-7d91-8a1b-000000000006',
+  user_id: '0193a1c2-6e3f-7b21-9c4d-5f6a7b8c9d02',
+  nickname: 'lesha.def',
+  age_years: 24,
+  account_age_days: 400,
+  created_at: '2026-10-12T11:00:00Z',
+  team_handover: { transfer_id: '0193c3e8-ae51-7074-8f61-8c9d0e1f2a43', team_id: TEAM_ID },
 });
 
 export const ALL_OK: Check[] = [

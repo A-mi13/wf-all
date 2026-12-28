@@ -327,6 +327,10 @@ ORDER BY 1`
 func TestTeamsMigrationDown(t *testing.T) {
 	t.Parallel()
 	db := dbtest.New(t)
+	// снимок 0032: последующие миграции (0034 — captaincy_transfers, team_captaincy_claims) меняют объекты team*
+	if err := migrateTo(t, db, teamsVersion); err != nil {
+		t.Fatalf("down до 0032: %v", err)
+	}
 	up := snapshotOf(t, db, teamsSnapshotSQL)
 	if !slices.Contains(up, "flag teams true {} 1") {
 		t.Fatalf("после наката нет флага teams: %q", up)

@@ -166,7 +166,7 @@ func (a *App) RemoveMember(ctx context.Context, actorID, teamID, userID uuid.UUI
 			UserID: userID}); err != nil {
 			return fmt.Errorf("teams: удаление из состава: %w", err)
 		}
-		return a.afterLeave(ctx, q, teamID, st, userID, MemberStatusRemoved, reasonCode)
+		return a.afterLeave(ctx, tx, q, teamID, st, userID, MemberStatusRemoved, reasonCode)
 	})
 }
 
@@ -203,23 +203,41 @@ func (a *App) Leave(ctx context.Context, userID, teamID uuid.UUID) error {
 			UserID: userID}); err != nil {
 			return fmt.Errorf("teams: выход из команды: %w", err)
 		}
-		return a.afterLeave(ctx, q, teamID, st, userID, MemberStatusLeft, LeaveSelf)
+		return a.afterLeave(ctx, tx, q, teamID, st, userID, MemberStatusLeft, LeaveSelf)
 	})
 }
 
 // afterLeave — ушедший был вице — вице снят (version + 1, teams.vice_changed); затем teams.member_left с версией
-// команды после изменений.
-func (a *App) afterLeave(ctx context.Context, q *teamsdb.Queries, teamID uuid.UUID, st teamsdb.TeamStateRow,
+// команды после изменений; передачи к нему закрыты, его запрос «пропал» отозван (closeCaptaincyFor, R12 плана 2);
+// команда на паузе без капитана (captain_deleted, captain_banned) — пересчёт статуса сразу:
+// ушёл последний член — авто-архив в этой же транзакции, не ждать сверки (R13 плана 2, отказ 3 ревью плана).
+func (a *App) afterLeave(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, teamID uuid.UUID, st teamsdb.TeamStateRow,
 	userID uuid.UUID, status, reason string,
 ) error {
+	now := a.d.Clock.Now()
 	ref := TeamRef{ID: teamID, CityID: st.CityID, Version: st.Version}
 	if isVice(st, userID) {
-		v, err := setVice(ctx, q, ref, st.ViceCaptainID, nil, a.d.Clock.Now())
+		v, err := setVice(ctx, q, ref, st.ViceCaptainID, nil, now)
 		if err != nil {
 			return err
 		}
 		ref.Version = v
 	}
-	_, err := events.Publish(ctx, MemberLeft(ref, userID, status, reason))
+	if _, err := events.Publish(ctx, MemberLeft(ref, userID, status, reason)); err != nil {
+		return err
+	}
+	// R12 плана 2: передачи к ушедшему — cancelled, его запрос «пропал» — withdrawn/left_team
+	if err := closeCaptaincyFor(ctx, tx, q, teamID, userID, now, ClaimCloseLeftTeam); err != nil {
+		return err
+	}
+	if st.Status != domain.StatusPaused || st.PauseReason == nil ||
+		*st.PauseReason != domain.PauseCaptainDeleted && *st.PauseReason != domain.PauseCaptainBanned {
+		return nil
+	}
+	cur, err := q.TeamState(ctx, teamID)
+	if err != nil {
+		return fmt.Errorf("teams: команда: %w", err)
+	}
+	_, err = recomputeLocked(ctx, tx, q, cur, now)
 	return err
 }

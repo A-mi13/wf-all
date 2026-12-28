@@ -376,7 +376,8 @@ func TestAnonymizeDue(t *testing.T) {
 	var pii string
 	// игровой профиль с 0029 — в player_profiles (удаляет players, спека players §3.8)
 	if err := e.owner.QueryRow(context.Background(), `SELECT concat_ws(',', birth_date, city_id, timezone,
-		webauthn_handle, last_login_at, phone, phone_verified_at, status_before_deletion, deletion_requested_at, purge_at)
+		webauthn_handle, last_login_at, phone, phone_verified_at, status_before_deletion, deletion_requested_at, purge_at,
+		last_seen_on)
 		FROM users WHERE id = $1`, uid).Scan(&pii); err != nil {
 		t.Fatal(err)
 	}

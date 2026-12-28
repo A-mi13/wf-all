@@ -12,7 +12,7 @@ import { parseImportsSearch } from '../features/geo/importsSearch';
 import { parseFlagsSearch } from '../features/flags/search';
 import { parseCitiesSearch } from '../features/geo/search';
 import { parsePitchesSearch } from '../features/pitches/search';
-import { parseTeamsSearch } from '../features/teams/search';
+import { parseClaimsSearch, parseTeamsSearch } from '../features/teams/search';
 import { AcceptInvitePage } from '../features/auth/AcceptInvitePage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { SetupMfaPage } from '../features/auth/SetupMfaPage';
@@ -146,6 +146,14 @@ export const routeTree = rootRoute.addChildren([
       validateSearch: parseTeamsSearch,
       ...section,
       component: lazyRouteComponent(() => import('../features/teams/TeamsPage'), 'TeamsPage'),
+    }),
+    createRoute({
+      getParentRoute: () => shellRoute,
+      // запросы капитанства (план teams 2, Task 10): статус и город — фильтры; статичный путь важнее $teamId
+      path: paths.teamClaims,
+      validateSearch: parseClaimsSearch,
+      ...section,
+      component: lazyRouteComponent(() => import('../features/teams/ClaimsPage'), 'ClaimsPage'),
     }),
     createRoute({
       getParentRoute: () => shellRoute,

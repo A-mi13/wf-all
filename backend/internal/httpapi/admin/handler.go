@@ -60,8 +60,8 @@ type Options struct {
 	// Pitches — операции тега pitches (план pitches, Task 8–10; действие pitches.merge — RegisterApprovals в том же
 	// реестре до Validate). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Pitches *pitchesHandler
-	// Teams — операции тега teams (teamsadmin.New(teams.NewAdmin(…)), план teams 1, Task 10; часть 2 — 501 до плана
-	// teams-2, pendingTeams2). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
+	// Teams — операции тега teams (teamsadmin.New(teams.NewAdmin(…)), план teams 1, Task 10; запросы «капитан пропал» —
+	// план teams 2, Task 9). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Teams *teamsHandler
 	Clock clock.Clock // негативный кэш сессий
 	// Approvals — подтверждения вдвоём (*approvals.Service после RegisterApprovals модулей, сборка 10c):
@@ -202,7 +202,7 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 	if pch == nil {
 		pch = &pitchesHandler{}
 	}
-	// teams — собранный хендлер или нулевой (501 на каждую операцию до Task 10; часть 2 — до плана teams-2)
+	// teams — собранный хендлер или нулевой (501 на каждую операцию: тесты конвейера; cmd/admin-api собирает настоящий)
 	th := o.Teams
 	if th == nil {
 		th = &teamsHandler{}

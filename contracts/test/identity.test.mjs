@@ -1016,6 +1016,44 @@ test('Task 4: страница заявок — cursor и limit (platform/page v
   assert.equal(page.properties.next_cursor.nullable, true);
 });
 
+// План teams 2, R2 (спека teams §10.5): пометка «заявка подана при принятии передачи» — {transfer_id, team_id} | null.
+const adm = parse(await readFile(new URL('../openapi/admin.yaml', import.meta.url), 'utf8'));
+
+test('teams 2 R2: team_handover — обязательное nullable поле заявки public и admin, {transfer_id, team_id}', () => {
+  for (const [d, app, handover] of [
+    [doc, 'CaptainApplication', 'CaptainTeamHandover'],
+    [adm, 'IdentityCaptainApplication', 'IdentityCaptainTeamHandover'],
+  ]) {
+    const s = d.components.schemas[app];
+    assert.ok(s.required.includes('team_handover'), `${app}: team_handover обязательно`);
+    const f = s.properties.team_handover;
+    assert.equal(f.nullable, true, `${app}: team_handover nullable`);
+    assert.equal(refName(f.allOf?.[0]), handover, `${app}: ссылка на ${handover}`);
+    assert.match(f.description, /getTeam/);
+    const h = d.components.schemas[handover];
+    assert.equal(h.additionalProperties, false, handover);
+    assert.deepEqual([...h.required].sort(), ['team_id', 'transfer_id'], handover);
+    assert.deepEqual(Object.keys(h.properties).sort(), ['team_id', 'transfer_id'], handover);
+    for (const k of ['team_id', 'transfer_id']) assert.equal(h.properties[k].format, 'uuid', k);
+  }
+});
+
+test('teams 2 R22, Р42: очередь — заявки с team_handover первыми; город заявки с пометкой — город команды', () => {
+  const list = adm.paths['/v1/identity/captain-applications'].get.description;
+  assert.match(
+    list,
+    /сначала поданные при принятии передачи команды \(`team_handover` не `null`\)/,
+  );
+  assert.match(
+    adm.components.schemas.IdentityCaptainApplicationPage.properties.items.description,
+    /team_handover/,
+  );
+  assert.match(
+    schema('CaptainApplication').properties.city_id.description,
+    /team_handover` — город команды/,
+  );
+});
+
 test('перечисления Task 2 — значения спеки, открытые', () => {
   const enums = {
     AuthStatus: ['authenticated', 'mfa_required', 'signup_required', 'deletion_pending'],

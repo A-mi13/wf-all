@@ -13,6 +13,7 @@ import (
 	"wf/backend/internal/platform/periodic"
 	"wf/backend/internal/platform/queue"
 	playersjobs "wf/backend/internal/players/jobs"
+	teamsjobs "wf/backend/internal/teams/jobs"
 )
 
 // Непредвиденное 1 финального ревью: исполняющий клиент admin-api — от queue.MaintenanceConfig, как у воркера
@@ -25,7 +26,8 @@ func TestAdminRiverMaintenance(t *testing.T) {
 		t.Fatalf("настройки River admin-api мимо queue.MaintenanceConfig: %v", d)
 	}
 	if c.Workers != workers || len(c.Queues) != 1 || c.Queues[queue.Staff].MaxWorkers != staffMailWorkers ||
-		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic())+len(playersjobs.Periodic()) {
+		len(c.PeriodicJobs) != len(periodic.Jobs())+len(identityjobs.Periodic())+len(mediajobs.Periodic())+
+			len(playersjobs.Periodic())+len(teamsjobs.Periodic()) {
 		t.Fatalf("поля admin-api: %+v", c)
 	}
 }
@@ -46,8 +48,9 @@ func periodicIDs(jobs []*river.PeriodicJob) []string {
 func TestPeriodicSameInBothBinaries(t *testing.T) {
 	t.Parallel()
 	c := riverConfig(river.NewWorkers(), slog.New(slog.DiscardHandler))
-	want := periodicIDs(slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic()))
-	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 9 {
+	want := periodicIDs(slices.Concat(periodic.Jobs(), identityjobs.Periodic(), mediajobs.Periodic(), playersjobs.Periodic(),
+		teamsjobs.Periodic()))
+	if got := periodicIDs(c.PeriodicJobs); !slices.Equal(got, want) || len(want) != 10 {
 		t.Fatalf("периодика admin-api %v, ждали %v", got, want)
 	}
 }

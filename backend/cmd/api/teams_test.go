@@ -20,6 +20,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"wf/backend/internal/geo"
 	"wf/backend/internal/httpapi/public"
@@ -35,6 +37,7 @@ import (
 	"wf/backend/internal/platform/ipgeo"
 	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/platform/peer"
+	"wf/backend/internal/platform/queue"
 	"wf/backend/internal/platform/ratelimit"
 	"wf/backend/internal/platform/testkit/apitest"
 	"wf/backend/internal/platform/testkit/clocktest"
@@ -65,16 +68,28 @@ type teamsEnv struct {
 	tokens sync.Map // ник → access-токен (mustUser)
 }
 
-// teamsOpts — правка сборки: Options до NewHandler и сервис teams (nil — настоящий newTeams).
+// teamsOpts — правка сборки: Options до NewHandler, сервис teams (nil — настоящий newTeams) и трассировщик запросов
+// пула api (nil — без него).
 type teamsOpts struct {
 	options func(*public.Options, *pgxpool.Pool)
 	svc     func(pool *pgxpool.Pool) teams.Service
+	tracer  pgx.QueryTracer
 }
 
 func newTeamsEnv(t *testing.T, o teamsOpts) *teamsEnv {
 	t.Helper()
 	ctx := context.Background()
 	pools := dbtest.NewPoolsAs(t, "api")
+	if o.tracer != nil {
+		cfg := pools.As.Config()
+		cfg.ConnConfig.Tracer = o.tracer
+		traced, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(traced.Close)
+		pools.As = traced
+	}
 	jwt, err := token.ParseKeys([]string{testSeed})
 	if err != nil {
 		t.Fatal(err)
@@ -88,10 +103,17 @@ func newTeamsEnv(t *testing.T, o teamsOpts) *teamsEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idh := buildTestIdentity(t, log, pools.As, g, e.iss)
-	th := newTeams(log, pools.As, clock.System, g, consent, "https://wf.example", ring)
+	ins, err := river.NewClient(riverpgxv5.New(pools.As), queue.InsertConfig(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idh := buildTestIdentity(t, log, pools.As, g, e.iss, ins)
+	th, err := newTeams(log, pools.As, clock.System, g, consent, "https://wf.example", ring, ins, idh)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if o.svc != nil {
-		th = teamshttp.New(o.svc(pools.As))
+		th = teamshttp.New(o.svc(pools.As), idh)
 	}
 	opts := public.Options{
 		DB:          pools.As,
@@ -118,7 +140,9 @@ func newTeamsEnv(t *testing.T, o teamsOpts) *teamsEnv {
 }
 
 // buildTestIdentity — ручки identity как в run (buildIdentity, прод-порты условий капитанства captainChecks).
-func buildTestIdentity(t *testing.T, log *slog.Logger, pool *pgxpool.Pool, g geo.Service, iss *token.Issuer) identityhttp.Handler {
+func buildTestIdentity(t *testing.T, log *slog.Logger, pool *pgxpool.Pool, g geo.Service, iss *token.Issuer,
+	ins *river.Client[pgx.Tx],
+) identityhttp.Handler {
 	t.Helper()
 	ring := func() *keys.Ring {
 		k, err := keys.Generate()
@@ -144,7 +168,7 @@ func buildTestIdentity(t *testing.T, log *slog.Logger, pool *pgxpool.Pool, g geo
 	h, err := buildIdentity(log, pool, identity.Deps{Clock: clock.System, Secrets: ring(), Devices: ring(),
 		Limiter: limiter, LimiterTx: func(tx pgx.Tx) ratelimit.Limiter { return ratelimit.NewPG(tx, clock.System, ratelimit.Players) },
 		Human: pow, Geo: g, Flags: flags.NewStore(pool), IPGeo: ipgeo.None, Legal: legal, Tokens: iss,
-		TOTPIssuer: "WF test", CaptainChecks: captainChecks()})
+		TOTPIssuer: "WF test", CaptainChecks: captainChecks(), River: ins})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,9 +686,9 @@ func TestTeamsRelatedCardHTTP(t *testing.T) {
 	}
 }
 
-// --- ручки поверх подделки сервиса: заголовки и коды x-error-codes каждой операции части 1 ---
+// --- ручки поверх подделки сервиса: заголовки и коды x-error-codes каждой операции ---
 
-// teamsOp — запрос операции части 1, годный по схеме контракта.
+// teamsOp — запрос операции, годный по схеме контракта.
 type teamsOp struct{ method, path, body, header string }
 
 const (
@@ -672,10 +696,13 @@ const (
 	opUser = "0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90"
 	opInv  = "/v1/team-invitations/0193c3e6-8c3f-7e52-ad4f-6a7b8c9d0e21"
 	opReq  = "/v1/team-join-requests/0193c3e7-9d40-7f63-be50-7b8c9d0e1f32"
+	opTr   = "/v1/captaincy-transfers/0193c3e8-ae51-7074-8f61-8c9d0e1f2a43"
+	opCity = "7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d"
 )
 
-// teamsPart1 — 33 операции части 1 (спека §6.2); недостающая — падение TestTeamsNoStore.
-var teamsPart1 = map[string]teamsOp{
+// teamsOps — все 43 операции тега teams (спека §6.2): часть 1 — 33, часть 2 (капитанство) — 10; недостающая — падение
+// TestTeamsNoStore.
+var teamsOps = map[string]teamsOp{
 	"createTeam":               {http.MethodPost, "/v1/teams", createBody("Быки", "2026-12-09"), ""},
 	"getTeam":                  {http.MethodGet, opTeam, "", ""},
 	"getTeamBySlug":            {http.MethodGet, "/v1/teams/by-slug/stavropol-byki", "", ""},
@@ -709,6 +736,17 @@ var teamsPart1 = map[string]teamsOp{
 	"declineTeamJoinRequest":   {http.MethodPost, opReq + "/decline", `{"reason_code":"other"}`, ""},
 	"listMyTeamJoinRequests":   {http.MethodGet, "/v1/me/team-join-requests", "", ""},
 	"withdrawTeamJoinRequest":  {http.MethodPost, opReq + "/withdraw", "", ""},
+
+	"startCaptaincyTransfer":     {http.MethodPost, opTeam + "/captaincy-transfers", `{"to_user_id":"` + opUser + `"}`, ""},
+	"cancelCaptaincyTransfer":    {http.MethodPost, opTr + "/cancel", "", ""},
+	"acceptCaptaincyTransfer":    {http.MethodPost, opTr + "/accept", `{}`, ""},
+	"declineCaptaincyTransfer":   {http.MethodPost, opTr + "/decline", "", ""},
+	"getTeamCaptaincy":           {http.MethodGet, opTeam + "/captaincy", "", ""},
+	"claimTeamCaptaincy":         {http.MethodPost, opTeam + "/captaincy-claims", `{"reason_code":"captain_unreachable"}`, ""},
+	"withdrawTeamCaptaincyClaim": {http.MethodPost, "/v1/team-captaincy-claims/0193c3e9-bf62-7185-9072-9d0e1f2a3b54/withdraw", "", ""},
+	"resumeTeam":                 {http.MethodPost, opTeam + "/resume", "", ""},
+	"previewCityChange":          {http.MethodGet, "/v1/me/city-change-preview?city_id=" + opCity, "", ""},
+	"changeMyCity":               {http.MethodPatch, "/v1/me/city", `{"city_id":"` + opCity + `","captaincy_choices":[]}`, ""},
 }
 
 // stubService — teams.Service: каждый метод отдаёт err (nil — правдоподобный успех по схеме); мутация без ошибки —
@@ -737,7 +775,12 @@ var (
 		ExpiresAt: stubAt.AddDate(0, 0, 14)}
 	stubReq = teams.JoinRequest{ID: uuid.New(), Team: stubSummary, Source: "request", Status: "pending", CreatedAt: stubAt,
 		ExpiresAt: stubAt.AddDate(0, 0, 30)}
-	stubLink = teams.InviteLink{Code: "Qm9vdHN0cmFwLWNvZGUtMQ", Mode: "request", CreatedAt: stubAt, ExpiresAt: stubAt.AddDate(0, 0, 30)}
+	stubLink     = teams.InviteLink{Code: "Qm9vdHN0cmFwLWNvZGUtMQ", Mode: "request", CreatedAt: stubAt, ExpiresAt: stubAt.AddDate(0, 0, 30)}
+	stubExpires  = stubAt.AddDate(0, 0, 7)
+	stubTransfer = teams.Transfer{ID: uuid.New(), TeamID: stubSummary.ID, FromUserID: uuid.New(),
+		ToUserID: uuid.MustParse(opUser), Status: "pending", ExpiresAt: &stubExpires, CreatedAt: stubAt}
+	stubClaim = teams.Claim{ID: uuid.New(), TeamID: stubSummary.ID, Basis: "captain_inactive",
+		ReasonCode: "captain_unreachable", Status: "pending", CreatedAt: stubAt}
 )
 
 func (s stubService) Create(ctx context.Context, _ uuid.UUID, _ teams.CreateInput, _ string) (teams.Team, error) {
@@ -869,6 +912,46 @@ func (s stubService) WithdrawRequest(ctx context.Context, _ uuid.UUID, _ uuid.UU
 	return stubReq, s.done(ctx)
 }
 
+func (s stubService) StartTransfer(ctx context.Context, _, _, _ uuid.UUID) (teams.Transfer, error) {
+	return stubTransfer, s.done(ctx)
+}
+
+func (s stubService) CancelTransfer(ctx context.Context, _, _ uuid.UUID) (teams.Transfer, error) {
+	return stubTransfer, s.done(ctx)
+}
+
+func (s stubService) AcceptTransfer(ctx context.Context, _, _ uuid.UUID, _ *teams.VisibilityInput, _ string) (teams.Transfer, error) {
+	return stubTransfer, s.done(ctx)
+}
+
+func (s stubService) DeclineTransfer(ctx context.Context, _, _ uuid.UUID) (teams.Transfer, error) {
+	return stubTransfer, s.done(ctx)
+}
+
+func (s stubService) Captaincy(context.Context, uuid.UUID, uuid.UUID) (teams.Captaincy, error) {
+	return teams.Captaincy{Transfer: &stubTransfer, Claim: &stubClaim}, s.err
+}
+
+func (s stubService) Claim(ctx context.Context, _, _ uuid.UUID, _ teams.ClaimInput, _ string) (teams.Claim, error) {
+	return stubClaim, s.done(ctx)
+}
+
+func (s stubService) WithdrawClaim(ctx context.Context, _, _ uuid.UUID) (teams.Claim, error) {
+	return stubClaim, s.done(ctx)
+}
+
+func (s stubService) Resume(ctx context.Context, _, _ uuid.UUID, _ string) (teams.Team, error) {
+	return stubTeam, s.done(ctx)
+}
+
+func (s stubService) PreviewCityChange(context.Context, uuid.UUID, uuid.UUID, string) (teams.CityChangePreview, error) {
+	return teams.CityChangePreview{}, s.err
+}
+
+func (s stubService) ChangeCity(ctx context.Context, _, _ uuid.UUID, _ []teams.CityChoice) error {
+	return s.done(ctx)
+}
+
 // stubRequest — запрос операции с токеном tok (кроме превью) и новым Idempotency-Key у мутации.
 func stubRequest(op teamsOp, tok string) *http.Request {
 	r := pitchesRequest(op.method, op.path, op.body, tok)
@@ -879,7 +962,7 @@ func stubRequest(op teamsOp, tok string) *http.Request {
 	return r
 }
 
-// Cache-Control у каждого ответа с телом всех 33 операций части 1 (спека §6.2): код ссылки — no-store, прочее —
+// Cache-Control у каждого ответа с телом всех 43 операций (спека §6.2): код ссылки — no-store, прочее —
 // private, no-store; ответ без тела (204) — без заголовка. Ответы сверяются с контрактом.
 func TestTeamsNoStore(t *testing.T) {
 	t.Parallel()
@@ -891,7 +974,7 @@ func TestTeamsNoStore(t *testing.T) {
 	}
 	n := 0
 	for id := range ops {
-		op, ok := teamsPart1[id]
+		op, ok := teamsOps[id]
 		if !ok {
 			continue
 		}
@@ -913,12 +996,12 @@ func TestTeamsNoStore(t *testing.T) {
 			t.Errorf("%s: Cache-Control %q, ждали private, no-store", id, cc)
 		}
 	}
-	if n != 33 || len(teamsPart1) != 33 {
-		t.Fatalf("проверено %d операций части 1 из %d строк таблицы, ждали 33", n, len(teamsPart1))
+	if n != 43 || len(teamsOps) != 43 {
+		t.Fatalf("проверено %d операций из %d строк таблицы, ждали 43", n, len(teamsOps))
 	}
 }
 
-// Коды x-error-codes каждой операции части 1 доходят до клиента статусом и кодом ошибки сервиса (ручка их не
+// Коды x-error-codes каждой операции доходят до клиента статусом и кодом ошибки сервиса (ручка их не
 // переводит и не теряет); код из контракта, которого сервис отдать не может, — падение.
 func TestTeamsHTTPErrorCodes(t *testing.T) {
 	t.Parallel()
@@ -928,7 +1011,9 @@ func TestTeamsHTTPErrorCodes(t *testing.T) {
 		teams.ErrThresholdsTooSoon, teams.ErrTeamNotActive, teams.ErrFeatureDisabled, teams.ErrConsentOutdated,
 		teams.ErrCaptainCannotLeave, teams.ErrShirtNumberTaken, teams.ErrInviteInvalid, teams.ErrPlayerNotFound,
 		teams.ErrAlreadyMember, teams.ErrInviteCooldown, teams.ErrRequestCooldown, teams.ErrRequestClosed,
-		teams.ErrRosterFull, teams.ErrJoinIneligible, teams.ErrRestricted} {
+		teams.ErrRosterFull, teams.ErrJoinIneligible, teams.ErrRestricted, teams.ErrTransferExists, teams.ErrTransferClosed,
+		teams.ErrHandoverIneligible, teams.ErrClaimExists, teams.ErrClaimNotAllowed, teams.ErrCityChangeNeedsChoices,
+		teams.ErrChoiceUnavailable} {
 		byCode[err.Problem().Code] = err
 	}
 	ops, err := opCodes(t)
@@ -939,7 +1024,7 @@ func TestTeamsHTTPErrorCodes(t *testing.T) {
 	e := newTeamsEnv(t, teamsOpts{svc: func(p *pgxpool.Pool) teams.Service { stub.pool = p; return stub }})
 	_, tok := e.player(t, "ec_p", 0, false, true)
 	checked := 0
-	for id, op := range teamsPart1 {
+	for id, op := range teamsOps {
 		for _, code := range ops[id] {
 			want, ok := byCode[code]
 			if !ok {
@@ -958,7 +1043,7 @@ func TestTeamsHTTPErrorCodes(t *testing.T) {
 			checked++
 		}
 	}
-	if checked < 100 {
+	if checked < 130 {
 		t.Fatalf("проверено %d пар «операция — код»", checked)
 	}
 }

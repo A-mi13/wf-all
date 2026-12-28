@@ -9,8 +9,12 @@ type ArchiveReason = components['schemas']['TeamArchiveReason'];
 type Role = components['schemas']['TeamRole'];
 type Reason = components['schemas']['TeamModerationReason'];
 type Color = components['schemas']['TeamColor'];
+type ClaimBasis = components['schemas']['TeamCaptaincyClaimBasis'];
+type ClaimReason = components['schemas']['TeamCaptaincyClaimReason'];
+type ClaimRejectReason = components['schemas']['TeamCaptaincyClaimRejectReason'];
 
-// Подписи «Команд»: статус, причины паузы и архива, роль в составе, причина решения модератора, цвета формы, формат.
+// Подписи «Команд»: статус, причины паузы и архива, роль в составе, причина решения модератора, цвета формы, формат;
+// запрос капитанства — основание, причина заявителя, причина отказа.
 // Перечисления открытые (сервер новее сборки): незнакомое значение — «Другое значение», не пусто и не сам код.
 
 const STATUS_TONE: Record<Status, ChipTone> = {
@@ -50,6 +54,22 @@ const COLORS: readonly Color[] = [
   'grey',
 ];
 
+// Запросы «капитан пропал» (план teams 2, Task 10): основание (вычисляет сервер), причина заявителя, причина отказа
+// модератора (порядок списка выбора); статусы (порядок чипов) — в search.ts: их разбирает адрес.
+export const CLAIM_BASES: readonly ClaimBasis[] = ['captain_inactive', 'team_paused'];
+export const CLAIM_REASONS: readonly ClaimReason[] = [
+  'captain_unreachable',
+  'team_stalled',
+  'other',
+];
+export const CLAIM_REJECT_REASONS: readonly ClaimRejectReason[] = [
+  'captain_active',
+  'not_eligible',
+  'insufficient_info',
+  'other',
+];
+export { CLAIM_STATUSES } from './search';
+
 const isIn =
   <T extends string>(list: readonly T[]) =>
   (v: string): v is T =>
@@ -80,6 +100,19 @@ export function useTeamLabels() {
       [t],
     ),
     color: useCallback((c: string) => (isIn(COLORS)(c) ? t(`colors.${c}`) : t('unknown')), [t]),
+    claimBasis: useCallback(
+      (b: string) => (isIn(CLAIM_BASES)(b) ? t(`claims.basis.${b}`) : t('unknown')),
+      [t],
+    ),
+    claimReason: useCallback(
+      (r: string) => (isIn(CLAIM_REASONS)(r) ? t(`claims.reasons.${r}`) : t('unknown')),
+      [t],
+    ),
+    claimRejectReason: useCallback(
+      (r: string) =>
+        isIn(CLAIM_REJECT_REASONS)(r) ? t(`claims.reject_reasons.${r}`) : t('unknown'),
+      [t],
+    ),
     // «5x5» контракта — «5×5» на экране
     format: (f: string) => f.replace('x', '×'),
     // у удалённой учётки сервер отдаёт псевдоним — показываем пометку, а не его

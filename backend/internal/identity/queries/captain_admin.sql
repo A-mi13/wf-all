@@ -4,7 +4,8 @@
 -- city_id ∈ city_ids (scoped), карточку и решение чужого города сценарий отвечает как несуществующую.
 
 -- name: AdminCaptainQueuePending :many
--- Очередь pending, старые сверху: keyset (created_at, id) ASC.
+-- Очередь pending: заявки «принимает команду» первыми (план teams 2, R22), внутри — старые сверху: keyset
+-- ((team_handover IS NULL), created_at, id) ASC — выражение индекса captain_applications_queue_idx (0033).
 SELECT sqlc.embed(a), u.nickname, u.birth_date, u.created_at AS user_created_at, c.timezone AS city_timezone
   FROM captain_applications a
   JOIN users u ON u.id = a.user_id
@@ -13,8 +14,9 @@ SELECT sqlc.embed(a), u.nickname, u.birth_date, u.created_at AS user_created_at,
    AND (NOT sqlc.arg(scoped)::bool OR a.city_id = ANY (sqlc.arg(city_ids)::uuid[]))
    AND (sqlc.narg(city_id)::uuid IS NULL OR a.city_id = sqlc.narg(city_id)::uuid)
    AND (NOT sqlc.arg(has_cursor)::bool
-        OR (a.created_at, a.id) > (sqlc.arg(cursor_at)::timestamptz, sqlc.arg(cursor_id)::uuid))
- ORDER BY a.created_at, a.id
+        OR ((a.team_handover IS NULL), a.created_at, a.id)
+           > (sqlc.arg(cursor_unmarked)::bool, sqlc.arg(cursor_at)::timestamptz, sqlc.arg(cursor_id)::uuid))
+ ORDER BY (a.team_handover IS NULL), a.created_at, a.id
  LIMIT sqlc.arg(lim);
 
 -- name: AdminCaptainQueueDecided :many

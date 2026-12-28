@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"wf/backend/internal/geo"
 	"wf/backend/internal/identity"
 	"wf/backend/internal/teams"
 	"wf/backend/internal/teams/teamstest"
@@ -382,9 +384,9 @@ func TestUpdateTeam(t *testing.T) {
 		t.Fatalf("правка порогов ровно через сутки: %v", err)
 	}
 
-	// не active — 409 team_not_active
+	// пауза без капитана — 409 team_not_active (captain_away — можно, TestUpdatePausedAway)
 	pausedCap := e.captain(t, "upd_paused")
-	paused := e.team(t, teamstest.Team{CaptainID: pausedCap, Status: "paused"})
+	paused := e.team(t, teamstest.Team{CaptainID: pausedCap, Status: "paused", PauseReason: "captain_permit_revoked"})
 	pt, err := s.Get(ctx, pausedCap, paused, "ru")
 	if err != nil {
 		t.Fatal(err)
@@ -796,4 +798,16 @@ func TestSetVice(t *testing.T) {
 		tm.ID, adult.String()); n != 2 {
 		t.Fatalf("событий vice_changed: %d", n)
 	}
+}
+
+// Deps.Identity обязателен: без него принятие передачи и смена города отвечали бы 500 — ошибка сборки, а не запроса.
+func TestNewWithoutIdentityPanics(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	defer func() {
+		if r, _ := recover().(string); !strings.Contains(r, "Deps.Identity") {
+			t.Fatalf("паника %q, ждали отказ сборки без Deps.Identity", r)
+		}
+	}()
+	teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), InviteKeys: e.ring})
 }

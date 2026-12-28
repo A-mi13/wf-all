@@ -621,31 +621,35 @@ func asRole(ctx context.Context, t *testing.T, db *sql.DB, role, query string) e
 	return err
 }
 
-// teamsMatrix — права ролей на объекты teams по матрице плана teams-1 R22 (обозначения — как у mediaMatrix).
-// Колоночные права has_table_privilege не видит — они проверяются исполнением ниже: worker на teams —
-// UPDATE (vice_captain_id, version, updated_at); admin на team_invite_links — SELECT пяти колонок и UPDATE (revoked_at).
+// teamsMatrix — права ролей на объекты teams по матрице плана teams-1 R22 и плана teams-2 R5 (обозначения — как у
+// mediaMatrix). Колоночные права has_table_privilege не видит — они проверяются исполнением ниже: worker на teams —
+// UPDATE (status, pause_reason, away_since, archived_at, archive_reason, captain_id, vice_captain_id, version,
+// updated_at); admin на team_invite_links — SELECT пяти колонок и UPDATE (revoked_at); worker на team_invite_links —
+// SELECT (team_id, revoked_at, expires_at) и UPDATE (revoked_at).
 var teamsMatrix = map[string][3]string{ // api, worker, admin
 	"teams":                 {"SIU", "S", "SU"},
 	"team_slug_history":     {"SI", "S", "SI"},
 	"team_members":          {"SIU", "SU", "SU"},
 	"team_join_requests":    {"SIU", "SU", "SU"},
 	"team_invite_links":     {"SIU", "", ""},
-	"team_captain_consents": {"SI", "SD", "S"},
-	"captaincy_transfers":   {"S", "S", "S"},
+	"team_captain_consents": {"SI", "SID", "S"},
+	"captaincy_transfers":   {"SIU", "SU", "SIU"},
+	"team_captaincy_claims": {"SIU", "SU", "SU"},
 	"teams_read_teams":      {"S", "S", "S"},
 	"teams_read_members":    {"S", "S", "S"},
 }
 
-// Страж R22 (спека teams §5.3): каждая клетка — ровно по матрице; под ролью: DELETE команд и составов — никому,
-// шифротекст ссылки admin не видит (только отзывает), worker берёт замок команды и снимает вице, но не меняет
-// остальное, журнал согласий чистит только worker, передачи капитанства до плана 2 — только чтение. Перед Apply всем
-// ролям выдано всё: отказ доказывает, что Apply отзывает.
+// Страж R22 плана teams-1 и R5 плана teams-2 (спека teams §5.3): каждая клетка — ровно по матрице; под ролью: DELETE
+// команд, составов, передач и запросов капитанства — никому, шифротекст ссылки admin и worker не видят (только
+// отзывают), worker берёт замок команды и меняет статус, архив и капитанов, но не название, журнал согласий чистит
+// только worker. Перед Apply всем ролям выдано всё: отказ доказывает, что Apply отзывает.
 func TestTeamsGrants(t *testing.T) {
 	t.Parallel()
 	db := dbtest.New(t)
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx, "GRANT ALL ON teams, team_slug_history, team_members, team_join_requests, "+
-		"team_invite_links, team_captain_consents, captaincy_transfers, teams_read_teams, teams_read_members "+
+		"team_invite_links, team_captain_consents, captaincy_transfers, team_captaincy_claims, teams_read_teams, "+
+		"teams_read_members "+
 		"TO api, admin, worker"); err != nil {
 		t.Fatal(err)
 	}
@@ -683,16 +687,22 @@ func TestTeamsGrants(t *testing.T) {
 		{"api", "DELETE FROM team_invite_links WHERE false", false},
 		{"api", "SELECT id FROM teams WHERE id = gen_random_uuid() FOR UPDATE", true},
 		{"admin", "SELECT id FROM teams WHERE id = gen_random_uuid() FOR UPDATE", true},
-		// подписчик снимает вице (R22): замок команды и три колонки, остальное — нет
+		// подписчик снимает вице (R22), пересчитывает статус, авто-архивирует и завершает передачу (R5): замок команды
+		// и колонки статуса, архива и капитанов; название и прочее — нет
 		{"worker", "SELECT id FROM teams WHERE id = gen_random_uuid() FOR UPDATE", true},
 		{"worker", "UPDATE teams SET name = name WHERE false", false},
-		{"worker", "UPDATE teams SET status = status WHERE false", false},
+		{"worker", "UPDATE teams SET description = description WHERE false", false},
+		{"worker", "UPDATE teams SET status = status, pause_reason = pause_reason, captain_id = captain_id " +
+			"WHERE id = gen_random_uuid()", true},
+		{"worker", "UPDATE teams SET away_since = NULL, archived_at = NULL, archive_reason = NULL " +
+			"WHERE id = gen_random_uuid()", true},
 		{"worker", "UPDATE teams SET vice_captain_id = NULL, version = version + 1, updated_at = now() " +
 			"WHERE id = gen_random_uuid()", true},
 		{"worker", "INSERT INTO teams (id) SELECT id FROM teams LIMIT 0", false},
 		{"worker", "UPDATE team_members SET status = 'left' WHERE false", true},
 		{"worker", "INSERT INTO team_slug_history SELECT * FROM team_slug_history LIMIT 0", false},
-		// ссылка: admin видит пять колонок и отзывает; шифротекст и хэш — нет; worker — ничего
+		// ссылка: admin видит пять колонок и отзывает; шифротекст и хэш — нет; worker (авто-архив, R5) — три колонки и
+		// отзыв
 		{"admin", "SELECT team_id, mode, created_at, expires_at, revoked_at FROM team_invite_links", true},
 		{"admin", "SELECT code_enc FROM team_invite_links", false},
 		{"admin", "SELECT code_hash FROM team_invite_links", false},
@@ -700,17 +710,36 @@ func TestTeamsGrants(t *testing.T) {
 		{"admin", "UPDATE team_invite_links SET revoked_at = now() WHERE team_id = gen_random_uuid()", true},
 		{"admin", "UPDATE team_invite_links SET mode = 'direct' WHERE false", false},
 		{"admin", "INSERT INTO team_invite_links SELECT * FROM team_invite_links LIMIT 0", false},
-		{"worker", "SELECT team_id FROM team_invite_links", false},
+		{"worker", "UPDATE team_invite_links SET revoked_at = now() WHERE team_id = gen_random_uuid() " +
+			"AND revoked_at IS NULL AND expires_at > now()", true},
+		{"worker", "SELECT code_enc FROM team_invite_links", false},
+		{"worker", "SELECT code_hash FROM team_invite_links", false},
+		{"worker", "UPDATE team_invite_links SET mode = 'direct' WHERE false", false},
+		{"worker", "INSERT INTO team_invite_links SELECT * FROM team_invite_links LIMIT 0", false},
+		{"worker", "DELETE FROM team_invite_links WHERE false", false},
 		{"api", "SELECT code_enc FROM team_invite_links", true},
-		// журнал согласий: только вставка у api, чистка при удалении аккаунта — worker
+		// журнал согласий: только вставка у api, чистка при удалении аккаунта — worker; worker переносит выбор из
+		// передачи при её завершении (R5)
 		{"worker", "DELETE FROM team_captain_consents WHERE user_id = gen_random_uuid()", true},
+		{"worker", "INSERT INTO team_captain_consents SELECT * FROM team_captain_consents LIMIT 0", true},
+		{"worker", "UPDATE team_captain_consents SET visible = visible WHERE false", false},
 		{"api", "DELETE FROM team_captain_consents WHERE false", false},
 		{"api", "UPDATE team_captain_consents SET visible = visible WHERE false", false},
 		{"admin", "INSERT INTO team_captain_consents SELECT * FROM team_captain_consents LIMIT 0", false},
-		// передачи капитанства — план 2: до него только чтение (ветка ELSE давала DML всем)
-		{"api", "INSERT INTO captaincy_transfers SELECT * FROM captaincy_transfers LIMIT 0", false},
-		{"admin", "UPDATE captaincy_transfers SET status = status WHERE false", false},
+		// передачи и запросы капитанства (R5): DELETE — никому; admin создаёт передачу по одобренному запросу, но
+		// запрос не заводит; worker не создаёт ни того, ни другого
+		{"admin", "INSERT INTO captaincy_transfers SELECT * FROM captaincy_transfers LIMIT 0", true},
+		{"admin", "DELETE FROM captaincy_transfers WHERE false", false},
+		{"api", "DELETE FROM captaincy_transfers WHERE false", false},
 		{"worker", "DELETE FROM captaincy_transfers WHERE false", false},
+		{"worker", "INSERT INTO captaincy_transfers SELECT * FROM captaincy_transfers LIMIT 0", false},
+		{"worker", "UPDATE captaincy_transfers SET status = status WHERE false", true},
+		{"api", "UPDATE team_captaincy_claims SET status = status WHERE false", true},
+		{"api", "DELETE FROM team_captaincy_claims WHERE false", false},
+		{"admin", "INSERT INTO team_captaincy_claims SELECT * FROM team_captaincy_claims LIMIT 0", false},
+		{"admin", "UPDATE team_captaincy_claims SET status = status WHERE false", true},
+		{"worker", "INSERT INTO team_captaincy_claims SELECT * FROM team_captaincy_claims LIMIT 0", false},
+		{"worker", "DELETE FROM team_captaincy_claims WHERE false", false},
 		{"api", "SELECT team_id, active_count FROM teams_read_teams", true},
 		{"worker", "SELECT team_id, leave_reason FROM teams_read_members", true},
 	} {

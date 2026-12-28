@@ -106,7 +106,7 @@ export class PublicApi {
 
   // Запрос; мутация с замком (token) — с новым Idempotency-Key. humancheck.required — решить задачу и повторить раз.
   async call<T = unknown>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     opts: { body?: unknown; token?: string; human?: string } = {},
   ): Promise<Res<T>> {

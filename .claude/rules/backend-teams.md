@@ -5,15 +5,17 @@ paths:
 
 # Модуль teams (команды, составы, обращения, ссылка-приглашение, согласие капитана)
 
-Спека — `docs/superpowers/specs/2026-12-09-teams-design.md`; решения плана (R1–R23) и общие ограничения —
-`docs/superpowers/plans/2026-12-09-teams-1-core.md`. Задачи плана дополняют этот файл своими разделами.
+Спека — `docs/superpowers/specs/2026-12-09-teams-design.md`; решения (R1–R23) — план
+`docs/superpowers/plans/2026-12-09-teams-1-core.md`, капитанство (R1–R25 плана 2) —
+`docs/superpowers/plans/2026-12-16-teams-2-captaincy.md`.
 
 - **Владение (спека §5, §10.3, `archtest.Schema`).** Таблицы `teams`, `team_slug_history`, `team_members`,
-  `team_join_requests`, `team_invite_links`, `team_captain_consents`, `captaincy_transfers` пишет только `teams`;
+  `team_join_requests`, `team_invite_links`, `team_captain_consents`, `captaincy_transfers`, `team_captaincy_claims` пишет
+  только `teams`;
   соседи (`matches`, `stats`) читают команду и состав только через `teams_read_teams` и `teams_read_members` (колонки —
   контракт модуля: удалить или переименовать — то же, что сломать API). Чужое `teams` читает только из представлений
   владельцев (`identity_read_users`, `players_read_profiles`, `geo_read_city_settings`). Схема —
-  `migrations/0032_teams.sql` (README миграций, раздел `0032`): `id` и время — из Go (умолчаний и триггера `updated_at`
+  `migrations/{0032_teams,0034_teams_captaincy}.sql` (README миграций, разделы `0032`, `0034`): `id` и время — из Go (умолчаний и триггера `updated_at`
   нет), FK — `RESTRICT` (команда не удаляется — `archived`), CHECK пар «статус — поля» и лимита по формату, ключ
   названия по NFKC-копии, пустой текст — только `NULL` (описание, сообщение заявки). slug — сперва строкой
   `team_slug_history` (`ON CONFLICT DO NOTHING RETURNING`, отложенный FK), затем `teams` с ним: история хранит все slug
@@ -40,18 +42,18 @@ paths:
   `409 teams.request_closed`; превью ссылки — `404 invite_invalid`). Сценарий, создающий новое обращение пары, под
   замком команды сперва переводит просроченное открытое в `expired`, иначе `team_join_requests_open_key` не пустит новое
   (`23505` → `500`). У истёкшего `decided_at = expires_at` везде (решение контроллера, раунд 1 Task 7): ленивое чтение
-  (`requestRows`), `ExpireStaleOfPair`, роспуск (`CloseOpenRequests`), подписчик удаления аккаунта. Фонового задания в
-  плане 1 нет.
+  (`requestRows`), `ExpireStaleOfPair`, роспуск (`CloseOpenRequests`), подписчик удаления аккаунта. Событий
+  ленивое истечение не публикует; остаток раз в сутки закрывает сверка `teams.reconcile` — с событием `expired`.
 - **Скрытые места не держат (R9, Р48).** Человек в периоде удаления (`identity_read_users.hidden`) не виден в составах
   ни одной роли, не входит в `hidden_count`, `active_count`, `recruiting` и лимит; отмена удаления возвращает его даже
   сверх лимита (никого не выкидываем, у капитана `over_limit`), новое принятие при `активных не скрытых >= roster_limit` —
   `409 teams.roster_full`. Правило одно — счёт «активные не скрытые» (`teams_read_teams.active_count` считает так же).
-- **Права ролей БД (R22, `platform/grants/grants.sql`, страж `TestTeamsGrants`).** `DELETE` — ни у кого, кроме `worker`
-  на `team_captain_consents` (удаление аккаунта); `worker` на `teams` — `SELECT` и колоночный
-  `UPDATE (vice_captain_id, version, updated_at)` (замок команды подписчика и снятие вице; статус и название воркер не
-  меняет); `admin` на `team_invite_links` — колоночные `SELECT (team_id, mode, created_at, expires_at, revoked_at)` и
-  `UPDATE (revoked_at)` (код сотруднику не виден), `worker` её не видит; `captaincy_transfers` до плана 2 — только
-  `SELECT`. Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем в `TestTeamsGrants`.
+- **Права ролей БД (R22, R5 плана 2; `platform/grants/grants.sql`, страж `TestTeamsGrants`)** — таблица в спеке §5.3.
+  `DELETE` — только `worker` на `team_captain_consents`; `worker` на `teams` — колоночный `UPDATE` (статус, пауза, архив,
+  капитан, вице, версия — не название и не настройки); код ссылки (`code_hash`, `code_enc`) не видят ни `admin`, ни
+  `worker` — у обоих на `team_invite_links` колоночные `SELECT` и `UPDATE (revoked_at)`; `worker` передач и запросов не
+  создаёт, `admin` не создаёт запросов. Новое право — веткой (или парой колоночного блока `colgrants`) там же и случаем
+  в `TestTeamsGrants`.
 
 ## Команда (Task 5)
 
@@ -144,8 +146,10 @@ paths:
   Недействительный код на превью — один `ErrInviteInvalid` на все случаи; вступление по ссылке на паузе —
   `team_not_active`, распущенной — `invite_invalid`.
 - **События обращений** — `join_requested {request_id, user_id, source}`, `join_decided {decision, reason}`
-  (`accepted`, `declined` с кодом, `withdrawn`), `invited {invitation_id, user_id, invited_by}`, `invitation_decided
-  {decision}` (`accepted`, `declined`, `cancelled`); версия агрегата — текущая версия команды (обращения её не меняют).
+  (`accepted`, `declined` с кодом, `withdrawn`, `expired`), `invited {invitation_id, user_id, invited_by}`,
+  `invitation_decided {invitation_id, user_id, invited_by, decision}` (`accepted`, `declined`, `cancelled`, `expired`;
+  `invited_by: null` — позвавшего нет); версия агрегата — текущая версия команды (обращения её не меняют). Роспуск, архив
+  и удаление аккаунта закрывают обращения без `join_decided|invitation_decided`.
 
 ## Порты и подписчик (Task 8)
 
@@ -162,18 +166,20 @@ paths:
 - **Подписчик `teams.members`** (`subscribers`, ключ `event_inbox` — не менять) на `identity.user_deleted`
   (`EveryEvent`, регистрация — `workerhost.Subscriptions`) → `app.AccountDeleted` в транзакции доставки под ролью
   `worker`: команды его активных членств и открытых обращений — `LockTeam` по возрастанию id, роль перечитана под
-  замком — где он капитан, не трогается (Р61, план 2); членство — `left/account_deleted` (0 строк — уже закрыто:
-  удалён из состава раньше, повтор), вице — снят (`version + 1`, `vice_changed`), `member_left`; затем его открытые
+  замком — где он капитан, не трогается (ведёт `teams.captaincy`); членство — `left/account_deleted` (0 строк — уже закрыто:
+  удалён из состава раньше, повтор), вице — снят (`version + 1`, `vice_changed`), `member_left`, команда на паузе
+  `captain_deleted`/`captain_banned` — пересчёт сразу (`recomputeCaptainless`: ушёл последний — авто-архив; m1 волны 3
+  плана 2); затем его открытые
   обращения — `cancelled/account_deleted` (просроченные — `expired`), сообщения всех его заявок — `NULL`, журнал
   согласий по командам, где он не капитан, — `DELETE`. Стражи — `TestUserDeletedSubscriber`, `TestUserDeletedVsRemove`
   (членства раньше команды — `40P01`).
 
 ## HTTP (Task 9)
 
-- **Ручки** — `teams/httpapi` (`teams.go`, `members.go`, `links.go`, `requests.go`) на `teams.Service`, без логики домена:
+- **Ручки** — `teams/httpapi` (`teams.go`, `members.go`, `links.go`, `requests.go`, `captaincy.go`, `city.go`) на `teams.Service`, без логики домена:
   тело → вход сервиса (R4: `null` — `nil`, очистить), ответ → схема (`Details=false` — без позиции, номера и даты;
   срезы — `[]`, не `null`), ошибки сервиса — как есть (коды и 422 по полю переводит `clientError` корня). Нулевой
-  `Handler` — 501 на все 43; часть 2 — 501 и у настоящего до плана teams-2 (`pendingTeams2`; `pendingTeams1` удалён).
+  `Handler` — 501 на все 43; временных списков заглушек нет (`TestNoStubOperations` строгий).
 - **Статусы и заголовки.** `TeamJoinOutcome` (`inviteToTeam`, `joinTeamByInvite`, `requestToJoinTeam`) — `201`, если
   `Created`, иначе `200` (Р55); `createTeam` — `201` и `Location` (повтор по ключу отдаёт его же — `savedHeaders`);
   `Cache-Control: private, no-store` у каждого ответа с телом, `no-store` — у `issueTeamInviteLink`/`getTeamInviteLink`
@@ -196,8 +202,8 @@ paths:
   (`admin.go`, `adminError`: `app.ErrForbidden` → 403 `auth.forbidden`, `ErrBadQuery` → 400 `query.q`, прочее —
   `clientError`); сценарии — `internal/app/{admin_read,admin_decide}.go` (`app.Admin` без кольца ссылок: код сотруднику
   не нужен); SQL — `queries/admin.sql` (код ссылки не выбирается никогда: роль `admin` видит у `team_invite_links` только
-  `team_id, mode, created_at, expires_at, revoked_at`, R22); ручки — `teams/admin` (`New(svc)`, нулевой — 501, часть 2 —
-  501 всегда до плана teams-2, `pendingTeams2`); сборка — `cmd/admin-api` `assemble` (`assembly.teams`, `Options.Teams`).
+  `team_id, mode, created_at, expires_at, revoked_at`, R22); ручки — `teams/admin` (`New(svc)`, нулевой — 501;
+  запросы «капитан пропал» — `claims.go`); сборка — `cmd/admin-api` `assemble` (`assembly.teams`, `Options.Teams`).
 - **Права.** Чтение — `teams.teams.read`, решения — `teams.teams.moderate`; права нет вовсе или сессия не active — 403;
   модератор чужого города — `404 teams.not_found` (карточка и решения; проверка под замком — раньше версии и U5);
   фильтр чужого города в таблице — пустая страница; `can_moderate` — `Grant(moderate) != Deny`.
@@ -216,3 +222,183 @@ paths:
   `name_taken`. Архив — `archiveLocked` (общий с `Disband`): `moderator`, члены `left/team_archived`, обращения
   `cancelled/team_archived`, ссылка гаснет, `disbanded` и `member_left`. Стражи — `TestAdminTeamsScope`, `TestAdminSelfAction` (барьер), `TestAdminForceRename`,
   `TestAdminArchive`, `TestAdminClearDescription`, `TestAdminTeamCard`.
+
+## Капитанство (план 2)
+
+Схема — `0033` (identity), `0034` (README миграций).
+
+- **Статус команды** (R13, Task 4) — только `recomputeLocked(ctx, tx, q, st, now)` (`internal/app/status.go`, функция
+  пакета, не метод `App`: её зовут и сценарии, и воркер со сверкой) под уже взятым замком команды. Факты —
+  `CaptainFacts` (`queries/captaincy.sql`, один запрос по `identity_read_users`, `identity_read_restrictions`,
+  `identity_read_captain_permits`), порядок — `domain.PauseReason`: удалён или в периоде удаления → `captain_deleted`;
+  живая строка `login` (не `users.status`: срочный бан истекает раньше чистки) → `captain_banned`; нет допуска в городе
+  команды или ограничение `captain` → `captain_permit_revoked`; `away_since` → `captain_away`; иначе `active`. Причина
+  изменилась — `SetTeamStatus` (`version + 1`) и `teams.paused {pause_reason}` (и при смене только причины) или
+  `teams.resumed`; не изменилась — ничего. `away_since` пересчёт не трогает: «пропал» переживает другую паузу.
+  Пауза ничего не закрывает (новых обращений нет — `CanCreateRequest`, открытые решаются — `CanDecideOpen`; заявка с
+  карточки при встречном приглашении принимает его и на паузе — F2).
+- **Авто-архив** (П9): `domain.Abandoned` — капитан удалён или бессрочный бан (`login` без `until`) и нет других
+  активных не скрытых членов → `archiveLocked(abandoned, team_abandoned)` (как роспуск: члены `left`, обращения
+  `cancelled/team_abandoned`, ссылка гаснет колоночным `UPDATE (revoked_at)` — код не выбирается). Период удаления —
+  не архив (отмена вернёт капитана). `Leave` и `RemoveMember` на паузе `captain_deleted`/`captain_banned` пересчитывают
+  статус сразу после ухода (`afterLeave`). `ArchiveTeam` сбрасывает `pause_reason` и `away_since` (F1, CHECK
+  `teams_status_paused`).
+- **Правка на паузе** (`editable`): `updateTeam` и `renameTeam` — при `active` и `paused/captain_away` (капитан ведёт
+  команду); прочие паузы — `409 team_not_active`.
+- **Кандидат в капитаны** (Р53) — `candidacy(ctx, q, st, userID)` → `domain.CaptainCandidacy`: `not_member` (не
+  активный член или скрыт), `banned` (то же правило `login`), `restricted`, `captain_elsewhere_in_city` (капитан другой
+  неархивной команды города — **включая** приостановленную, в отличие от порта `teams.city_captaincy`, Р50),
+  `no_permit`. Одна функция для передачи, подписчика, смены города и превью.
+- **«Пропал»** — `domain.ClaimBasis`: пауза без капитана → `team_paused`; иначе `captain_inactive` ровно с начала суток
+  UTC после `last_active_on + 60 дней` (граница и `available_at` совпадают, Р59). Удалённого капитана нет в
+  `identity_read_last_active` — его основание — пауза `captain_deleted`, день активности не нужен.
+- **slug** (F4): после 50 кандидатов — запасной `<база>-<6 знаков base36 из id>` (`domain.SlugFallback`), ошибка —
+  только если занят и он.
+- **Передача** (R9, R10, Task 5; `internal/app/transfer.go`): сценарий по id передачи — `TransferRef` без замка → команда
+  видна → `lockState` → `LockTransfer` (той же команды) FOR UPDATE; порядок «передача раньше команды» — `40P01`
+  (`TestAcceptVsDisband`). Ленивое истечение `pending` (`expires_at <= now` — `expired`; в базу — `ExpireStaleTransfer`
+  при старте новой и `CloseTransfer` при закрытии системой: `decided_at` = срок, `expires_at = NULL`). Принятие:
+  выбор о нике (`checkVisibility`, хранится в передаче) → `candidacy`: `not_member` — `transfer_closed`,
+  `banned`/`restricted` → `restricted`, `captain_elsewhere_in_city` — `handover_ineligible` без вызова identity;
+  только `no_permit` — другая `awaiting_permit` того же города (R4) — `captain_elsewhere_in_city`, иначе
+  `Identity.SubmitHandoverApplicationInTx` (город команды): `ErrAlreadyPermitted` — снова `candidacy` и завершение,
+  `*intx.HandoverIneligibleError` — его причины и `available_at`, `ErrUserNotFound`/`ErrUserDeleted` —
+  `transfer_closed`; `23505 captaincy_transfers_application_idx` (уникальный, одна живая передача на заявку) —
+  `captain_elsewhere_in_city`. `Deps.Identity` обязателен: `teams.New` без него — паника (`TestNewWithoutIdentityPanics`);
+  в тестах модуля — `teamstest.Identity` (порты разрешают всё).
+- **Одна точка смены капитана** — `completeTransferLocked` (`complete.go`, функция пакета): вице-принимающий снят →
+  `SetCaptain` (`away_since` и пауза `captain_away` снимаются; `23505 teams_one_per_captain_per_city` —
+  `errCaptainElsewhere`) → удалённый прежний капитан — `left/account_deleted` (журнал его согласий здесь не трогается:
+  у `api` нет `DELETE`, стирает подписчик `teams.captaincy` на `user_deleted`) → `accepted` → выбор из передачи в журнал (`transfer` или `claim`) → открытый
+  запрос — `withdrawn/captain_changed` → `captain_changed {from, to, via}` → пересчёт статуса против причины **до**
+  смены (снятие `captain_away` публикует он).
+- **Закрытие при уходе и архиве** (R12): `afterLeave` (выход, удаление из состава) и `AccountDeleted` зовут
+  `closeCaptaincyFor` — передачи к ушедшему `cancelled` (`awaiting_permit` — `intx.ClearHandoverInTx`: пометка снята,
+  заявка, созданная передачей, отозвана), его запрос — `withdrawn` (`left_team`, `account_deleted`); `archiveLocked`
+  (теперь с `tx`) — все открытые передачи и запросы (`team_archived`, авто-архив — `team_abandoned`) после событий
+  роспуска. Стражи — `TestTransfer*`, `TestDisbandClosesCaptaincy`, `TestCaptaincyVisibility`,
+  `TestCompleteTransferLocked`, `TestAccountDeletedClosesCaptaincy`, `TestAcceptVsDisband`,
+  `TestAcceptVsApproveApplication` (`internal/app`), `TestTransferClientErrors` (корень, коды контракта).
+- **События** (спека §9; все — с `team_id`, `city_id`): `captain_changed {from, to, via}`, `transfer_started {transfer_id,
+  from, to, source}`, `transfer_decided {transfer_id, from_user_id, to_user_id, status, failure_code}`,
+  `captaincy_claimed {claim_id, claimant_id, basis}`, `claim_decided {claim_id, claimant_id, status, close_reason}`,
+  `paused {pause_reason}`, `resumed`. Id участников — адресаты для `notify`: новый путь публикации их заполняет.
+- **Стражи** пересчёта — `TestRecomputeLocked`, `TestRecomputeAbandoned`, `TestCandidacy` (`internal/app`, роль
+  `worker`), `TestUpdatePausedAway`, `TestLastMemberLeavesPaused`, `TestArchivePausedTeam`,
+  `TestRequestToJoinPausedWithInvitation`, `TestSlugFallback`.
+
+## Подписчики и сверка (план 2, Task 6)
+
+- **Подписчик `teams.captaincy`** (`subscribers/captaincy.go`, ключ `event_inbox` — не менять; `EveryEvent`, роль
+  `worker`, только `tx` доставки; регистрация — `workerhost.Subscriptions` через `Subscriptions(d)`, рядом с прежней
+  `teams.members`) на 8 событий identity (R14): `restrictions_changed`, `user_deletion_scheduled`,
+  `user_deletion_cancelled` → `app.OnUserChanged` (неархивные команды, где он капитан, по возрастанию id, роль
+  перечитана под замком → `recomputeLocked`); `user_deleted` → `app.CaptainAccountDeleted` (то же + `DELETE` журнала
+  согласий **по `user_id` без фильтра** — включая архивные и команды, где он уже не капитан: фильтр при гонке двух
+  подписок со сменой капитана оставил бы строки навсегда; решение 17.12); `captain_permit_granted` →
+  `app.OnPermitGranted`; `captain_permit_revoked` → `app.OnPermitChanged` (команды города); `captain_application_decided
+  {rejected}` и `captain_application_withdrawn` → `app.OnApplicationClosed` (`rejected` / `failed/application_withdrawn`;
+  `approved` — ничего, доводит `permit_granted`). Пустой id в payload — ошибка доставки.
+- **Допуск выдан** (`OnPermitGranted`, Review Focus 1): команды передач заявки (`AwaitingTransferTeams`, чтение без
+  замка) ∪ команды игрока в городе — замки по возрастанию id; затем передачи `LockAwaitingTransfers` (только в
+  запертых командах) по `created_at` → `resolveAwaitingLocked`: `candidacy` пусто — `completeTransferLocked` под
+  `SAVEPOINT` (23505 одного капитана в городе — своя команда принимающего между проверкой и записью — откат к точке и
+  `failed/captain_elsewhere_in_city`, не ошибка доставки), иначе `failed` с первой причиной (R15); затем пересчёт команд
+  города, где он капитан. Отменённая/закрытая передача не находится — без изменений; допуск не трогается (Р41).
+  `identity/intx` не зовётся (кроме `ClearHandoverInTx` в `archiveLocked` при авто-архиве). Стражи —
+  `TestRecomputeOnIdentityEvents`, `TestUserDeletedCaptain`, `TestPermitGrantedCompletesTransfer`,
+  `TestPermitGrantedStaleTransfer`, `TestApplicationClosedFailsTransfer`, `TestCaptaincyBadPayload`,
+  `TestPermitGrantedVsRemove` (передачи раньше команд — `40P01` в порядке «удаление первым»),
+  `TestPermitGrantedOwnTeamRace`.
+- **Сверка `teams.reconcile`** (R23; `jobs/reconcile.go` — вид, очередь `maintenance`, `ByPeriod` сутки, периодика
+  `RunOnStart`, `WorkerDeps{Pool, Log, Clock}`; логика — `app.Reconcile`): сначала `DeleteDeletedConsents` (журнал
+  удалённых аккаунтов); затем неархивные команды пачками по `ReconcileBatch` (200) по id, **каждая — своя
+  `db.InTx`** (`reconcileTeam`): замок команды → просроченные заявки и приглашения (`expires_at <= now`) — `expired`,
+  `decided_at = expires_at`, `join_decided|invitation_decided {expired}` (`DecisionExpired`) → просроченная передача —
+  `transfer_decided {expired}` → `awaiting_permit` с уже решённой заявкой (`identity_read_captain_applications`) — тем же
+  `resolveAwaitingLocked` → `recomputeLocked`. Ошибка команды — строка журнала (`team_id`, ошибка) и `Failed`, дальше;
+  отмена ctx — ошибка наружу. Итог `ReconcileReport{Teams, Changed, Archived, Expired, ConsentsDeleted, Failed}` —
+  в журнал задачи. Регистрация — `workerhost` (`realWorkers`, `periodicJobs`), периодика — и `cmd/admin-api`
+  `riverConfig`, вид — `queue.WorkerKinds`. Стражи — `TestReconcile`, `TestReconcileCanceled`, `TestReconcileEmpty`
+  (`internal/app`), `TestReconcileWorker`, `TestReconcileArgs` (`jobs`).
+
+## Запрос «пропал» и решения (план 2, Task 7)
+
+- **Устройство.** Сценарии — `internal/app/{claim,resume,admin_claims}.go`, SQL — `queries/claims.sql`; корень —
+  `Service.{Claim,WithdrawClaim,Resume}`, `AdminService.{ListClaims,ApproveClaim,RejectClaim}`, `ClaimNotAllowedError`
+  (409 `claim_not_allowed` + `available_at`), `ErrClaimExists`, `PermDecideClaims` (`teams.captaincy.decide`); событие
+  `teams.captaincy_claimed {claim_id, claimant_id, basis}` (версия команды не меняется).
+- **Запрос** (R16): одна `db.InTx` — замок команды → `archived` — `404` → роль (`claimantRole`: не капитан; активный не
+  скрытый член; вице есть — только он; вице скрыт или в живом бане `login` — отсутствует (`viceAbsent`, правило
+  `CaptainFacts`, не `users.status`): любой такой член, кроме него; иначе `403 forbidden_role`) → основание
+  `claimBasis` (пауза без капитана — `team_paused` без чтения активности; иначе `identity_read_last_active` → `domain.ClaimBasis`; нет строки — удалён,
+  нулевой день) → открытый есть — `claim_exists` (и 23505 `team_captaincy_claims_open_key`) → выбор о нике
+  (необязателен; дан — правила `checkVisibility`, хранится в `consent_*` запроса, язык — страны города). День визита —
+  никуда, кроме `domain.ClaimBasis`: наружу только начало суток (Р59). Отзыв — заявитель (чужой — `404` до транзакции),
+  `pending` → `withdrawn` без `close_reason`, `claim_decided`. Порядок замков у сценариев по id запроса — `ClaimRef` без
+  замка → `LockTeam` → `LockClaim` (стражи `TestWithdrawClaimVsDisband`, `TestApproveClaimVsArchive`, оба порядка).
+- **`resumeTeam`** (R18): только капитан, `archived` — `team_not_active`; флага нет — карточка без записи; иначе
+  `ClearAway` (флаг и пауза `captain_away` одним оператором — CHECK `teams_away`, версию не трогает) → `recomputeLocked`
+  против причины до снятия (статус, версия и `resumed` — только пересчётом; другая пауза остаётся).
+- **Решения** (R17, `decideClaim`): право `decide` (нет вовсе — 403) → `ClaimRef` → одна `db.InTx`: `LockTeam` → право
+  в городе (чужой — `404`) → U5 (`checkSelf`) → `LockClaim`, не `pending` — `request_closed`. Одобрение: просроченная
+  передача — `expired`, открытая — `transfer_exists`; передача `pending` от **текущего** `captain_id` (удалённого —
+  тоже) к заявителю (`source = claim`, `claim_id`, выбор о нике из запроса, 7 дней), `approved` с подписью, события
+  `claim_decided`, `transfer_started {source: claim}`, аудит `teams.claim_approved {claim_id, transfer_id, version}`.
+  Отказ: код вне `TeamCaptaincyClaimRejectReason` — 400 `body.reason_code` до транзакции; `rejected`, `reject_reason`,
+  аудит `teams.claim_rejected {claim_id, reject_reason}`. Капитана меняет только принятие передачи в `api` (Р52).
+  Принятие без тела берёт выбор из передачи (устаревший `visible: true` — `consent_outdated`).
+- **Список** — `teams.teams.read`, скоуп в SQL (`all_cities`/`city_ids`), фильтр города или команды вне скоупа — пустая
+  страница; `pending` — `(created_at, id)` старые первыми, курсор `teams.claims.pending(created_at,id)`; решённые
+  (`status`) — `(decided_at DESC, id DESC)`, `teams.claims.decided(decided_at,id)`; `team_name` — `display_name`,
+  роль заявителя — по команде сейчас. Стражи — `TestClaim*`, `TestWithdrawClaim`, `TestResume`, `TestAdminClaims*`,
+  `TestAdminApproveClaim`, `TestAdminRejectClaim`, `TestClaimThenTransferFlow` (`internal/app`), `TestClaimClientErrors`
+  (корень).
+
+## Смена города (план 2, Task 8)
+
+- **Устройство.** `internal/app/city.go`, SQL — `CityChangeTeams`, `SetAway` (`queries/captaincy.sql`); корень —
+  `Service.{PreviewCityChange,ChangeCity}`, `ErrCityChangeNeedsChoices`, `ErrChoiceUnavailable`, `CityFieldError`
+  (`query.city_id` у превью, `body.city_id` и `body.captaincy_choices` у смены; `enum` — города нет или страна
+  выключена, ответ вне списка; `conflict` — лишний или повторный `team_id`). `identity.city_not_found` операции teams не
+  отдают; `ErrUserNotFound`/`ErrUserDeleted` identity — `401 auth.unauthenticated`.
+- **Порядок `ChangeCity`** (R19): geo до транзакции → одна `db.InTx`: замки `CityChangeTeams` по возрастанию `id` → город
+  игрока и его команды в нём перечитаны **под замками** (две вкладки: вторая видит новый город) → тот же город — ответы не
+  нужны и не применяются → проверка **всех** ответов → записи → `ChangeCityInTx` (после замков команд). Порядок отказов:
+  нет ответа на команду или её замок не взят (капитаном стал после чтения набора) — `needs_choices`; лишний или
+  повторный — 422; вице нет или `candidacy` с причинами (не член, скрыт, забанен, без допуска, капитан в городе) и 23505
+  при записи — `choice_unavailable`.
+- **Превью.** `vice: null` — вице нет или он в периоде удаления (`hidden`: в составе его не видит никто, Р48);
+  забаненный вице остаётся с `available: false`.
+- **Действия.** `stay_remote` — ничего; `pause` — `away_since = now` и `recomputeLocked`; `transfer_to_vice` —
+  `cancelTransfersOfTeam` и `completeTransferLocked` с передачей без id (`tr.ID = uuid.Nil`: строки нет, закрывать и
+  публиковать `transfer_decided` нечего), `via = city_change`, без строки журнала согласий (Р43).
+- **Передачи к игроку** (Р42, решение 28.12). `awaiting_permit` и её заявку смена города не трогает, в превью их нет,
+  ответа не нужно; но замок команды такой передачи `ChangeCity` берёт (вместе со своими, до `ChangeCityInTx`): под ним же
+  идёт любой `intx.ClearHandoverInTx`, поэтому открытой заявки в прежнем городе не остаётся в обоих порядках (не закрыто:
+  игрок принял передачу между чтением набора и замками, и её тут же отменили).
+- **Команд в текущем городе не больше одной** (`teams_one_per_captain_per_city`), список — форма контракта; тесты на двух
+  командах снимают индекс в своём клоне (`allowTwoTeams`). Стражи — `TestPreviewCityChange`, `TestChangeCity*`
+  (`internal/app`), `TestCityChangeClientErrors` (корень).
+
+## HTTP части 2 (план 2, Task 9)
+
+- **`changeMyCity` → `Me`** (R20): `teamshttp.New(svc, me)`, `MeSource` — ручка `getMe` identity того же процесса; `Me`
+  читается **после** коммита смены (до — старый город), при отказе не читается. Без сервиса или `MeSource` — паника
+  сборки. Чтение — на ctx без отмены со сроком 5 с: обрыв запроса после коммита ответа не теряет
+  (`TestChangeMyCityAnswersAfterCancel`). Сбой самого чтения `Me` — его ошибка при уже сменённом городе; повтор с тем
+  же ключом — `409 replay_unavailable`.
+- **Ответ решений админки** (`moderate`, `decideClaim`) — то же чтение после коммита без отмены, `rereadTimeout`
+  (`TestTeamsDecisionAnswersAfterCancel`, `internal/httpapi/admin`).
+- **Сборка** — `cmd/api` `newTeams`: `identity/intx` на том же пуле, клиенте River (`run` создаёт его один раз — и для
+  `buildIdentity`) и `captainChecks()`, что у ручек identity (`TestCaptainChecksProdBuild`); отказ `intx.New` — отказ
+  старта. `internal/httpapi/public` импортировать `identity/intx` не может (archtest): там сервис настоящий, кроме
+  `ChangeCity` (`nostubTeams`).
+- **Коды.** Причину вне перечисления (`claimTeamCaptaincy`, `rejectCaptaincyClaim`) и ответ вне списка
+  (`changeMyCity`, поле `body.captaincy_choices.0.choice`) отвергает валидатор — `400`; `422` сервиса до клиента не
+  доходит. Пустой `captaincy_choices` у капитана — `409 needs_choices`, у не капитана — `200`. Аккаунт удалён, а сессия
+  ещё в кэше — `401` сценария; забаненный вице с сессией в кэше — `403 forbidden_role`.
+- **Стражи** — `TestTeamsCaptaincyHTTP` (каждый код `x-error-codes` десяти операций получен на настоящем сервисе),
+  `TestChangeMyCityReturnsMe`, `TestTeamsAbsentViceHTTP`, `TestTeamsCaptaincyIdempotent`, `TestTeamsCaptaincyFullFlow`
+  (`cmd/api`), `TestAdminClaimsHTTP` (`internal/httpapi/admin`), `TestAdminClaimsWired`, `TestAdminArchiveClosesHandover`
+  (`cmd/admin-api`).

@@ -1,0 +1,16 @@
+{
+  "type": "teams.transfer_decided",
+  "schema_version": 1,
+  "aggregate_type": "team",
+  "aggregate_id": "01930000-0000-7000-8000-000000000001",
+  "aggregate_version": 3,
+  "payload": {
+    "team_id": "01930000-0000-7000-8000-000000000001",
+    "city_id": "01930000-0000-7000-8000-000000000002",
+    "transfer_id": "01930000-0000-7000-8000-000000000005",
+    "from_user_id": "01930000-0000-7000-8000-000000000003",
+    "to_user_id": "01930000-0000-7000-8000-000000000004",
+    "status": "failed",
+    "failure_code": "captain_elsewhere_in_city"
+  }
+}

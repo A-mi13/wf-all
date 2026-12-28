@@ -33,6 +33,14 @@ const (
 	StatusArchived = "archived"
 )
 
+// Причины паузы (CHECK teams_pause_reason; R13 плана 2): порядок выбора — PauseReason.
+const (
+	PauseCaptainDeleted       = "captain_deleted"
+	PauseCaptainBanned        = "captain_banned"
+	PauseCaptainPermitRevoked = "captain_permit_revoked"
+	PauseCaptainAway          = "captain_away"
+)
+
 // Candidate — то, что условия вступления знают об игроке: бан, период удаления (Hidden), profile_complete, возраст на
 // сегодня (nil — неизвестен: нет даты рождения или города).
 type Candidate struct {

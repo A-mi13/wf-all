@@ -66,14 +66,16 @@ SELECT team_id, user_id, kind::text AS kind, status::text AS status, expires_at
  WHERE id = @id
    FOR UPDATE;
 
--- name: DecideRequest :exec
--- закрыть открытое обращение: accepted, declined (код причины — только у заявки), withdrawn, cancelled
+-- name: DecideRequest :one
+-- закрыть открытое обращение: accepted, declined (код причины — только у заявки), withdrawn, cancelled; пригласивший
+-- (у заявки NULL) — получатель события решения
 UPDATE team_join_requests
    SET status         = sqlc.arg(status)::text::team_request_status,
        decided_by     = sqlc.narg(decided_by)::uuid,
        decided_at     = sqlc.arg(now)::timestamptz,
        decline_reason = sqlc.narg(decline_reason)::text
- WHERE id = @id AND status = 'pending';
+ WHERE id = @id AND status = 'pending'
+RETURNING invited_by;
 
 -- name: ReadRequests :many
 -- обращения ids для ответа: адресат (ник, возраст для fits_age — наружу только признак), статус с ленивым истечением

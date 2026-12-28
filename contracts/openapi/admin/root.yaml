@@ -679,11 +679,14 @@ components:
         reasons:
           type: array
           description: >-
-            Причины отказа машинными значениями — только у двух кодов. У identity.captain_ineligible —
+            Причины отказа машинными значениями — только у четырёх кодов. У identity.captain_ineligible —
             невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение
             captain — причина restricted). У identity.password_weak — ровно одно значение: too_short
             (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее
-            потолка). Список открытый: незнакомое значение показывайте общим текстом кода
+            потолка). У teams.join_ineligible — почему вступить в команду нельзя (значения схемы
+            TeamJoinIneligibility). У teams.handover_ineligible — почему нельзя принять капитанство
+            (значения схемы CaptainIneligibility); мешает только пауза после отказа — поля нет, есть
+            available_at. Список открытый: незнакомое значение показывайте общим текстом кода
           items:
             type: string
             description: Машинное значение причины
@@ -706,8 +709,13 @@ components:
           format: date-time
           description: >-
             Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена
-            ника раньше 30 дней) и identity.application_cooldown (повторная заявка в капитаны раньше
-            7 дней после отказа)
+            ника раньше 30 дней), identity.application_cooldown (повторная заявка в капитаны раньше
+            7 дней после отказа), teams.rename_too_soon (переименование команды раньше 90 дней),
+            teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и
+            teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после
+            отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без
+            паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан
+            пропал»)
           example: '2026-12-13T09:30:00Z'
         blocked_until:
           type: string
@@ -952,6 +960,8 @@ components:
       $ref: './identity/schemas.yaml#/IdentityCheckState'
     IdentityAuthMethodKind:
       $ref: './identity/schemas.yaml#/IdentityAuthMethodKind'
+    IdentityCaptainTeamHandover:
+      $ref: './identity/schemas.yaml#/IdentityCaptainTeamHandover'
     IdentityCaptainApplication:
       $ref: './identity/schemas.yaml#/IdentityCaptainApplication'
     IdentityCaptainApplicationPage:

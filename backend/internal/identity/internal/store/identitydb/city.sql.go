@@ -34,7 +34,7 @@ func (q *Queries) CityChangeUser(ctx context.Context, arg CityChangeUserParams) 
 
 const cityWithdrawApplications = `-- name: CityWithdrawApplications :many
 UPDATE captain_applications SET status = 'withdrawn', closed_at = $1, version = version + 1
-WHERE user_id = $2 AND status = 'pending' AND city_id <> $3::uuid
+WHERE user_id = $2 AND status = 'pending' AND city_id <> $3::uuid AND team_handover IS NULL
 RETURNING id, city_id, version
 `
 
@@ -50,7 +50,8 @@ type CityWithdrawApplicationsRow struct {
 	Version int64
 }
 
-// открытые заявки не в новом городе — withdrawn (паузы такой отзыв не ставит: пауза — только от rejected, R5, R39)
+// открытые заявки не в новом городе — withdrawn (паузы такой отзыв не ставит: пауза — только от rejected, R5, R39);
+// заявка «принимает команду» (team_handover) — в городе команды, смена города игрока её не отзывает (план teams 2, R21)
 func (q *Queries) CityWithdrawApplications(ctx context.Context, arg CityWithdrawApplicationsParams) ([]CityWithdrawApplicationsRow, error) {
 	rows, err := q.db.Query(ctx, cityWithdrawApplications, arg.Now, arg.UserID, arg.CityID)
 	if err != nil {

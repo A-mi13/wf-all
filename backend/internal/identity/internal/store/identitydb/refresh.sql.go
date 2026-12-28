@@ -158,3 +158,20 @@ func (q *Queries) RefreshTouchSession(ctx context.Context, arg RefreshTouchSessi
 	_, err := q.db.Exec(ctx, refreshTouchSession, arg.IdleExpiresAt, arg.Now, arg.ID)
 	return err
 }
+
+const refreshTouchUserSeen = `-- name: RefreshTouchUserSeen :exec
+UPDATE users SET last_seen_on = ($1::timestamptz AT TIME ZONE 'UTC')::date
+WHERE id = $2 AND last_seen_on IS DISTINCT FROM ($1::timestamptz AT TIME ZONE 'UTC')::date
+`
+
+type RefreshTouchUserSeenParams struct {
+	Now time.Time
+	ID  uuid.UUID
+}
+
+// день последней активности аккаунта (план teams 2, R1): переживает выход и чистку сессий; не чаще раза в сутки — тот
+// же день не пишется. Сутки UTC по часам приложения (не current_date базы). users уже под замком (lockByRow).
+func (q *Queries) RefreshTouchUserSeen(ctx context.Context, arg RefreshTouchUserSeenParams) error {
+	_, err := q.db.Exec(ctx, refreshTouchUserSeen, arg.Now, arg.ID)
+	return err
+}

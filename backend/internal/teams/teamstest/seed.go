@@ -358,3 +358,41 @@ func SeedInvitation(ctx context.Context, db Execer, teamID, userID, invitedBy uu
 	}
 	return rid, nil
 }
+
+// SeedTransfer — открытая передача капитанства от from к to (source captain): pending — со сроком expiresAt (нулевой —
+// через 7 дней), awaiting_permit — с заявкой applicationID (uuid.Nil — случайный id без строки identity); id.
+func SeedTransfer(ctx context.Context, db Execer, teamID, from, to uuid.UUID, status string, expiresAt time.Time,
+	applicationID uuid.UUID,
+) (uuid.UUID, error) {
+	tid := id.New()
+	var exp, app any
+	if status == "pending" {
+		exp = expiresAt
+		if expiresAt.IsZero() {
+			exp = time.Now().Add(7 * 24 * time.Hour)
+		}
+	}
+	if status == "awaiting_permit" {
+		app = applicationID
+		if applicationID == uuid.Nil {
+			app = id.New()
+		}
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO captaincy_transfers (id, team_id, from_user_id, to_user_id, source, status,
+		expires_at, application_id, created_at) VALUES ($1, $2, $3, $4, 'captain', $5::text::team_transfer_status, $6,
+		$7, now())`, tid, teamID, from, to, status, exp, app); err != nil {
+		return uuid.Nil, fmt.Errorf("teamstest: передача: %w", err)
+	}
+	return tid, nil
+}
+
+// SeedClaim — открытый запрос «капитан пропал» игрока claimant (captain_inactive, captain_unreachable); id.
+func SeedClaim(ctx context.Context, db Execer, teamID, claimant uuid.UUID) (uuid.UUID, error) {
+	cid := id.New()
+	if _, err := db.Exec(ctx, `INSERT INTO team_captaincy_claims (id, team_id, claimant_id, basis, reason_code, status,
+		created_at) VALUES ($1, $2, $3, 'captain_inactive', 'captain_unreachable', 'pending', now())`,
+		cid, teamID, claimant); err != nil {
+		return uuid.Nil, fmt.Errorf("teamstest: запрос капитанства: %w", err)
+	}
+	return cid, nil
+}

@@ -1,6 +1,8 @@
 # Спека модуля `teams`
 
-Дата: 2026-12-09. Статус: редакция 4 (15.12.2026) — поправки плана teams 1 (решения R2–R23 плана
+Дата: 2026-12-09. Статус: редакция 5 (28.12.2026) — часть 2 приведена к построенному коду (план teams 2, решения R1–R25
+`docs/superpowers/plans/2026-12-16-teams-2-captaincy.md`, ссылки на них — «R… плана 2»); редакция 4 (15.12.2026) —
+поправки плана teams 1 (решения R2–R23 плана
 `docs/superpowers/plans/2026-12-09-teams-1-core.md`, решения пользователя 14.12 и контроллера 15.12; помечены «R…» и
 датой) поверх редакции 3 — по брейнстормингу 09.12.2026, проверке исполнителем (`.superpowers/sdd/2026-12-09-teams-spec/builder-check.md`: П6, Р41–Р45), ревью раунда 0 (`review.md`: C1–C2, I1–I10, m1–m12 — Р46–Р62) и раунда 1 (Approved; m-r1…m-r6 закрыты правкой текста) и записке юриста (`lawyer-answers.md`: П7, П10); решения пользователя П7–П10 — 09.12. Основа —
 спека бэкенда `docs/superpowers/specs/2026-10-01-backend-architecture-design.md` (дальше «спека бэкенда»: §4.1
@@ -49,7 +51,7 @@
 | Р7 | Список команд города — фильтры: формат, «подходит мне по возрасту», «набирает игроков» (есть места до лимита) | §3.8 |
 | Р8 | Команды заранее не модерируются (капитан прошёл модерацию допуска); название и описание — автопроверка `platform/freetext`; модератор своих городов очищает описание и принудительно переименовывает с причиной (лимит 90 дней на него не действует) | §3.3, §7 |
 | Р9 | Удаление аккаунта капитана — как бан: команда на паузу (часть 2) | §3.11 |
-| Р10 | «Активность капитана» для правила 60 дней — последний запрос его учётки (`identity` отдаёт отметку представлением, §10.5) | §3.12 |
+| Р10 | «Активность капитана» для правила 60 дней — день последнего входа или обновления токена (`users.last_seen_on`, сутки UTC; `identity` отдаёт его представлением, §10.5) | §3.12 |
 | Р11 | Лимиты состава форматов, которых нет в `docs/01`: 6×6 — 6–14, 7×7 — 7–16, 9×9 — 9–20 | §3.3 |
 | Р12 | Номер на футболке и позиция в команде — назначает капитан или вице, оба необязательны | §3.7 |
 | Р13 | Герб — предмет каталога `economy` (`teams.crest_item_id`); здесь — точка проверки права (порт), покупка — в `economy` | §3.3, §10.4 |
@@ -74,8 +76,8 @@
 | Р32 | Роспуск (`archived`) конечный: «вернуть» нет; открытые заявки, приглашения, ссылка и передачи закрываются; активные члены → `left` с причиной `team_disbanded` | §3.13 |
 | Р33 | Передача: одна открытая на команду, срок 7 дней, отменяет инициатор; принимающий — из активного состава | §3.10 |
 | Р34 | Заявка «принимает команду» — та же заявка в капитаны `identity` с полем `team_handover` (ссылка на передачу); одобрение публикует штатное событие, подписчик `teams` завершает передачу (проверяя условия заново); отказ закрывает передачу | §3.10, §10.5 |
-| Р35 | «Пропал 60 дней» и «команда на паузе без капитана» — один вид запроса `captaincy_claim` (кто просит: вице, иначе любой активный член; одна открытая на команду); решение модератора своего города; одобренное → передача заявителю (по П3 — допуск или заявка «принимает команду») | §3.12 |
-| Р36 | Смена города (`PATCH /v1/me/city`) — один ответ на каждую команду, где игрок капитан в старом городе: `stay_remote`, `transfer_to_vice` (вице есть и у него есть допуск в городе команды — иначе вариант недоступен), `pause`; без ответов на все такие команды — `409 teams.city_change_needs_choices` со списком | §3.14 |
+| Р35 | «Пропал 60 дней» и «команда на паузе без капитана» — один вид запроса `captaincy_claim` (кто просит: вице, а если его нет или он отсутствует (§3.12) — любой активный член; одна открытая на команду); решение модератора своего города; одобренное → передача заявителю (по П3 — допуск или заявка «принимает команду») | §3.12 |
+| Р36 | Смена города (`PATCH /v1/me/city`) — один ответ на каждую команду, где игрок капитан в старом городе: `stay_remote`, `transfer_to_vice` (вице есть и у него есть допуск в городе команды — иначе вариант недоступен), `pause`; без ответов на все такие команды — `409 teams.city_change_needs_choices` без списка: клиент перечитывает `previewCityChange` | §3.14 |
 | Р37 | Права модератора — только его города (как `players`, `pitches`); поддержка — только чтение | §7.1 |
 | Р38 | Аудит — коды и нетекстовые значения; название, описание и сообщения заявок — никогда (прежнее/новое название при принудительном переименовании — в `reason` нет, только факт и код причины) | §3.15 |
 | Р39 | Удаление аккаунта члена (`identity.user_deleted`): открытые заявки и приглашения закрываются, активное членство → `left` с причиной `account_deleted`; строка `users` остаётся «надгробием», имя в составе — псевдоним из `identity_read_users` | §3.15 |
@@ -92,12 +94,12 @@
 | Р51 | Ревью I4: передача `awaiting_permit` закрывается при отзыве заявки (`failed`); отмена в `awaiting_permit` разрешена и снимает пометку заявки (`identity/intx.ClearHandoverInTx`) | §3.10 |
 | Р52 | Ревью I5: одобрение запроса «пропал» модератором создаёт передачу `pending` заявителю; стать капитаном — только подтверждением передачи (`api`), одна точка входа | §3.12 |
 | Р53 | Ревью I6: одна функция «может стать капитаном этой команды» (допуск в городе команды, не капитан другой неархивной команды там — **включая приостановленную** `captain_permit_revoked`: индекс `teams_one_per_captain_per_city` её считает, Р50 касается только заявки в капитаны, ревью m-r5 —, не забанен, не скрыт) — для прямой передачи, `transfer_to_vice`, подписчика, превью | §3.10, §3.14 |
-| Р54 | Ревью I7: `409 teams.handover_ineligible {reasons, available_at?}` с причинами identity; выбор о нике — в теле `acceptCaptaincyTransfer` | §3.10, §6.4 |
+| Р54 | Ревью I7: `409 teams.handover_ineligible {reasons?, available_at?}` с причинами identity (одна пауза после отказа — причин нет, приходит только `available_at`); выбор о нике — в теле `acceptCaptaincyTransfer` | §3.10, §6.4 |
 | Р55 | Ревью I8: приглашение при открытой заявке той же пары принимает заявку; заявка или вступление по ссылке при открытом приглашении принимает приглашение (проверки §3.7); ответ всех трёх операций — `TeamJoinOutcome {outcome: invitation | request | member, …}` (`201` — создано обращение, `200` — сразу членство; ревью m-r3) | §3.5, §3.6 |
 | Р56 | Ревью I9, m12: выпуск ссылки — `x-idempotency: no-store` и `Cache-Control: no-store`; код в API — заголовком или телом, не в пути и query | §3.4 |
 | Р57 | Ревью m9: `team_slug_history` хранит все slug, включая текущий — уникальность одним ключом | §5.2 |
 | Р58 | Ревью m1, m2: события identity — по `identity/events.go` (`captain_permit_granted`, `captain_application_decided`, `captain_application_withdrawn`, `restrictions_changed`, `user_deletion_scheduled|cancelled`, `user_deleted`); ник в карантине (`current = false`) — `404 player_not_found` | §3.5, §3.11 |
-| Р59 | Ревью m7: `available_at` запроса «пропал» — с точностью до суток | §3.12 |
+| Р59 | Ревью m7: `available_at` запроса «пропал» — с точностью до суток: начало суток UTC, и запрос разрешён ровно с него (R16 плана 2) | §3.12 |
 | Р60 | Ревью m8: на паузе без капитана вице ведёт состав и решает уже открытые обращения; правки, переименования и новых людей нет; ограничение `captain` у капитана — как отзыв допуска (пауза) | §3.11 |
 | Р61 | Ревью m6: подписчик части 1 на `user_deleted` пропускает строку капитана; ежедневная сверка `teams.reconcile` пересчитывает статус команд (ловит пропущенные события, в том числе между PR 1 и PR 2) | §3.11, §3.15 |
 | Р62 | Ревью m10: класс лимита `team_manage` для решений капитана по составу | §6.3 |
@@ -146,8 +148,8 @@
 - `teams.is_probationary` удаляется — испытательный срок один, у допуска (Р15; строка «teams» §11 спеки бэкенда).
 - `teams` не вызывает `identity/intx.RevokeRoleInTx` (Р41): строка «Отзыв капитанского допуска — `teams`, `moderation`» §4.4 спеки бэкенда сужается до `moderation`.
 - Таблицы модуля пополняются `team_invite_links`, `team_captain_consents`, `team_captaincy_claims` (§5.2) — строка `teams` в §4.1 спеки бэкенда.
-- `identity`: поле `captain_applications.team_handover` и порядок очереди (часть 2, §10.5); представление
-  активности учётки `identity_read_last_active` (часть 2, §10.5).
+- `identity`: пометка заявки `captain_applications.team_handover` и порядок очереди; представления
+  `identity_read_last_active` и `identity_read_captain_applications` (часть 2, §10.5).
 - Проверка «кто капитан города» для `pitches` (Р13, Р31 спеки pitches) остаётся допуском; вице команд права капитана
   на поля **не получают** (решение автора спеки: поле — справочник города, а не дело команды; Р31 pitches закрывается
   этим решением).
@@ -164,7 +166,7 @@
 
 | Модуль | Связь |
 | --- | --- |
-| `identity` (ниже) | читает `identity_read_users` (ник, статус, город, возраст), `identity_read_captain_permits`, `identity_read_restrictions`; реализует порт условий капитанства `teams.city_captaincy` (§10.1); `identity/intx.ChangeCityInTx`, `SubmitHandoverApplicationInTx` (часть 2); события `captain_application_approved|rejected`, `captain_permit_revoked`, бан и удаление (часть 2) |
+| `identity` (ниже) | читает `identity_read_users` (ник, статус, город, возраст), `identity_read_captain_permits`, `identity_read_restrictions`, `identity_read_last_active`, `identity_read_captain_applications`; реализует порт условий капитанства `teams.city_captaincy` (§10.1); `identity/intx.ChangeCityInTx`, `SubmitHandoverApplicationInTx`, `ClearHandoverInTx` (часть 2); события допуска, заявки, ограничений и удаления (§3.11) |
 | `players` (ниже) | читает `players_read_profiles` (`profile_complete`, `is_public`, позиции); реализует порт `players.CardAccess` `teams.related` (§10.2) |
 | `geo` (ниже) | город, страна (`min_signup_age`), slug и название города — `geo.Service` / `geo_read_city_settings` |
 | `economy` (ниже) | порт права на герб (§10.4); покупка — `economy` |
@@ -181,7 +183,7 @@
 | Назначить и снять вице, передать капитанство, распустить | только капитан |
 | Вступить (ссылка, заявка, принять приглашение) | любой вошедший игрок с заполненным профилем, подходящий по возрасту, без бана; команда активна |
 | Выйти | любой член, кроме капитана (капитан — передача или роспуск) |
-| Запрос «капитан пропал» | вице, иначе любой активный член (часть 2) |
+| Запрос «капитан пропал» | вице; его нет или он отсутствует (§3.12) — любой активный член |
 
 «Капитан» и «вице» — только `teams.captain_id` / `teams.vice_captain_id` (спека бэкенда §4.5); проверка — в `app/`
 модуля под замком строки команды (§3.16).
@@ -281,12 +283,13 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
 (проверки §3.7 заново, `409 teams.roster_full`), `declineTeamJoinRequest {reason_code}`. Повтор «принять» уже
 принятой — `200` с членством; закрытой иначе — `409 teams.request_closed` (Б-04).
 
-**Сроки обращений — лениво (R3).** Фонового задания в плане 1 нет: заявка, приглашение и ссылка со сроком
+**Сроки обращений — лениво (R3).** Заявка, приглашение и ссылка со сроком
 `expires_at <= now` читаются как истёкшие (списки — `expired`, принятие — `409 teams.request_closed`, превью и
 вступление по ссылке — `404 teams.invite_invalid`); сценарий, создающий новое обращение пары, под замком команды сперва
 переводит просроченное открытое в `expired`. У истёкшего обращения **`decided_at = expires_at`** везде — в ленивом
 чтении, при переводе перед новым обращением, при роспуске и в подписчике удаления аккаунта (решение контроллера,
-раунд 1 Task 7). Сверка сроков с событиями `expired` — вместе с `teams.reconcile` (план 2).
+раунд 1 Task 7). Событий ленивое истечение не публикует;
+просроченное, которое оно не тронуло, раз в сутки закрывает сверка `teams.reconcile` — с событием `expired` (§3.11, §9).
 
 ### 3.7. Правила вступления и состав (Р5, Р12, Р21, Р26)
 
@@ -328,74 +331,116 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
 
 ### 3.10. Передача капитанства (часть 2; П3, Р33, Р34)
 
-1. Капитан: `startCaptaincyTransfer {to_user_id}` → `201 CaptaincyTransfer` (одна открытая; принимающий — активный
-   член); `cancelCaptaincyTransfer`.
+1. Капитан: `startCaptaincyTransfer {to_user_id}` → `201 CaptaincyTransfer` (одна открытая; принимающий — активный член
+   не в периоде удаления; команда не распущена — на паузе передавать можно, R9 плана 2); `cancelCaptaincyTransfer` —
+   текущий капитан.
 2. Принимающий: `acceptCaptaincyTransfer` / `declineCaptaincyTransfer`.
-   - Функция «может стать капитаном» (Р53) выполнена → роль переходит в той же транзакции: `captain_id`, прежний капитан остаётся членом (вице — если был вице новый капитан, вице
-     снимается). Событие `teams.captain_changed`.
+   - Функция «может стать капитаном» (Р53) выполнена → роль переходит в той же транзакции: `captain_id`; прежний капитан
+     остаётся членом (аккаунт удалён — `left/account_deleted`); новый капитан был вице — вице снимается; пауза
+     `captain_away` снимается, статус пересчитывается (§3.11); открытый запрос «пропал» — `withdrawn`
+     (`captain_changed`). Событие `teams.captain_changed`.
    - Допуска нет → передача `awaiting_permit`, `identity` создаёт заявку в капитаны **в городе команды** (Р42) с
      `team_handover` (вызов `identity/intx.SubmitHandoverApplicationInTx`, §10.5; условия заявки — общие для города
-     команды, кроме «заявка уже есть» — тогда существующая получает пометку). Принимающий в теле подтверждения даёт
-     согласие о нике (Р43). Команда работает с прежним капитаном.
+     команды, кроме «заявка уже есть» — тогда существующая получает пометку). Команда работает с прежним капитаном.
+   - Выбор о нике (Р43) — в теле подтверждения; взрослому при непустой версии текста он обязателен (`422
+     validation.failed` по `body.captain_visibility`), если не дан раньше в запросе «пропал». Выбор хранится в передаче,
+     строка журнала пишется при её завершении (`source` — `transfer` или `claim`).
+   - У заявки не больше одной живой передачи (R4 плана 2, индекс `captaincy_transfers_application_idx`): пока игрок ждёт
+     допуска для одной команды города, принять вторую того же города нельзя — `409 teams.handover_ineligible
+     {captain_elsewhere_in_city}`.
 3. Решение модератора по заявке: допуск выдан → подписчик `teams` на `identity.captain_permit_granted` завершает
-   передачу, перепроверив условия функцией «может стать капитаном» (Р53: живой допуск в городе команды, не капитан
-   другой неархивной команды там, не забанен, не скрыт; плюс активный член, команда не распущена, передача не
-   отменена); не выполнены → `failed` с кодом, допуск остаётся. Отклонена (`captain_application_decided`) → `rejected`;
-   заявку отозвали (`captain_application_withdrawn`, в том числе запросом удаления) → `failed` (`application_withdrawn`,
-   Р51). Отмена в `awaiting_permit` разрешена и снимает пометку заявки через `identity/intx.ClearHandoverInTx` в той
-   же транзакции (Р51). Заявку подать нельзя (пауза 7 дней, ограничение, возраст по стране города команды) — `409
-   teams.handover_ineligible {reasons, available_at?}` с причинами `CaptainIneligibility` identity (Р54).
-4. Срок открытой передачи — 7 дней (`awaiting_permit` — до решения по заявке).
+   передачу, перепроверив условия функцией «может стать капитаном» (Р53: активный член, живой допуск в городе команды,
+   не капитан другой неархивной команды там, не забанен, не скрыт); не выполнены → `failed` с кодом (`failure_code`,
+   §6.1), допуск остаётся. Отклонена (`captain_application_decided`) → `rejected`; заявку отозвали
+   (`captain_application_withdrawn`, в том числе запросом удаления) → `failed` (`application_withdrawn`, Р51). Отмена в
+   `awaiting_permit` разрешена и закрывает пометку заявки через `identity/intx.ClearHandoverInTx` в той же транзакции
+   (Р51, §10.5). Заявку подать нельзя (пауза 7 дней, ограничение, возраст по стране города команды) — `409
+   teams.handover_ineligible {reasons?, available_at?}` с причинами `CaptainIneligibility` identity (Р54).
+4. Срок открытой передачи — 7 дней (`awaiting_permit` — до решения по заявке); истечение ленивое, как у обращений (§3.6).
+5. Принимающий ушёл, удалён из состава или удалил аккаунт — передача к нему `cancelled`, его запрос «пропал» —
+   `withdrawn` (R12 плана 2).
 
 ### 3.11. Пауза команды (часть 2; Р9, Р31)
 
 Статус команды не переключается событиями, а **пересчитывается одной функцией** из текущих фактов (Р49, ревью I2):
-капитан удалён или в периоде удаления (`captain_deleted`), забанен (`captain_banned`), без живого допуска в городе
-команды или с ограничением `captain` (`captain_permit_revoked`), сам выбрал паузу (`captain_away`, флаг `away_since`);
-причина паузы — первая по этому порядку; нет ни одной — `active`. Её зовут подписчики (`identity.restrictions_changed`,
-`captain_permit_revoked`, `captain_permit_granted`, `user_deletion_scheduled`, `user_deletion_cancelled`, `user_deleted`;
-имена — `identity/events.go`, Р58), `resumeTeam` и ежедневная сверка (`teams.reconcile`, Р61: ловит пропущенное, в том
-числе события между PR 1 и PR 2). Команда без капитана (удалён или бессрочный бан) и без других активных членов →
-`archived` (`abandoned`, П9). На такой паузе запрос «пропал» (§3.12) — сразу; вице ведёт состав (удаление, позиции, номера, решения по уже открытым
-обращениям), правку, переименование и новых людей — нет (Р60). Пауза по выбору капитана при смене города
-(`captain_away`, §3.14) — другая (Р44): капитан ведёт команду, новых людей нет, снимает её сам (`resumeTeam`), запрос
+капитан удалён или в периоде удаления (`captain_deleted`), забанен — живая строка `login` в ограничениях, а не статус
+учётки (`captain_banned`), без живого допуска в городе команды или с ограничением `captain` (`captain_permit_revoked`),
+сам выбрал паузу (`captain_away`, флаг `away_since`); причина паузы — первая по этому порядку; нет ни одной — `active`.
+Флаг `away_since` другую паузу переживает.
+
+Пересчёт зовут смена капитана, `resumeTeam`, пауза при смене города, уход члена команды на паузе `captain_deleted` или
+`captain_banned`, ежедневная сверка и подписчик `teams.captaincy`. Подписчик слушает восемь событий (имена —
+`identity/events.go`, Р58): `restrictions_changed`, `user_deletion_scheduled`, `user_deletion_cancelled`, `user_deleted`,
+`captain_permit_revoked`, `captain_permit_granted` — пересчёт (последнее сперва завершает передачу, §3.10); два события
+заявки — `captain_application_decided` и `captain_application_withdrawn` — статус не трогают, а закрывают передачу,
+ждущую допуска.
+
+Сверка `teams.reconcile` (Р61, R23 плана 2) раз в сутки проходит неархивные команды: переводит просроченные обращения и
+передачи в `expired`, доводит передачи `awaiting_permit`, чья заявка уже решена, пересчитывает статус; журнал согласий
+удалённых аккаунтов стирает.
+
+Команда без капитана (удалён или бессрочный бан; период удаления — ещё нет) и без других активных членов → `archived`
+(`abandoned`, П9). На паузе без капитана (`captain_deleted`, `captain_banned`, `captain_permit_revoked`) запрос «пропал»
+(§3.12) — сразу; вице ведёт состав (удаление, позиции, номера, решения по уже открытым обращениям), правку,
+переименование и новых людей — нет (Р60). Пауза по выбору капитана при смене города (`captain_away`, §3.14) — другая
+(Р44): капитан ведёт команду, включая правку и переименование, новых людей нет, снимает её сам (`resumeTeam`), запрос
 «пропал» — только по правилу 60 дней.
 
 ### 3.12. «Капитан пропал» (часть 2; Р10, Р35)
 
-`claimTeamCaptaincy {reason_code}` — вице (или любой активный член, если вице нет): разрешено, если команда на паузе
-`captain_banned` / `captain_deleted` / `captain_permit_revoked` (основание `team_paused`) или последняя активность
-капитана старше 60 дней при любом статусе, включая `captain_away` (основание `captain_inactive`) (`409 teams.claim_not_allowed {available_at}`). Одна
-открытая на команду. Модератор города: одобрить → создаётся передача `pending` заявителю (Р52, ревью I5: admin-api пишет только таблицы
-`teams`; заявку в капитаны без допуска создаёт подтверждение передачи заявителем под ролью `api`, где и его выбор о
-нике); отклонить с кодом причины. `available_at` отказа `claim_not_allowed` — с точностью до суток (Р59: иначе член
-команды узнаёт время последнего визита капитана). Событие `teams.captaincy_claimed|claim_decided`.
+`claimTeamCaptaincy {reason_code, captain_visibility?}` — вице; вице нет или он отсутствует — любой активный член не в
+периоде удаления. Отсутствующий вице — в периоде удаления, удалён или с живым баном `login` (решение пользователя
+17.12.2026); сам он подать запрос не может. Основание: команда на паузе `captain_banned` / `captain_deleted` /
+`captain_permit_revoked` (`team_paused`) или со дня последней активности капитана прошло 60 дней при любом статусе,
+включая `captain_away` (`captain_inactive`); иначе `409 teams.claim_not_allowed {available_at}`. `available_at` — начало
+суток UTC после дня активности + 60 дней, запрос разрешён ровно с этого момента (Р59: иначе член команды узнаёт время
+последнего визита капитана). Открытый запрос на команду один (`409 teams.claim_exists`); у распущенной запросов нет (`404
+teams.not_found`). Заявитель отзывает свой запрос (`withdrawTeamCaptaincyClaim`).
+
+Модератор города: одобрить → создаётся передача `pending` от текущего капитана заявителю (Р52, ревью I5: admin-api пишет
+только таблицы `teams`; заявку в капитаны без допуска создаёт подтверждение передачи заявителем под ролью `api`), выбор
+о нике из запроса копируется в передачу; открытая передача уже есть — `409 teams.transfer_exists`. Отклонить — с кодом
+причины. События `teams.captaincy_claimed`, `teams.claim_decided`.
 
 ### 3.13. Роспуск (Р32)
 
 `disbandTeam {version, confirm_name}` — только капитан (`archive_reason = disbanded`); модератор — `archiveTeam` (§7.2,
 П9, `archive_reason = moderator`); подписчик — `abandoned` (§3.11); `confirm_name` = текущее название (защита от промаха).
 Команда `archived`, `archived_at`, `archive_reason`; заявки, приглашения, ссылка, передачи, запросы закрываются
-(передача `awaiting_permit` снимает пометку заявки `identity/intx.ClearHandoverInTx` — ревью m-r1); активные → `left`
-(`team_disbanded`). Название и «один капитан в городе» освобождаются (индексы — по неархивным), slug и история
+(передача `awaiting_permit` закрывает пометку заявки `identity/intx.ClearHandoverInTx` — ревью m-r1); активные → `left`
+(`team_disbanded`, `team_archived`, `team_abandoned` — по причине архива). Название и «один капитан в городе»
+освобождаются (индексы — по неархивным), slug и история
 остаются.
 
 ### 3.14. Смена города игроком (часть 2; Р36)
 
-`previewCityChange {city_id}` → `{captain_of: [{team_id, name, vice: {user_id, available}?}], choices_required}`
-(`available` — функция Р53, ревью m-r2).
-`changeMyCity {city_id, captaincy_choices: [{team_id, choice}]}` → `200 Me` (поля города). Ответ нужен на каждую
-команду, где игрок капитан в **текущем** (старом) городе; `transfer_to_vice` — вице есть и проходит функцию «может стать
-капитаном» (Р53; `previewCityChange.vice.available` — по ней), иначе `409 teams.choice_unavailable`; `pause` — команда `paused` (`captain_away`); `stay_remote` —
-ничего. Вице, ставший капитаном по `transfer_to_vice`, без живого согласия показан скрытым (Р43). Затем `identity/intx.ChangeCityInTx` в той же транзакции (отзывает открытую заявку в капитаны прежнего
-города). Вице и рядовой член города не спрашиваются.
+`previewCityChange {city_id}` → `{captain_of: [{team_id, name, vice: {user_id, available} | null}], choices_required}`:
+неархивные команды, где игрок капитан в **текущем** (старом) городе; тот же город — пусто. `available` — функция Р53
+(ревью m-r2): у забаненного вице — `false`; вице нет или он в периоде удаления — `vice: null` (Р48).
+
+`changeMyCity {city_id, captaincy_choices: [{team_id, choice}]}` → `200 Me` (аккаунт identity с новым городом). Ответ нужен
+на каждую команду из превью, всё или ничего:
+
+- `stay_remote` — ничего; `pause` — команда `paused` (`captain_away`); `transfer_to_vice` — вице становится капитаном без
+  подтверждения и записи передачи, открытая передача команды — `cancelled`; без живого согласия новый капитан показан
+  скрытым (Р43). Вице нет или он не проходит Р53 — `409 teams.choice_unavailable`.
+- Ответов не на все команды, в том числе на ту, где игрок стал капитаном после превью, — `409
+  teams.city_change_needs_choices` **без списка**: клиент перечитывает `previewCityChange`. Лишний или повторный `team_id`
+  — `422 validation.failed` по `body.captaincy_choices`.
+- Затем `identity/intx.ChangeCityInTx` в той же транзакции отзывает открытую заявку в капитаны прежнего города. Передачу
+  `awaiting_permit` к игроку и её заявку с пометкой смена города не трогает (Р42), но замок команды такой передачи берёт:
+  параллельная отмена не оставит открытую заявку в прежнем городе.
+- Тот же город — `200` без записи, ответы не применяются. Вице и рядовой член города не спрашиваются.
 
 ### 3.15. Удаление аккаунта, аудит, ПД (Р38, Р39)
 
 Период удаления (30 дней, `identity_read_users.hidden`, Р48, ревью I1): составы, `hidden_count` и `TeamMembers` его не
-показывают и не считают; отмена удаления возвращает. `user_deleted` (часть 1 — члены, строку капитана пропускает до
-части 2, Р61): заявки и приглашения игрока → закрыты, членства → `left` (`account_deleted`), сообщения его заявок
-стираются; журнал `team_captain_consents` — как журнал согласий `players` при удалении. В событиях — только id и коды; в
+показывают и не считают; отмена удаления возвращает. `user_deleted`, подписчик `teams.members` (команды, где игрок не
+капитан; строку капитана ведёт `teams.captaincy`, §3.11): заявки и приглашения игрока → закрыты, членства → `left`
+(`account_deleted`), сообщения его заявок
+стираются. Журнал `team_captain_consents` удалённого, включая архивные команды и те, где он уже не капитан, стирает
+воркер — подписчики `user_deleted`, страховка — сверка; у `api` и `admin` права `DELETE` нет. В событиях — только id и
+коды; в
 `audit_log` — коды и нетекстовые значения (формат, лимит, пороги, цвета, статус); тексты — никогда.
 
 ### 3.16. Замки и их порядок (одно правило на модуль)
@@ -415,13 +460,13 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
   §5.1).
 - Обращение (`team_join_requests`): `pending` → `accepted` | `declined` | `withdrawn` | `cancelled` | `expired`.
 - Ссылка: живая → `revoked` | истекла | погашена перевыпуском.
-- Передача: `pending` → `accepted` | `declined` | `cancelled` | `expired` | `awaiting_permit` → `accepted` | `failed` |
-  `rejected`.
-- Запрос «пропал»: `pending` → `approved` | `rejected` | `withdrawn`.
+- Передача: `pending` → `accepted` | `declined` | `cancelled` | `expired` | `awaiting_permit`; `awaiting_permit` →
+  `accepted` | `cancelled` | `failed` | `rejected`.
+- Запрос «пропал»: `pending` → `approved` | `rejected` | `withdrawn` (заявителем или системой — тогда с `close_reason`).
 
 ## 5. Модель данных
 
-### 5.1. Миграция `0032_teams.sql` (часть 1) и `0033_teams_captaincy.sql` (часть 2)
+### 5.1. Миграции `0032_teams.sql` (часть 1), `0033_identity_handover.sql` и `0034_teams_captaincy.sql` (часть 2)
 
 Заготовка `0004` приводится одной транзакцией с предохранителем «таблицы пусты» (прецедент — `0030` pitches):
 
@@ -436,17 +481,20 @@ teams.request_cooldown`). Игрок: `listMyTeamJoinRequests`, `withdrawTeamJoi
   текста), без триггера.
 - `team_join_requests`: + `source` (`request`, `link`), статусы — свой тип `team_request_status`; `message` ≤ 200;
   `decided_by` — пользователь; срок задаёт код (без `DEFAULT now()`); отдельно приглашения — тот же `kind = invite`.
-- Новые: `team_invite_links` (§5.2); часть 2 — `team_captaincy_claims`, `captaincy_transfers` переделывается
-  (статусы §4, `expires_at`, `application_id`).
+- Новые: `team_invite_links`, `team_captain_consents` (§5.2).
 - Представления `teams_read_teams`, `teams_read_members` (§10.3).
 - Права ролей — `grants.sql` (§5.3).
 - **Объём `0032` (R2, исполнено):** приводятся `teams`, `team_slug_history`, `team_members`, `team_join_requests`;
-  новые `team_invite_links`, `team_captain_consents`; `captaincy_transfers` и `team_captaincy_claims` — `0033` (план
-  2), но гранты `captaincy_transfers` сужены до `SELECT` уже в плане 1. FK на `users` из `0004` (`CASCADE`/`SET NULL`) →
+  новые `team_invite_links`, `team_captain_consents`; `captaincy_transfers` и `team_captaincy_claims` — `0034`. FK на
+  `users` из `0004` (`CASCADE`/`SET NULL`) →
   `RESTRICT`: учётка остаётся «надгробием» (Р39). Колонки сверх списка выше: `teams.thresholds_changed_at` (Р46),
   `team_join_requests.{invited_by, decline_reason, close_reason}`. Пустые описание и сообщение заявки — только `NULL`.
   `Down` — с тем же предохранителем «таблицы пусты» (откат только пустой схемы). Подробно — раздел `0032`
   `backend/migrations/README.md`.
+- **Часть 2 — две миграции по владельцам (R1 плана 2, исполнено).** `0033` (identity) — пометка заявки, порядок очереди,
+  `users.last_seen_on` и два представления (§10.5). `0034` (teams) — тип `team_transfer_status`, новая
+  `team_captaincy_claims`, `captaincy_transfers` пересоздаётся под предохранителем «таблица пуста» (§5.2); `team_abandoned`
+  в причинах закрытия обращений. Подробно — разделы `0033` и `0034` `backend/migrations/README.md`.
 
 ### 5.2. Таблицы (новые и ключевые)
 
@@ -461,26 +509,35 @@ bytea UNIQUE`, `code_enc bytea`, `key_id` (П8), `mode`, `created_by`, `created_
 Существенная новая версия текста (флаг версии в конфиге) — капитан скрыт до нового выбора, как `consent_outdated`
 у `players` (ревью m5).
 
-`team_captaincy_claims` (часть 2): `id`, `team_id`, `claimant_id`, `basis` (`captain_inactive`, `team_paused`),
-`reason_code`, `status`, `decided_by_staff_id`, `decided_by_label`, `decided_at`, `created_at`; уникальность
-открытой на команду.
+`captaincy_transfers` (часть 2, R6 плана 2): `id`, `team_id`, `from_user_id`, `to_user_id`, `source` (`captain`, `claim`),
+`claim_id` (⇔ `source = claim`), `status` (§4), `expires_at` (⇔ `pending`), `application_id` (заявка identity, без FK;
+обязателен у `awaiting_permit`, сохраняется после), `failure_code` (⇔ `failed`), `consent_visible`, `consent_version`,
+`consent_locale` (выбор принимающего о нике — три вместе), `created_at`, `decided_at` (⇔ закрыта). Уникальны: одна
+открытая на
+команду (`pending` и `awaiting_permit` вместе) и одна `awaiting_permit` на заявку.
+
+`team_captaincy_claims` (часть 2, R7 плана 2): `id`, `team_id`, `claimant_id`, `basis` (`captain_inactive`, `team_paused`),
+`reason_code`, `status`, `reject_reason` (⇔ `rejected`), `close_reason` (закрыла система: `captain_changed`, `left_team`,
+`team_archived`, `team_abandoned`, `account_deleted`), `consent_*` (выбор заявителя о нике), `decided_by_staff_id`,
+`decided_by_label`, `decided_at`, `created_at`; уникальность открытой на команду.
 
 ### 5.3. Права ролей БД (`grants.sql`)
 
-`api` — DML на таблицы модуля, кроме решений по `team_captaincy_claims`; `admin` — чтение всех, `UPDATE` `teams`
-(переименование, очистка, архив) и закрывающий `UPDATE` обращений, ссылок, передач, `team_members` (`left`) при
-`archiveTeam` (право `teams.teams.moderate`, ревью m-r4), `team_captaincy_claims`, `INSERT` `captaincy_transfers` (передача по одобренному
-запросу, Р52); `worker` — сроки (`expired`) и подписчики: `UPDATE` обращений, ссылок, передач, `teams` (статус,
-`captain_id` при завершении передачи), `team_members` (`left`), `INSERT` `team_captain_consents` (выбор, данный при
-подтверждении, переносится при завершении передачи) — ревью m4. Точная матрица — в плане, по образцу `0030`.
+Страж — `TestTeamsGrants`; S, I, U, D — `SELECT`, `INSERT`, `UPDATE`, `DELETE` (R22 плана 1, R5 плана 2):
 
-**Матрица плана 1 (R22, исполнено; страж `TestTeamsGrants`).** `teams` — `api` S,I,U; `admin` S,U; `worker` S и
-колоночный `UPDATE (vice_captain_id, version, updated_at)` (подписчик снимает вице; `FOR UPDATE` требует права
-`UPDATE`); `team_slug_history` — `api`, `admin` S,I; `worker` S; `team_members` и `team_join_requests` — `api` S,I,U;
-`admin` S,U; `worker` S,U; `team_invite_links` — `api` S,I,U; `admin` колоночные `SELECT (team_id, mode, created_at,
-expires_at, revoked_at)` и `UPDATE (revoked_at)` (шифротекст кода сотруднику не нужен); `worker` — ничего;
-`team_captain_consents` — `api` S,I; `admin` S; `worker` S,D (удаление аккаунта); `captaincy_transfers` — S всем.
-`DELETE` больше нигде. План 2 расширяет по абзацу выше.
+| Таблица | `api` | `admin` | `worker` |
+| --- | --- | --- | --- |
+| `teams` | S, I, U | S, U | S, колоночный U: `status`, `pause_reason`, `away_since`, `archived_at`, `archive_reason`, `captain_id`, `vice_captain_id`, `version`, `updated_at` |
+| `team_slug_history` | S, I | S, I | S |
+| `team_members`, `team_join_requests` | S, I, U | S, U | S, U |
+| `team_invite_links` | S, I, U | колоночные S: `team_id`, `mode`, `created_at`, `expires_at`, `revoked_at`; U: `revoked_at` | колоночные S: `team_id`, `revoked_at`, `expires_at`; U: `revoked_at` |
+| `team_captain_consents` | S, I | S | S, I, D |
+| `captaincy_transfers` | S, I, U | S, I, U | S, U |
+| `team_captaincy_claims` | S, I, U | S, U | S, U |
+
+`DELETE` больше нигде. `admin` создаёт передачу только по одобренному запросу (Р52) и закрывает обращения, передачи и
+состав при `archiveTeam`; шифротекст кода ссылки не видит. `worker` — подписчики и сверка: пересчёт статуса, авто-архив
+(гасит ссылку), завершение передачи (`captain_id`) с переносом выбора о нике в журнал, сроки, удаление журнала согласий.
 
 ## 6. Публичный контракт (`contracts/openapi/public/teams/`, тег `teams`)
 
@@ -494,13 +551,17 @@ members[], hidden_count}`, `TeamInvitation`, `TeamJoinRequest`, `TeamInviteLink`
 Значения перечислений (R13; все — `x-extensible-enum: true`, комментариев у решений нет — только коды, Р38):
 `TeamJoinIneligibility` = `profile_incomplete, too_young, too_old, age_unknown, account_restricted` (бан или период
 удаления; капитану и вице не уходит никогда — §3.15); `TeamLeaveReason` = `self, removed, team_disbanded, team_archived,
-account_deleted, team_abandoned` (последнее — план 2, в enum уже сейчас); `TeamRemoveReason` = `inactive, conduct,
+account_deleted, team_abandoned` (последнее — авто-архив, §3.11); `TeamRemoveReason` = `inactive, conduct,
 roster_change, other`; `TeamDeclineReason` = `roster_full, not_a_fit, other`; `TeamModerationReason` = `offensive,
 personal_data, advertising, impersonation, inactive, other`; `TeamInviteMode` = `request, direct`; `TeamRole` =
 `captain, vice, member`; `TeamJoinPath` = `link, request, invite, create`. Перечисления, добавленные контрактом
 (Task 2): `TeamMemberStatus` = `active, left, removed`; `TeamJoinOutcomeKind` = `invitation, request, member`;
 `TeamRequestStatus`, `TeamRequestSource`, `TeamArchiveReason`; часть 2 — `TeamCaptaincyClaimReason` =
-`captain_unreachable, team_stalled, other` (admin — `TeamCaptaincyClaimRejectReason`). Схемы сверх списка выше:
+`captain_unreachable, team_stalled, other` (admin — `TeamCaptaincyClaimRejectReason` = `captain_active, not_eligible,
+insufficient_info, other`), `TeamCaptaincyChoice` = `stay_remote, transfer_to_vice, pause`.
+`CaptaincyTransfer.failure_code` —
+строка, список открытый (R15 плана 2): `application_withdrawn, not_member, banned, restricted, captain_elsewhere_in_city,
+no_permit`. Схемы сверх списка выше:
 `TeamCaptainConsent` (R6), `TeamJoinOutcome {outcome, invitation?, request?, membership?}` (Р55), `TeamMembership`.
 
 ### 6.2. Операции
@@ -511,7 +572,7 @@ personal_data, advertising, impersonation, inactive, other`; `TeamInviteMode` = 
 (анонимно), `joinTeamByInvite`, `inviteToTeam`, `listTeamInvitations`, `cancelTeamInvitation`,
 `listMyTeamInvitations`, `acceptTeamInvitation`, `declineTeamInvitation`, `requestToJoinTeam`, `listTeamJoinRequests`,
 `acceptTeamJoinRequest`, `declineTeamJoinRequest`, `listMyTeamJoinRequests`, `withdrawTeamJoinRequest`.
-Часть 2 (в контракте с плана 1, до плана 2 — «ещё не построено», страж `nostub` по образцу I-3): `startCaptaincyTransfer`,
+Часть 2 (построена планом 2): `startCaptaincyTransfer`,
 `cancelCaptaincyTransfer`, `acceptCaptaincyTransfer`, `declineCaptaincyTransfer`, `getTeamCaptaincy` (открытая
 передача и запрос), `claimTeamCaptaincy`, `withdrawTeamCaptaincyClaim`, `resumeTeam`, `previewCityChange`,
 `changeMyCity`. Мутации — с `Idempotency-Key` (кроме анонимных: их нет — превью только чтение).
@@ -523,8 +584,10 @@ personal_data, advertising, impersonation, inactive, other`; `TeamInviteMode` = 
 
 ### 6.3. Классы лимитов
 
-`team_write` (создание, правка, переименование, роспуск) — `User {20/ч, всплеск 5}`; `team_invite` (приглашения,
-ссылки) — `User {30/ч, всплеск 10}`; `team_join` (заявки, вступление по коду) — `User {20/ч, всплеск 5}`;
+`team_write` (создание, правка, переименование, роспуск, начать и отменить передачу, запрос «пропал» и его отзыв, снять
+паузу, смена города) — `User {20/ч, всплеск 5}`; `team_invite` (приглашения,
+ссылки) — `User {30/ч, всплеск 10}`; `team_join` (заявки, вступление по коду, принять и отклонить передачу) —
+`User {20/ч, всплеск 5}`;
 `team_manage` (решения по заявкам, удаление, номера, позиции, вице) — `User {120/ч, всплеск 30}` (Р62);
 `team_invite_preview` (анонимное превью) — `IP {60/мин}`; чтения — `default`.
 
@@ -543,11 +606,13 @@ personal_data, advertising, impersonation, inactive, other`; `TeamInviteMode` = 
 Случаи без своего кода (R19): нет живого допуска в текущем городе или нет города при создании — `403
 teams.forbidden_role`; ограничение `captain` — `403 identity.restricted`; `listCityTeams` по невидимому городу — пустая
 страница (кода «город не найден» у `teams` нет); `disbandTeam` с неверным `confirm_name` — `422 validation.failed`
-(`body.confirm_name`, правило `mismatch`). Неизвестный город в `previewCityChange`/`changeMyCity` (часть 2) —
-`422 validation.failed` по `city_id`, а не `identity.city_not_found` (страж `TestCrossModuleCodesNotInIdentityOps`;
-решение контроллера, раунд 1 Task 2). Поля `reasons` и `available_at` у `Problem` описаны в общей схеме как поля
-`identity` (схема заморожена хэшем), но приходят и с кодами `teams` (`join_ineligible`, `*_cooldown`,
-`rename_too_soon`, `thresholds_too_soon`, часть 2 — `handover_ineligible`, `claim_not_allowed`) — описаны в операциях.
+(`body.confirm_name`, правило `mismatch`). Неизвестный город в `previewCityChange`/`changeMyCity` —
+`422 validation.failed` по `query.city_id`/`body.city_id`, а не `identity.city_not_found` (страж
+`TestCrossModuleCodesNotInIdentityOps`; решение контроллера, раунд 1 Task 2). `changeMyCity` удалённого аккаунта с ещё живой
+сессией — `401`, как мёртвая сессия. Код вне перечисления в теле (`reason_code`, `choice`) отвергает валидатор контракта —
+`400 validation.failed`. Поля `reasons` и `available_at` у `Problem` приходят и с кодами `teams` (`join_ineligible`, `*_cooldown`,
+`rename_too_soon`, `thresholds_too_soon`, часть 2 — `handover_ineligible`, `claim_not_allowed`); их называют и общая схема
+(с 28.12, новый хэш заморозки), и операции.
 
 ## 7. Админка
 
@@ -561,7 +626,11 @@ teams.forbidden_role`; ограничение `captain` — `403 identity.restri
 
 `listTeams {city_id?, q?, status?, cursor}`, `getTeam` (состав целиком — для сотрудника по праву, ники; возраст —
 нет), `clearTeamDescription {reason_code, version}`, `forceRenameTeam {name, reason_code, version}` (без лимита 90
-дней; старый slug — в историю), `archiveTeam {reason_code, version}` (П9); часть 2 — `listCaptaincyClaims`, `approveCaptaincyClaim`, `rejectCaptaincyClaim`.
+дней; старый slug — в историю), `archiveTeam {reason_code, version}` (П9); часть 2 — `listCaptaincyClaims {city_id?,
+team_id?, status?, cursor}`
+(право `teams.teams.read`, без `status` — открытые; `team_id` — для карточки команды), `approveCaptaincyClaim`,
+`rejectCaptaincyClaim {reason_code}` (право `teams.captaincy.decide`; порядок проверок — как у решений ниже, вместо версии —
+запрос `pending`, иначе `409 teams.request_closed`).
 Самодействие сотрудника, связанного со своей учёткой игрока (U5), над своей командой — `409 teams.self_action`
 (R17: связанная учётка — активный член команды, перечитана в транзакции после замка команды; версия учётки сотрудника ≠
 снимку сессии — `403`).
@@ -620,16 +689,33 @@ teams.request_closed`; «принять игрока без заявки» — �
 `teams.created`, `teams.updated` (имена полей), `teams.renamed`, `teams.disbanded`, `teams.member_joined` (путь:
 `link`, `request`, `invite`, `create`), `teams.member_left` (`left`, `removed` + код), `teams.join_requested`,
 `teams.join_decided`, `teams.invited`, `teams.invitation_decided`, `teams.vice_changed`; часть 2 —
-`teams.captain_changed`, `teams.transfer_started|decided`, `teams.paused`, `teams.resumed`,
+`teams.captain_changed`, `teams.transfer_started`, `teams.transfer_decided`, `teams.paused`, `teams.resumed`,
 `teams.captaincy_claimed`, `teams.claim_decided`. Payload — id и коды, с версией команды, без ПД.
 
 - **Админские действия (R23):** `archiveTeam` → `teams.disbanded {archive_reason: moderator}` (и `member_left` по
   каждому активному); `clearTeamDescription` → `teams.updated {fields: ["description"], source: moderator}`;
   `forceRenameTeam` → `teams.renamed {source: moderator}`. Аудит — `teams.description_cleared`, `teams.force_renamed`,
-  `teams.archived` (`reason_code`, версия; без названий и описания). Действия игроков аудит не пишут (как `pitches`) —
+  `teams.archived` (`reason_code`, версия; без названий и описания), `teams.claim_approved`, `teams.claim_rejected`.
+  Действия игроков аудит не пишут (как `pitches`) —
   только события.
-- **Обращения (план 1):** `join_decided {decision}` — `accepted`, `declined` с кодом, `withdrawn`;
-  `invitation_decided {decision}` — `accepted`, `declined`, `cancelled`; версия агрегата — текущая версия команды.
+- **Обращения:** `join_decided {request_id, user_id, decision, reason}` — `accepted`, `declined` с кодом, `withdrawn`,
+  `expired`; `invitation_decided {invitation_id, user_id, invited_by, decision}` — `accepted`, `declined`, `cancelled`,
+  `expired` (`invited_by` — кто позвал, `null` — позвавшего нет); версия агрегата — текущая версия команды.
+- **Капитанство** (все — с `team_id`, `city_id`):
+
+  | Событие | Поля |
+  | --- | --- |
+  | `captain_changed` | `from`, `to`, `via` (`transfer`, `city_change`) |
+  | `transfer_started` | `transfer_id`, `from`, `to`, `source` (`captain`, `claim`) |
+  | `transfer_decided` | `transfer_id`, `from_user_id`, `to_user_id`, `status` (любой, кроме `pending`), `failure_code` (только у `failed`) |
+  | `captaincy_claimed` | `claim_id`, `claimant_id`, `basis` |
+  | `claim_decided` | `claim_id`, `claimant_id`, `status`, `close_reason` (закрыла система; иначе `null`) |
+  | `paused` | `pause_reason` — и при смене одной причины другой |
+  | `resumed` | — |
+
+- **Без события:** ленивое истечение (§3.6, §3.10) — обращение или передача, переведённые в `expired` созданием новых,
+  событий не дают; `expired` публикуют сверка `teams.reconcile` и закрытие передачи системой. Открытые обращения при
+  роспуске, архиве и удалении аккаунта закрываются без `join_decided|invitation_decided`.
 - **Для спеки `notify`:** `join_decided {accepted}` приходит и тогда, когда игрок сам вступил по ссылке `direct` (или
   уже был в составе) и этим закрыл свою открытую заявку (§3.4) — решивший здесь сам игрок, а не капитан: пуш «капитан
   принял вашу заявку» в этом случае не слать.
@@ -670,13 +756,28 @@ fail-closed: игрок не `adult` (в том числе возраст неи
 
 ### 10.5. Правки `identity` (часть 2)
 
-`captain_applications.team_handover uuid` (передача; без FK между модулями — проверка в `teams`); очередь заявок
-сортирует с `team_handover` первыми; заявка в чужом городе видна игроку в `listMyCaptainApplications` с полем
-`team_handover` и городом (ревью m11), в `teams` — статус передачи `awaiting_permit` в `getTeamCaptaincy`; `identity/intx.SubmitHandoverApplicationInTx(tx, userID, cityID, transferID)` и `ClearHandoverInTx(tx, applicationID)` (снять
-pометку при отмене, неудаче передачи, роспуске и архиве) —
-город заявки параметром (город команды, Р42), условия — для него, смена города игроком такую заявку не отзывает; представление
-`identity_read_last_active (user_id, last_active_at)` из отметок сессий. Пара `{"teams","identity"}` в
-`archtest.IntxPairs` (§4.4 спеки бэкенда уже перечисляет сценарии).
+Исполнено (`0033`, план teams 2, R1–R4, R21, R22):
+
+- **Пометка заявки:** `captain_applications.team_handover` (id передачи) и `team_handover_team_id` (команда) — только
+  вместе,
+  без FK между модулями; `handover_created` — заявку создала сама передача. В контрактах — поле `team_handover {transfer_id,
+  team_id} | null` у заявки игрока (`listMyCaptainApplications`, `getMyCaptaincy`) и у заявки в админке; город заявки —
+  город
+  команды (ревью m11); название команды клиент берёт из `getTeam`. Очередь `pending` — заявки с пометкой первыми.
+- **`identity/intx`** (пара `{"teams", "identity"}` в `archtest.IntxPairs`):
+  - `SubmitHandoverApplicationInTx(ctx, tx, userID, cityID, transferID, teamID) (applicationID, error)` — метод: условия для
+    города команды (Р42) с портами `Deps.CaptainChecks`; открытая заявка в этом городе уже есть — пометка ставится на неё;
+  - `ClearHandoverInTx(ctx, tx, applicationID, transferID, now) error` — функция пакета без сборки (зовут `api`,
+    `admin-api` и
+    `worker`): только заявка `pending`, помеченная именно этой передачей. Заявку создала передача или она не в текущем
+    городе игрока — отзывается (`withdrawn`, событие, без письма), иначе пометка снимается.
+- Смена города игроком заявку с пометкой не отзывает (Р42).
+- **Активность:** `users.last_seen_on date` — день последнего входа или обновления токена (сутки UTC, пишется не чаще раза в
+  сутки, переживает выход и чистку сессий); представление `identity_read_last_active (user_id, last_active_on)` — без
+  удалённых.
+- **Сверка:** представление `identity_read_captain_applications (id, user_id, city_id, status)` — им `teams.reconcile`
+  доводит
+  передачи, чья заявка уже решена.
 
 ## 11. Конфигурация
 
@@ -732,14 +833,15 @@ pометку при отмене, неудаче передачи, роспус
   `no_longer_eligible` их не содержит.
 - Код ссылки: в базе нет открытого кода; превью отозванной, истёкшей, чужой — один `404`.
 - Порты: `teams.city_captaincy` и `teams.related` на транзакции тестовой базы; сборка без `UnavailableCheck`.
-- Контракт: все операции описаны, `x-error-codes`, примеры; операции части 2 — в списке «ещё не построено» с
-  истечением.
+- Контракт: все операции описаны, `x-error-codes`, примеры; ни одна операция модуля не отвечает `501`
+  (`TestNoStubOperations` public и admin).
 - Нет ПД в событиях и аудите (golden).
 
 ## 13. Не проверено — проверить первыми шагами плана
 
 - ~~Транслитерация slug для всех алфавитов стран справочника~~ — закрыто планом 1: своя таблица (R8, §3.3).
-- Отметка активности учётки для «пропал 60 дней» — что именно хранит `sessions` (часть 2).
+- ~~Отметка активности учётки для «пропал 60 дней»~~ — закрыто планом 2 (R1): `users.last_seen_on`, день; `sessions` не
+  годится — отозванные сессии чистятся через 30 дней.
 - ~~Универсальные ссылки на `/t/*`~~ — закрыто планом 1: путь не входил, добавлен в `apple-app-site-association`
   (R11, §7.4); перехват `/t/*` из встроенных браузеров Telegram и Instagram — проверка нативщика на устройстве.
 
@@ -762,6 +864,11 @@ pометку при отмене, неудаче передачи, роспус
 `age_of_majority` в контрактах geo (исправлено контрактом плана 1) и запись в `backend/migrations/README.md`; ответ
 нативщику — §8. Комментарий `0002_geo.sql` остаётся неверным (слитая миграция не правится).
 
+**Исполнено** (план teams 2, Task 11, 28.12): эта спека (редакция 5); спека бэкенда §4.1, §4.4, §4.6, §11, §13; спека
+identity §1.3, §3.11, §3.12, §5.2, §5.6, §6.2, §7.1, §8.1, §10.2; `docs/05` §5.2; `backend/migrations/README.md`
+(`0033`, `0034`); сводка
+нативщику по операциям части 2 (вне репозитория).
+
 ## 15. Открытые вопросы
 
 - Юрист: §11.3.
@@ -769,8 +876,9 @@ pометку при отмене, неудаче передачи, роспус
 
 ## 16. Этапы плана (предложение)
 
-**План 1 — ядро:** контракт всего модуля (часть 2 — «ещё не построено») → миграция `0032` и гранты → домен (поля,
+**План 1 — ядро:** контракт всего модуля (часть 2 — заглушки `501`) → миграция `0032` и гранты → домен (поля,
 лимиты, slug, условия вступления) → сервис команд → состав и вступление (ссылка, ник, заявки) → видимость и списки →
 порты `identity` и `players` + сборка → публичные ручки → админка (бэкенд) → экраны «Команды» → веб `/t/[slug]` →
-документы. **План 2 — капитанство:** правки `identity` (`0033`, intx, очередь) → передача → пауза и подписчики →
+документы. **План 2 — капитанство:** миграции `0033`, `0034` → правки `identity` (intx, очередь) → передача → пауза и
+подписчики →
 «пропал» и решения модератора → смена города → экраны → документы.

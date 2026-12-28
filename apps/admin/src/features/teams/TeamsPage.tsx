@@ -1,8 +1,10 @@
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useTranslations } from 'use-intl';
 import { paths } from '../../app/paths';
+import { can, type Me } from '../../app/permissions';
 import { useSession } from '../../app/session';
 import { PageHeader, type TabItem, Tabs } from '../../ui';
+import { READ_PERMISSION } from './queries';
 import { parseTeamsSearch, STATUSES, type TeamsSearch } from './search';
 import { TeamsTable } from './TeamsTable';
 import styles from './teams.module.css';
@@ -35,6 +37,7 @@ export function TeamsPage() {
   return (
     <div className={styles.page}>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      <TeamsSections me={session.me} current="teams" />
       <Tabs
         label={t('tabs.label')}
         items={tabs}
@@ -51,5 +54,32 @@ export function TeamsPage() {
         />
       </Tabs>
     </div>
+  );
+}
+
+// Разделы «Команд» (план teams 2, Task 10): ссылки-вкладки «Команды» / «Запросы капитанства» — отдельные адреса, а не
+// фильтр статуса; текущий — aria-current. Видны при teams.teams.read (раздел проверяет каркас, решает сервер).
+export function TeamsSections({ me, current }: { me: Me; current: 'teams' | 'claims' }) {
+  const t = useTranslations('teams.sections');
+  if (!can(me, READ_PERMISSION)) return null;
+  const items = [
+    { key: 'teams', to: paths.teams, label: t('teams') },
+    { key: 'claims', to: paths.teamClaims, label: t('claims') },
+  ] as const;
+  return (
+    <nav aria-label={t('label')} className={styles.sectionsNav}>
+      {items.map((it) => (
+        <Link
+          key={it.key}
+          to={it.to}
+          // /teams — префикс /teams/claims: без exact роутер сам ставит «Командам» aria-current
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={styles.sectionLink}
+          aria-current={it.key === current ? 'page' : undefined}
+        >
+          {it.label}
+        </Link>
+      ))}
+    </nav>
   );
 }

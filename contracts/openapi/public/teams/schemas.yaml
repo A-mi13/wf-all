@@ -180,8 +180,9 @@ CaptaincyTransferStatus:
   type: string
   description: >-
     Статус передачи капитанства (§4, план teams-2): pending — ждёт принимающего; accepted — роль перешла; declined —
-    принимающий отказался; cancelled — капитан отменил; expired — истёк срок 7 дней; awaiting_permit — принята, ждёт
-    решения по заявке в капитаны; failed — условия не выполнены при завершении (failure_code); rejected — заявку в
+    принимающий отказался; cancelled — отменил капитан или закрыла система (принимающий ушёл, команда распущена,
+    капитаном при смене города стал вице); expired — истёк срок 7 дней; awaiting_permit — принята, ждёт решения по
+    заявке в капитаны; failed — условия не выполнены при завершении (failure_code); rejected — заявку в
     капитаны отклонили
   enum: [pending, accepted, declined, cancelled, expired, awaiting_permit, failed, rejected]
   x-extensible-enum: true
@@ -206,7 +207,8 @@ TeamCaptaincyClaimStatus:
   type: string
   description: >-
     Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача);
-    rejected — отклонён; withdrawn — заявитель отозвал
+    rejected — отклонён; withdrawn — отозвал заявитель или закрыла система (сменился капитан, заявитель ушёл, команда
+    распущена)
   enum: [pending, approved, rejected, withdrawn]
   x-extensible-enum: true
   x-enum-varnames:
@@ -1332,7 +1334,8 @@ CaptaincyTransfer:
     from_user_id:
       type: string
       format: uuid
-      description: Прежний капитан — инициатор
+      description: >-
+        Капитан команды на момент создания передачи (по одобренному запросу «капитан пропал» её создаёт модератор)
       example: 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
     to_user_id:
       type: string
@@ -1346,7 +1349,8 @@ CaptaincyTransfer:
       nullable: true
       description: >-
         Почему передача failed — машинный код (application_withdrawn — заявку в капитаны отозвали; not_member,
-        captain_elsewhere_in_city, banned — условия при завершении); список открытый; null — не failed
+        captain_elsewhere_in_city, banned, restricted — условия при завершении; no_permit — допуск капитана отозвали
+        до завершения); список открытый; null — не failed
       example: null
     expires_at:
       type: string
@@ -1413,7 +1417,7 @@ TeamCaptaincyClaim:
       type: string
       format: date-time
       nullable: true
-      description: Когда решён или отозван; null — открыт
+      description: Когда решён, отозван или закрыт; null — открыт
       example: null
 TeamCaptaincyClaimCreate:
   type: object
@@ -1473,7 +1477,7 @@ CityChangeTeam:
     vice:
       type: object
       nullable: true
-      description: Вице команды; null — вице нет
+      description: Вице команды; null — вице нет или он в периоде удаления
       allOf:
         - $ref: '../root.yaml#/components/schemas/CityChangeVice'
 CityChangePreview:

@@ -20,6 +20,13 @@ func SlugBase(citySlug, name string, teamID uuid.UUID) string {
 	return cutSlug(citySlug+"-"+t, SlugMax)
 }
 
+// SlugFallback — запасной slug, когда кандидаты SlugCandidates исчерпаны (F4 плана 2): <base>-<6 знаков base36 из id>
+// (тот же хвост, что у пустого транслита); база обрезается под суффикс.
+func SlugFallback(base string, teamID uuid.UUID) string {
+	tail := idTail(teamID)
+	return cutSlug(base, SlugMax-len(tail)-1) + "-" + tail
+}
+
 // idTail — 6 знаков base36 из последних 8 байт id: у UUIDv7 начало — время (команды одной миллисекунды совпали бы),
 // хвост — случайные биты.
 func idTail(id uuid.UUID) string {

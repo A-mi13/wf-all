@@ -5,12 +5,15 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"wf/backend/internal/geo"
+	"wf/backend/internal/identity/intx"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/httpx"
 	"wf/backend/internal/platform/keys"
@@ -56,11 +59,31 @@ type (
 	JoinOutcome    = app.JoinOutcome
 	InvitationPage = app.InvitationPage
 	RequestPage    = app.RequestPage
+	// Капитанство (план 2, Task 5): передача (схема CaptaincyTransfer), запрос «пропал» (TeamCaptaincyClaim; сценарии —
+	// Task 7), открытые передача и запрос команды (TeamCaptaincy, nil — нет).
+	Transfer  = app.Transfer
+	Claim     = app.Claim
+	Captaincy = app.Captaincy
+	// ClaimInput — тело claimTeamCaptaincy (Task 7): код причины TeamCaptaincyClaimReason, Visibility nil — выбор о
+	// нике не прислан (его спросит принятие передачи).
+	ClaimInput = app.ClaimInput
+	// Смена города (Task 8; схемы CityChangePreview, CityChangeTeam, CityChangeVice, CityChangeChoice).
+	CityChangePreview = app.CityChangePreview
+	CityChangeTeam    = app.CityChangeTeam
+	CityChangeVice    = app.CityChangeVice
+	CityChoice        = app.CityChoice
 	// Settings, Format, Color, Role — формы домена в подписях Service (подделки сервиса в тестах сборок).
 	Settings = domain.Settings
 	Format   = domain.Format
 	Color    = domain.Color
 	Role     = domain.Role
+)
+
+// Ответы по команде при смене города (TeamCaptaincyChoice).
+const (
+	ChoiceStayRemote     = app.ChoiceStayRemote
+	ChoiceTransferToVice = app.ChoiceTransferToVice
+	ChoicePause          = app.ChoicePause
 )
 
 // Service — сценарии игрока над командами (спека §3.1–§3.9, §3.13). Ошибки — *httpx.Error (ErrNotFound и др.; правило
@@ -139,6 +162,41 @@ type Service interface {
 	MyRequests(ctx context.Context, userID uuid.UUID, status, cursor string, limit int) (RequestPage, error)
 	// WithdrawRequest — отзыв своей открытой заявки.
 	WithdrawRequest(ctx context.Context, userID, requestID uuid.UUID) (JoinRequest, error)
+
+	// Капитанство (план 2, Task 5; спека §3.10, R8–R12).
+
+	// StartTransfer — капитан предлагает капитанство активному не скрытому члену: pending на 7 дней.
+	StartTransfer(ctx context.Context, actorID, teamID, toUserID uuid.UUID) (Transfer, error)
+	// CancelTransfer — капитан отменяет открытую передачу (awaiting_permit — пометка заявки снимается).
+	CancelTransfer(ctx context.Context, actorID, transferID uuid.UUID) (Transfer, error)
+	// AcceptTransfer — принимающий подтверждает: допуск есть — accepted, нет — awaiting_permit и заявка identity в
+	// городе команды; vis — выбор о показе ника (как у createTeam); стать капитаном нельзя — *HandoverIneligibleError.
+	AcceptTransfer(ctx context.Context, userID, transferID uuid.UUID, vis *VisibilityInput, locale string) (Transfer, error)
+	// DeclineTransfer — принимающий отказывается от открытой передачи.
+	DeclineTransfer(ctx context.Context, userID, transferID uuid.UUID) (Transfer, error)
+	// Captaincy — открытые передача и запрос команды членам состава (посторонний — ErrForbiddenRole).
+	Captaincy(ctx context.Context, viewerID, teamID uuid.UUID) (Captaincy, error)
+
+	// «Капитан пропал» и пауза (план 2, Task 7; спека §3.11, §3.12, R16, R18).
+
+	// Claim — запрос вице (нет вице — активного члена): основание есть — pending и teams.captaincy_claimed; нет —
+	// *ClaimNotAllowedError (available_at — начало суток, Р59); открытый есть — ErrClaimExists.
+	Claim(ctx context.Context, userID, teamID uuid.UUID, in ClaimInput, locale string) (Claim, error)
+	// WithdrawClaim — заявитель отзывает свой открытый запрос; чужой — ErrNotFound, закрытый — ErrRequestClosed.
+	WithdrawClaim(ctx context.Context, userID, claimID uuid.UUID) (Claim, error)
+	// Resume — капитан снимает паузу «пропал» (captain_away); статус — пересчётом, другая пауза остаётся; флага нет —
+	// карточка без записи.
+	Resume(ctx context.Context, actorID, teamID uuid.UUID, locale string) (Team, error)
+
+	// Смена города (план 2, Task 8; спека §3.14, R19).
+
+	// PreviewCityChange — команды, где игрок капитан в текущем городе (по ним ChangeCity ждёт ответ), и может ли вице
+	// стать капитаном; тот же город — пусто; город не виден — CityFieldError query.city_id.
+	PreviewCityChange(ctx context.Context, userID, cityID uuid.UUID, locale string) (CityChangePreview, error)
+	// ChangeCity — новый город игрока и ответы по его командам, всё или ничего; тот же город — без записи и ответов.
+	// Ответов не на все команды — ErrCityChangeNeedsChoices; вице не может стать капитаном — ErrChoiceUnavailable;
+	// город не виден — CityFieldError body.city_id, лишний или повторный team_id — body.captaincy_choices.
+	ChangeCity(ctx context.Context, userID, cityID uuid.UUID, choices []CityChoice) error
 }
 
 // Deps — зависимости сервиса (cmd/api). Consent — разобранный API_TEAMS_CAPTAIN_CONSENT (ParseConsent), WebOrigin —
@@ -152,12 +210,18 @@ type Deps struct {
 	WebOrigin  string
 	InviteKeys *keys.Ring
 	Log        *slog.Logger
+	// Identity — операции identity в транзакции teams (заявка «принимает команду», R10; смена города, R19): intx.New с
+	// портами CaptainChecks процесса; обязателен.
+	Identity *intx.Tx
 }
 
-// New — сервис; без пула, часов, geo или кольца кодов ссылок — паника (ошибка сборки).
+// New — сервис; без пула, часов, geo, кольца кодов ссылок или Identity — паника (ошибка сборки).
 func New(d Deps) Service {
+	if d.Identity == nil {
+		panic("teams: New без операций identity (Deps.Identity)")
+	}
 	return &service{a: app.New(app.Deps{DB: d.DB, Clock: d.Clock, Geo: d.Geo, Consent: d.Consent,
-		WebOrigin: d.WebOrigin, InviteKeys: d.InviteKeys, Log: d.Log})}
+		WebOrigin: d.WebOrigin, InviteKeys: d.InviteKeys, Log: d.Log, Identity: d.Identity})}
 }
 
 // Ошибки сервиса — ответы клиенту по кодам спеки §6.4 (codes.go); ErrRestricted — codes.go.
@@ -186,6 +250,18 @@ var (
 	ErrRequestClosed   = httpx.NewError(http.StatusConflict, CodeRequestClosed)
 	ErrRosterFull      = httpx.NewError(http.StatusConflict, CodeRosterFull)
 	ErrJoinIneligible  = httpx.NewError(http.StatusConflict, CodeJoinIneligible)
+	// Капитанство (план 2): причины handover_ineligible — reasons и available_at (HandoverIneligibleError).
+	ErrTransferExists     = httpx.NewError(http.StatusConflict, CodeTransferExists)
+	ErrTransferClosed     = httpx.NewError(http.StatusConflict, CodeTransferClosed)
+	ErrHandoverIneligible = httpx.NewError(http.StatusConflict, CodeHandoverIneligible)
+	// «Капитан пропал» (Task 7): нет основания — ClaimNotAllowedError (available_at).
+	ErrClaimExists     = httpx.NewError(http.StatusConflict, CodeClaimExists)
+	ErrClaimNotAllowed = httpx.NewError(http.StatusConflict, CodeClaimNotAllowed)
+	// Смена города (Task 8).
+	ErrCityChangeNeedsChoices = httpx.NewError(http.StatusConflict, CodeCityChangeNeedsChoices)
+	ErrChoiceUnavailable      = httpx.NewError(http.StatusConflict, CodeChoiceUnavailable)
+	// errUserGone — аккаунт удалён, а сессия ещё пропущена: 401, как у операций identity.
+	errUserGone = httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthenticated)
 )
 
 // codeErrors — сигнальная ошибка сценария → ответ клиенту.
@@ -215,6 +291,12 @@ var codeErrors = []struct {
 	{app.ErrRequestCooldown, ErrRequestCooldown},
 	{app.ErrRequestClosed, ErrRequestClosed},
 	{app.ErrRosterFull, ErrRosterFull},
+	{app.ErrTransferExists, ErrTransferExists},
+	{app.ErrTransferClosed, ErrTransferClosed},
+	{app.ErrClaimExists, ErrClaimExists},
+	{app.ErrCityChangeNeedsChoices, ErrCityChangeNeedsChoices},
+	{app.ErrChoiceUnavailable, ErrChoiceUnavailable},
+	{app.ErrUserGone, errUserGone},
 }
 
 type service struct{ a *app.App }
@@ -402,6 +484,12 @@ func clientError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if ce, ok := errors.AsType[*app.ClaimNotAllowedError](err); ok {
+		return &ClaimNotAllowedError{AvailableAt: ce.AvailableAt}
+	}
+	if he, ok := errors.AsType[*app.HandoverIneligibleError](err); ok {
+		return &HandoverIneligibleError{Reasons: he.Reasons, AvailableAt: he.AvailableAt}
+	}
 	if ie, ok := errors.AsType[*app.IneligibleError](err); ok {
 		reasons := make([]string, 0, len(ie.Reasons))
 		for _, r := range ie.Reasons {
@@ -426,6 +514,10 @@ func clientError(err error) error {
 // fieldProblem — 422 validation.failed по полю (у httpx.NewFieldError всегда 400): правило поля сверх схемы контракта.
 type fieldProblem struct{ field, rule string }
 
+// CityFieldError — 422 смены города: query.city_id, body.city_id (города нет, страна выключена — enum) или
+// body.captaincy_choices (лишний или повторный team_id — conflict, ответ вне списка — enum).
+type CityFieldError = fieldProblem
+
 func (e fieldProblem) Error() string {
 	return "httpx: " + httpx.CodeValidationFailed + ": " + e.field + " " + e.rule
 }
@@ -448,4 +540,92 @@ type noCrest struct{}
 
 func (noCrest) HasCrest(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (bool, error) {
 	return false, nil
+}
+
+func (s *service) StartTransfer(ctx context.Context, actorID, teamID, toUserID uuid.UUID) (Transfer, error) {
+	out, err := s.a.StartTransfer(ctx, actorID, teamID, toUserID)
+	return out, clientError(err)
+}
+
+func (s *service) CancelTransfer(ctx context.Context, actorID, transferID uuid.UUID) (Transfer, error) {
+	out, err := s.a.CancelTransfer(ctx, actorID, transferID)
+	return out, clientError(err)
+}
+
+func (s *service) AcceptTransfer(ctx context.Context, userID, transferID uuid.UUID, vis *VisibilityInput,
+	locale string,
+) (Transfer, error) {
+	out, err := s.a.AcceptTransfer(ctx, userID, transferID, vis, locale)
+	return out, clientError(err)
+}
+
+func (s *service) DeclineTransfer(ctx context.Context, userID, transferID uuid.UUID) (Transfer, error) {
+	out, err := s.a.DeclineTransfer(ctx, userID, transferID)
+	return out, clientError(err)
+}
+
+func (s *service) Captaincy(ctx context.Context, viewerID, teamID uuid.UUID) (Captaincy, error) {
+	out, err := s.a.Captaincy(ctx, viewerID, teamID)
+	return out, clientError(err)
+}
+
+// HandoverIneligibleError — стать капитаном нельзя (409 teams.handover_ineligible, R10): Reasons — значения
+// CaptainIneligibility identity (поле reasons), AvailableAt — конец паузы после отказа модератора (available_at; nil —
+// нет). Ответ клиенту — Problem (httpx.ProblemError).
+type HandoverIneligibleError struct {
+	Reasons     []string
+	AvailableAt *time.Time
+}
+
+func (e *HandoverIneligibleError) Error() string {
+	return "httpx: " + CodeHandoverIneligible + ": " + strings.Join(e.Reasons, ",")
+}
+
+// Problem — 409 teams.handover_ineligible с reasons и available_at.
+func (e *HandoverIneligibleError) Problem() httpx.Problem {
+	he := ErrHandoverIneligible.WithReasons(e.Reasons...)
+	if e.AvailableAt != nil {
+		he = he.WithAvailableAt(*e.AvailableAt)
+	}
+	return he.Problem()
+}
+
+func (s *service) Claim(ctx context.Context, userID, teamID uuid.UUID, in ClaimInput, locale string) (Claim, error) {
+	out, err := s.a.Claim(ctx, userID, teamID, in, locale)
+	return out, clientError(err)
+}
+
+func (s *service) WithdrawClaim(ctx context.Context, userID, claimID uuid.UUID) (Claim, error) {
+	out, err := s.a.WithdrawClaim(ctx, userID, claimID)
+	return out, clientError(err)
+}
+
+func (s *service) Resume(ctx context.Context, actorID, teamID uuid.UUID, locale string) (Team, error) {
+	out, err := s.a.Resume(ctx, actorID, teamID, locale)
+	return out, clientError(err)
+}
+
+func (s *service) PreviewCityChange(ctx context.Context, userID, cityID uuid.UUID, locale string) (CityChangePreview, error) {
+	out, err := s.a.PreviewCityChange(ctx, userID, cityID, locale)
+	if fe, ok := errors.AsType[*domain.FieldError](err); ok {
+		return out, fieldProblem{field: "query." + fe.Field, rule: fe.Rule}
+	}
+	return out, clientError(err)
+}
+
+func (s *service) ChangeCity(ctx context.Context, userID, cityID uuid.UUID, choices []CityChoice) error {
+	return clientError(s.a.ChangeCity(ctx, userID, cityID, choices))
+}
+
+// ClaimNotAllowedError — основания «капитан пропал» нет (409 teams.claim_not_allowed, R16): AvailableAt — начало суток
+// UTC, с которого запрос разрешён (Р59: точнее суток не раскрывается). Ответ клиенту — Problem (httpx.ProblemError).
+type ClaimNotAllowedError struct{ AvailableAt time.Time }
+
+func (e *ClaimNotAllowedError) Error() string {
+	return "httpx: " + CodeClaimNotAllowed + ": " + e.AvailableAt.UTC().Format(time.RFC3339)
+}
+
+// Problem — 409 teams.claim_not_allowed с available_at.
+func (e *ClaimNotAllowedError) Problem() httpx.Problem {
+	return ErrClaimNotAllowed.WithAvailableAt(e.AvailableAt).Problem()
 }

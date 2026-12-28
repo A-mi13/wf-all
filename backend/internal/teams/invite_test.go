@@ -132,8 +132,8 @@ func TestInvitationDecisions(t *testing.T) {
 	member := e.player(t, "id_m")
 	e.member(t, teamID, member, "member")
 	a, b, c := e.player(t, "id_a"), e.player(t, "id_b"), e.player(t, "id_c")
-	invA := e.invitation(t, teamID, a, capID, time.Time{})
-	invB := e.invitation(t, teamID, b, capID, time.Time{})
+	invA := e.invitation(t, teamID, a, member, time.Time{}) // пригласил не капитан: invited_by — не капитан и не решивший
+	invB := e.invitation(t, teamID, b, member, time.Time{})
 	invC := e.invitation(t, teamID, c, capID, time.Time{})
 
 	_, err := s.DeclineInvitation(ctx, b, invA)
@@ -190,4 +190,5 @@ func TestInvitationDecisions(t *testing.T) {
 		mine.Items[0].Status != "declined" {
 		t.Fatalf("мои приглашения: %v %+v", err, mine)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.invitation_decided declined", "teams.invitation_decided cancelled", "teams.invitation_decided accepted")
 }

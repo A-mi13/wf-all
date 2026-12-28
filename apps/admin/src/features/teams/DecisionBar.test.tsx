@@ -7,6 +7,7 @@ import { pick } from '../../test/pick';
 import { problem } from '../../test/problem';
 import { staffServer } from '../../test/staff';
 import { adminTeam, meTeams, TEAM_ID, teamsServer } from '../../test/teams';
+import { claimsServer } from '../../test/teamsClaims';
 
 // Действия модератора в карточке команды (спека teams §7.2–§7.3, П9, R16, R17; план teams 1, Task 11): «Очистить
 // описание», «Переименовать», «В архив» — с причиной TeamModerationReason; «В архив» — подтверждение названием (без
@@ -141,6 +142,73 @@ describe('«В архив»', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+// Решение перечитывает и карточку, и открытый запрос капитанства, а окно ждёт обоих. Запрос держат ворота: карточка с
+// новой версией приходит под ещё открытым окном, закрывается оно позже.
+describe('карточка перечиталась раньше запроса капитанства — после закрытия окна фокус не на body', () => {
+  type Dialog = ReturnType<typeof within>;
+  type User = ReturnType<typeof userEvent.setup>;
+  const cases: {
+    action: string;
+    title: string;
+    fill?: (user: User, dialog: Dialog) => Promise<void>;
+    fresh: () => void;
+    focused: () => HTMLElement;
+  }[] = [
+    {
+      action: 'В архив',
+      title: 'Отправить «Быки» в архив?',
+      fill: (user, dialog) =>
+        user.type(dialog.getByRole('textbox', { name: /Введите «Быки»/ }), 'Быки'),
+      fresh: () => expect(barButton('В архив')).toBeNull(),
+      focused: bar,
+    },
+    {
+      action: 'Очистить описание',
+      title: 'Очистить описание команды',
+      fresh: () => expect(barButton('Очистить описание')).toBeNull(),
+      focused: bar,
+    },
+    {
+      action: 'Переименовать',
+      title: 'Переименовать команду',
+      fill: (user, dialog) =>
+        user.type(dialog.getByRole('textbox', { name: /Новое название/ }), 'Команда 1'),
+      fresh: () =>
+        expect(
+          screen.getByRole('heading', { level: 1, name: 'Команда 1', hidden: true }),
+        ).toBeInTheDocument(),
+      // кнопка жива — фокус возвращает ей само окно
+      focused: () => within(bar()).getByRole('button', { name: 'Переименовать' }),
+    },
+  ];
+  const barButton = (name: string) =>
+    within(screen.getByRole('region', { name: 'Действия модератора', hidden: true })).queryByRole(
+      'button',
+      { name, hidden: true },
+    );
+
+  test.each(cases)('«$action»', async ({ action, title, fill, fresh, focused }) => {
+    let gate = Promise.resolve();
+    let release = () => {};
+    const claims = claimsServer({ claims: [], holdList: () => gate });
+    const { user } = setup();
+    await heading();
+    await waitFor(() => expect(claims.seen.lists).toHaveLength(1));
+    await user.click(within(bar()).getByRole('button', { name: action }));
+    const dialog = within(await screen.findByRole('dialog', { name: title }));
+    await pick(user, dialog.getByRole('combobox', { name: 'Причина' }), 'Другое');
+    await fill?.(user, dialog);
+    gate = new Promise((resolve) => (release = resolve));
+    await user.click(dialog.getByRole('button', { name: action }));
+    await waitFor(fresh);
+    expect(claims.seen.lists).toHaveLength(2);
+    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(focused()).toHaveFocus());
   });
 });
 

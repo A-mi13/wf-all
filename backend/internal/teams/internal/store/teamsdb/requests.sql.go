@@ -12,13 +12,14 @@ import (
 	"github.com/google/uuid"
 )
 
-const decideRequest = `-- name: DecideRequest :exec
+const decideRequest = `-- name: DecideRequest :one
 UPDATE team_join_requests
    SET status         = $1::text::team_request_status,
        decided_by     = $2::uuid,
        decided_at     = $3::timestamptz,
        decline_reason = $4::text
  WHERE id = $5 AND status = 'pending'
+RETURNING invited_by
 `
 
 type DecideRequestParams struct {
@@ -29,16 +30,19 @@ type DecideRequestParams struct {
 	ID            uuid.UUID
 }
 
-// закрыть открытое обращение: accepted, declined (код причины — только у заявки), withdrawn, cancelled
-func (q *Queries) DecideRequest(ctx context.Context, arg DecideRequestParams) error {
-	_, err := q.db.Exec(ctx, decideRequest,
+// закрыть открытое обращение: accepted, declined (код причины — только у заявки), withdrawn, cancelled; пригласивший
+// (у заявки NULL) — получатель события решения
+func (q *Queries) DecideRequest(ctx context.Context, arg DecideRequestParams) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, decideRequest,
 		arg.Status,
 		arg.DecidedBy,
 		arg.Now,
 		arg.DeclineReason,
 		arg.ID,
 	)
-	return err
+	var invited_by *uuid.UUID
+	err := row.Scan(&invited_by)
+	return invited_by, err
 }
 
 const expireStaleOfPair = `-- name: ExpireStaleOfPair :exec

@@ -23,8 +23,7 @@ type Server struct {
 	playersHandler
 	// тег pitches: поля города, карточка, добавление, предложения, фото; нулевое значение — 501 на каждую операцию
 	pitchesHandler
-	// тег teams: команды, состав, обращения, капитанство; нулевое значение — 501 на каждую операцию, часть 2 — 501 до
-	// плана teams-2 (pendingTeams2)
+	// тег teams: команды, состав, обращения, капитанство, смена города; нулевое значение — 501 на каждую операцию
 	teamsHandler
 	versions appversion.Reader
 }
@@ -39,6 +38,9 @@ type (
 )
 
 var _ oapi.StrictServerInterface = Server{}
+
+// ответ changeMyCity (teams) — Me обработчика identity того же процесса (план teams 2, R20)
+var _ teamshttp.MeSource = identityhttp.Handler{}
 
 // cacheMinVersion — min-version кэшируется на минуту (спека geo §4.2): смена версий в админке
 // доходит до приложений не позже чем через минуту.

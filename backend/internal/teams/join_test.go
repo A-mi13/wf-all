@@ -20,7 +20,7 @@ import (
 // svcRing — сервис с кольцом кодов ссылок ring (ротация ключей).
 func (e *env) svcRing(ring *keys.Ring) teams.Service {
 	return teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), Consent: consentV1, InviteKeys: ring,
-		WebOrigin: "https://wf.example"})
+		WebOrigin: "https://wf.example", Identity: e.idtx})
 }
 
 // squad — команда посевом с капитаном (взрослый игрок города env); tm — поверх умолчаний (лимит 10, 7x7).
@@ -168,6 +168,7 @@ func TestJoinByInvite(t *testing.T) {
 	if st := e.reqStatus(t, inv); st != "accepted" {
 		t.Fatalf("приглашение %s", st)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.invitation_decided accepted")
 
 	incomplete := e.player(t, "ji_inc")
 	e.exec(t, `UPDATE player_profiles SET primary_position = NULL WHERE user_id = $1`, incomplete)
@@ -377,7 +378,7 @@ func TestJoinBranches(t *testing.T) {
 	wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
 
 	invited := e.player(t, "jb_inv")
-	inv := e.invitation(t, teamID, invited, capID, time.Time{})
+	inv := e.invitation(t, teamID, invited, member, time.Time{})
 	_, err = s.AcceptInvitation(ctx, member, inv)
 	wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
 	_, err = s.AcceptRequest(ctx, capID, inv)
@@ -409,6 +410,7 @@ func TestJoinBranches(t *testing.T) {
 	e.declined(t, t2, late, cap2, "request", testNow.Add(-time.Hour))
 	_, err = s.JoinByInvite(ctx, late, e.linkCode(t, t2, cap2, "request", time.Time{}), nil)
 	wantCode(t, err, http.StatusConflict, teams.CodeRequestCooldown)
+	teamstest.WantRecipients(t, e.owner, "teams.invitation_decided accepted")
 }
 
 // Вступление по ссылке direct при своей открытой заявке (ревью I1): заявка закрывается accepted (join_decided), иначе

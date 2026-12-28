@@ -23,25 +23,43 @@ const slugAttempts = 50
 func claimSlug(ctx context.Context, q *teamsdb.Queries, teamID uuid.UUID, citySlug, name string,
 	now time.Time,
 ) (string, error) {
+	base := domain.SlugBase(citySlug, name, teamID)
 	n := 0
-	for cand := range domain.SlugCandidates(domain.SlugBase(citySlug, name, teamID)) {
+	for cand := range domain.SlugCandidates(base) {
 		if n++; n > slugAttempts {
 			break
 		}
-		slug, err := q.ClaimSlug(ctx, teamsdb.ClaimSlugParams{Slug: cand, TeamID: teamID, Now: now})
-		if err == nil {
-			return slug, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return "", fmt.Errorf("teams: slug: %w", err)
-		}
-		owner, err := q.SlugOwner(ctx, cand)
-		if err != nil {
-			return "", fmt.Errorf("teams: владелец slug: %w", err)
-		}
-		if owner == teamID {
-			return cand, nil
+		slug, ok, err := tryClaimSlug(ctx, q, teamID, cand, now)
+		if err != nil || ok {
+			return slug, err
 		}
 	}
-	return "", fmt.Errorf("teams: свободного slug нет за %d попыток", slugAttempts)
+	// F4 плана 2: кандидаты исчерпаны — запасной <base>-<6 знаков base36 из id>; занят и он — ошибка
+	slug, ok, err := tryClaimSlug(ctx, q, teamID, domain.SlugFallback(base, teamID), now)
+	if err != nil || ok {
+		return slug, err
+	}
+	return "", fmt.Errorf("teams: свободного slug нет за %d попыток и запасного", slugAttempts)
+}
+
+// tryClaimSlug — занять кандидата строкой истории; занят этой же командой (переименование назад) — он и есть; занят
+// другой — ok=false.
+func tryClaimSlug(ctx context.Context, q *teamsdb.Queries, teamID uuid.UUID, cand string, now time.Time) (string,
+	bool, error,
+) {
+	slug, err := q.ClaimSlug(ctx, teamsdb.ClaimSlugParams{Slug: cand, TeamID: teamID, Now: now})
+	if err == nil {
+		return slug, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, fmt.Errorf("teams: slug: %w", err)
+	}
+	owner, err := q.SlugOwner(ctx, cand)
+	if err != nil {
+		return "", false, fmt.Errorf("teams: владелец slug: %w", err)
+	}
+	if owner != teamID {
+		return "", false, nil
+	}
+	return cand, true, nil
 }

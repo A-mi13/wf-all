@@ -22,6 +22,10 @@ players §7.1–7.3, план players Task 8.
 - «Капитаны» — очередь (`DataTable`, фильтры `status|city` в адресе), карточка — панель `?application=<id>`.
   «Одобрить» недоступна, пока хоть одно условие не `ok` (незнакомое состояние тоже блокирует) — R22, сервер
   перепроверяет. Свободный текст игрока (`note`, комментарии) — `pre-wrap`, без разметки.
+- «Принимает команду» (план teams 2, Task 10, R2): заявка с `team_handover` — чип в колонке ника очереди (порядок —
+  сервера: такие первыми); в карточке — строка «Принимает команду» со ссылкой на `/teams/$teamId` (`useLeavePanelTo`),
+  название — `useTeam` «Команд» при `teams.teams.read`, без права (и пока не пришло) — «Команда», запроса нет.
+  Фикстура — `HANDOVER_APPLICATION`; у остальных заявок `team_handover: null` обязательно.
 - Счётчик «Капитаны» — `useCaptainQueueCount()` (`['identity','captains','count']`, `status=pending&limit=100`,
   `...background()`, 60 с), плитка главной — та же подписка. `defaultHandlers` (`src/test/defaults.ts`) отвечает
   пустой очередью: счётчик опрашивает на любом разделе.
@@ -94,6 +98,7 @@ players §7.1–7.3, план players Task 8.
 - Профиль — `playersServer()` (`src/test/players.ts`): поиск по нику (без учёта регистра, иначе 404), профиль
   (`profileAnswer`, `holdProfile`), очистка (обнуляет поля, `clearAnswer`); `seen` — заголовки как пришли; `meProfiles`
   (чтение и очистка), `meProfilesReadOnly` (без очистки).
-- Снимки — `?shots-fixture=captains-busy`, `identity-support` и `players-profile` (профиль `/players/<PROFILE_ID>` сразу, как
-  после поиска по нику; модератору — без права очистки) (`src/shots/fixtures.ts`); карточку найденного
-  игрока снимком не показать (поиск — по вводу), её держат тесты.
+- Снимки — `?shots-fixture=captains-busy` (первой — заявка «принимает команду», название — `teamsServer`),
+  `identity-support` и `players-profile` (профиль `/players/<PROFILE_ID>` сразу, как после поиска по нику; модератору
+  — без права очистки) (`src/shots/fixtures.ts`); карточку найденного игрока снимком не показать (поиск — по вводу),
+  её держат тесты.

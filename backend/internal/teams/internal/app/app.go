@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"wf/backend/internal/geo"
+	"wf/backend/internal/identity/intx"
 	"wf/backend/internal/platform/clock"
 	"wf/backend/internal/platform/keys"
 	"wf/backend/internal/teams/internal/domain"
@@ -75,10 +76,34 @@ type Deps struct {
 	WebOrigin  string
 	InviteKeys *keys.Ring
 	Log        *slog.Logger
+	// Identity — операции identity в транзакции teams (заявка «принимает команду», R10; смена города, R19) для
+	// сценариев игрока; наличие проверяет teams.New. У NewAdmin — nil: сценарии сотрудника его не зовут.
+	Identity *intx.Tx
 }
 
-// App — сценарии teams игрока.
-type App struct{ d Deps }
+// App — сценарии teams игрока; hooks — точки синхронизации тестов пакета (nil в проде).
+type App struct {
+	d     Deps
+	hooks *hooks
+}
+
+// hooks — точки синхронизации тестов пакета app: ставит только тест.
+type hooks struct {
+	// beforeSubmit — принятие передачи: проверки teams пройдены, заявка identity ещё не подана
+	beforeSubmit func()
+	// beforeComplete — завершение передачи: кандидатура проверена, captain_id ещё не записан
+	beforeComplete func()
+	// beforeCityLocks — смена города: набор команд прочитан, их замки ещё не взяты
+	beforeCityLocks func()
+}
+
+func (a *App) hook(f func(*hooks) func()) {
+	if a.hooks != nil {
+		if fn := f(a.hooks); fn != nil {
+			fn()
+		}
+	}
+}
 
 // New — сборка; без пула, часов, geo или кольца кодов ссылок — паника (ошибка сборки, отказ старта).
 func New(d Deps) *App {

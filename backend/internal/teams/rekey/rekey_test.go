@@ -200,8 +200,9 @@ func TestRekeyVsReissue(t *testing.T) {
 	f := newFixture(t, pools.Owner)
 	oldKey, newKey := genKey(t), genKey(t)
 	oldRing, rotated := ringOf(t, oldKey), ringOf(t, newKey, oldKey)
-	svc := teams.New(teams.Deps{DB: pools.As, Clock: clocktest.New(time.Now().UTC()), Geo: geo.New(pools.As),
-		InviteKeys: rotated})
+	clk := clocktest.New(time.Now().UTC())
+	svc := teams.New(teams.Deps{DB: pools.As, Clock: clk, Geo: geo.New(pools.As), InviteKeys: rotated,
+		Identity: teamstest.Identity(t, pools.As, clk)})
 
 	// rekey.Run
 	teamID, _, _ := f.team(t, oldRing)

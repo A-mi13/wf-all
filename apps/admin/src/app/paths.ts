@@ -21,6 +21,8 @@ export const paths = {
   // «Команды» (план teams 1, Task 11): таблица и карточка команды с действиями модератора
   teams: '/teams',
   team: '/teams/$teamId',
+  // «Запросы капитанства» (план teams 2, Task 10): вкладка-раздел «Команд»; решение — в карточке команды
+  teamClaims: '/teams/claims',
   // «Справочники» (план B): города и страница города, страны, импорт GeoNames, версии, флаги
   cities: '/geo/cities',
   city: '/geo/cities/$cityId',

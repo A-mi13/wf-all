@@ -1,12 +1,13 @@
 // Package httpapi — публичные ручки модуля teams (тег teams контракта public, спека teams §6.2): команды, состав,
-// ссылка-приглашение, приглашения по нику, заявки, вице-капитан (часть 1) и капитанство (часть 2, план teams-2).
+// ссылка-приглашение, приглашения по нику, заявки, вице-капитан, капитанство, пауза и смена города.
 // Handler встраивается в internal/httpapi/public.Server: тег операции = модуль-реализатор (apitest.TagViolations).
 //
 // Раскладка: teams.go — команда, согласие капитана, вице, списки; members.go — состав; links.go — ссылка-приглашение,
-// превью и вступление по коду; requests.go — приглашения по нику и заявки. Ручка без логики домена: тело — во вход
+// превью и вступление по коду; requests.go — приглашения по нику и заявки; captaincy.go — передача, «капитан пропал»,
+// снятие паузы; city.go — смена города (ответ — Me identity). Ручка без логики домена: тело — во вход
 // сервиса, ответ сервиса — в схему контракта, ошибки сервиса (*httpx.Error с кодами модуля, 422 по полю) — как есть.
-// Нулевое значение Handler — каждая операция отвечает 501 http.not_implemented; часть 2 — 501 до плана teams-2
-// (pendingTeams2, R1). Сквозные тесты через весь конвейер на сборке процесса — cmd/api/teams_test.go.
+// Нулевое значение Handler — каждая операция отвечает 501 http.not_implemented. Сквозные тесты через весь конвейер на
+// сборке процесса — cmd/api/teams_test.go, teams_captaincy_test.go.
 package httpapi
 
 import (
@@ -23,10 +24,23 @@ import (
 // Handler — ручки teams. Нулевое значение — заглушка: каждая операция отвечает 501.
 type Handler struct {
 	svc teams.Service
+	me  MeSource
 }
 
-// New — ручки на сервисе teams (teams.New).
-func New(svc teams.Service) Handler { return Handler{svc: svc} }
+// MeSource — ответ getMe identity (identityhttp.Handler): им отвечает changeMyCity, сам teams Me не собирает (план
+// teams 2, R20).
+type MeSource interface {
+	GetMe(ctx context.Context, req oapi.GetMeRequestObject) (oapi.GetMeResponseObject, error)
+}
+
+// New — ручки на сервисе teams (teams.New) и обработчике identity того же процесса; без любого из них — паника (ошибка
+// сборки: changeMyCity без me упал бы уже после смены города).
+func New(svc teams.Service, me MeSource) Handler {
+	if svc == nil || me == nil {
+		panic("teams: ручки без сервиса или без MeSource")
+	}
+	return Handler{svc: svc, me: me}
+}
 
 // errNotImplemented — ответ нулевого Handler.
 var errNotImplemented = httpx.NewError(http.StatusNotImplemented, httpx.CodeNotImplemented)
@@ -65,46 +79,4 @@ func locale(header *string) string {
 		return ""
 	}
 	return l
-}
-
-// --- часть 2 (план teams-2; до него — 501) ---
-
-func (h Handler) StartCaptaincyTransfer(context.Context, oapi.StartCaptaincyTransferRequestObject) (oapi.StartCaptaincyTransferResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) CancelCaptaincyTransfer(context.Context, oapi.CancelCaptaincyTransferRequestObject) (oapi.CancelCaptaincyTransferResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) AcceptCaptaincyTransfer(context.Context, oapi.AcceptCaptaincyTransferRequestObject) (oapi.AcceptCaptaincyTransferResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) DeclineCaptaincyTransfer(context.Context, oapi.DeclineCaptaincyTransferRequestObject) (oapi.DeclineCaptaincyTransferResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) GetTeamCaptaincy(context.Context, oapi.GetTeamCaptaincyRequestObject) (oapi.GetTeamCaptaincyResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ClaimTeamCaptaincy(context.Context, oapi.ClaimTeamCaptaincyRequestObject) (oapi.ClaimTeamCaptaincyResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) WithdrawTeamCaptaincyClaim(context.Context, oapi.WithdrawTeamCaptaincyClaimRequestObject) (oapi.WithdrawTeamCaptaincyClaimResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ResumeTeam(context.Context, oapi.ResumeTeamRequestObject) (oapi.ResumeTeamResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) PreviewCityChange(context.Context, oapi.PreviewCityChangeRequestObject) (oapi.PreviewCityChangeResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (h Handler) ChangeMyCity(context.Context, oapi.ChangeMyCityRequestObject) (oapi.ChangeMyCityResponseObject, error) {
-	return nil, errNotImplemented
 }

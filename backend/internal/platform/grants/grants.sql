@@ -169,10 +169,16 @@ BEGIN
         WHEN r.name IN ('team_members', 'team_join_requests') THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
                                                                             ELSE 'SELECT, UPDATE' END
         WHEN r.name = 'team_invite_links' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE' END
+        -- журнал согласий: worker переносит выбор из передачи при её завершении (план teams-2, R5)
         WHEN r.name = 'team_captain_consents' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT'
-                                                            WHEN 'worker' THEN 'SELECT, DELETE' ELSE 'SELECT' END
-        -- передачи капитанства переделывает 0033 (план 2); до него — только чтение (ELSE дал бы DML всем)
-        WHEN r.name = 'captaincy_transfers' THEN 'SELECT'
+                                                            WHEN 'worker' THEN 'SELECT, INSERT, DELETE' ELSE 'SELECT' END
+        -- передачи и запросы капитанства (план teams-2, R5): DELETE — никому. api — передача капитаном, принятие,
+        -- запрос игрока и его отзыв; admin — передача по одобренному запросу (Р52), решение по запросу, закрытие при
+        -- архиве (запрос admin не заводит); worker — сроки, подписчики и сверка (ничего не создаёт)
+        WHEN r.name = 'captaincy_transfers' THEN CASE who WHEN 'worker' THEN 'SELECT, UPDATE'
+                                                          ELSE 'SELECT, INSERT, UPDATE' END
+        WHEN r.name = 'team_captaincy_claims' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
+                                                            ELSE 'SELECT, UPDATE' END
         WHEN r.kind IN ('v', 'm') THEN 'SELECT'
         ELSE 'SELECT, INSERT, UPDATE, DELETE'
       END;
@@ -204,9 +210,13 @@ BEGIN
         -- SELECT … FOR UPDATE требует права UPDATE хотя бы на одну колонку)
         colgrants := ARRAY['UPDATE:updated_at'];
       ELSIF who = 'worker' AND r.name = 'teams' THEN
-        -- план teams-1, R22; план 2 расширяет: подписчик снимает вице под замком команды (FOR UPDATE требует UPDATE
-        -- хотя бы на одну колонку); статус, название и прочее воркер не меняет
-        colgrants := ARRAY['UPDATE:vice_captain_id,version,updated_at'];
+        -- план teams-1, R22; план teams-2, R5: подписчик снимает вице под замком команды (FOR UPDATE требует UPDATE
+        -- хотя бы на одну колонку), пересчитывает статус и паузу, авто-архивирует, завершает передачу (captain_id);
+        -- название, описание и прочее воркер не меняет
+        colgrants := ARRAY['UPDATE:status,pause_reason,away_since,archived_at,archive_reason,captain_id,vice_captain_id,version,updated_at'];
+      ELSIF who = 'worker' AND r.name = 'team_invite_links' THEN
+        -- план teams-2, R5: авто-архив гасит живую ссылку; хэш и шифротекст кода воркеру не нужны
+        colgrants := ARRAY['SELECT:team_id,revoked_at,expires_at', 'UPDATE:revoked_at'];
       ELSIF who = 'admin' AND r.name = 'team_invite_links' THEN
         -- план teams-1, R22; план 2 расширяет: сотрудник видит, есть ли живая ссылка, и отзывает её; хэш и
         -- шифротекст кода ему не нужны

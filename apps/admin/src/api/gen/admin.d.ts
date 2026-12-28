@@ -1505,7 +1505,8 @@ export interface paths {
         /**
          * Очередь заявок в капитаны
          * @description Раздел «Капитаны»: заявки игроков с ником, городом, возрастом и стажем аккаунта. По умолчанию —
-         *     ожидающие решения (`status=pending`), старые сверху. Модератору — только заявки его городов:
+         *     ожидающие решения (`status=pending`): сначала поданные при принятии передачи команды (`team_handover` не `null`),
+         *     внутри каждой группы — старые сверху. Решённые и отозванные (другой `status`) — новые решения сверху. Модератору — только заявки его городов:
          *     заявок чужих городов в списке нет, фильтр `city_id` чужого города даёт пустую страницу.
          *     Владелец, админ и поддержка видят все города. Страницы по курсору; испорченный курсор — 400
          *     `validation.failed` по полю `query.cursor`.
@@ -2365,9 +2366,9 @@ export interface paths {
         /**
          * Отправить команду в архив
          * @description Модератор своего города распускает команду с кодом причины (П9, §3.13): `archived`, `archive_reason: moderator`,
-         *     открытые заявки, приглашения и ссылка закрываются, активные члены выходят с причиной `team_archived`. Уже в
-         *     архиве — `200` с текущей карточкой. Событие `teams.disbanded`, в журнале — код причины и версия. Ответ —
-         *     карточка.
+         *     открытые заявки, приглашения, ссылка, передача капитанства и запрос «капитан пропал» закрываются, активные члены
+         *     выходят с причиной `team_archived`. Уже в архиве — `200` с текущей карточкой. Событие
+         *     `teams.disbanded`, в журнале — код причины и версия. Ответ — карточка.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — команды нет или она в чужом для модератора городе.
@@ -2391,9 +2392,9 @@ export interface paths {
         };
         /**
          * Запросы капитанства
-         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
-         *
-         *     Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал», старые первыми. Модератору — только его города.
+         * @description Вкладка «Запросы капитанства» (§7.3): запросы «капитан пропал». Порядок: ожидающие (`pending`) — старые первыми;
+         *     решённые — по `decided_at`, новые первыми. Модератору — только его города: фильтр `city_id` или `team_id` вне
+         *     ваших городов — пустая страница.
          *
          *     Коды ошибок: 400 `validation.failed` по `query.cursor` — курсор негодный.
          */
@@ -2417,9 +2418,7 @@ export interface paths {
         put?: never;
         /**
          * Одобрить запрос капитанства
-         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
-         *
-         *     Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
+         * @description Модератор города команды одобряет запрос (§3.12, Р52): заявителю создаётся передача `pending`; капитаном он
          *     станет, только подтвердив её в приложении. Ответ — запрос `approved`.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
@@ -2446,9 +2445,7 @@ export interface paths {
         put?: never;
         /**
          * Отклонить запрос капитанства
-         * @description Ещё не построено (план teams-2): 501 http.not_implemented.
-         *
-         *     Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
+         * @description Модератор города команды отклоняет запрос с кодом причины (§3.12). Ответ — запрос `rejected`.
          *
          *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
          *     - 404 `teams.not_found` — запроса нет или команда в чужом для модератора городе.
@@ -2518,7 +2515,7 @@ export interface components {
              */
             attempts_left?: number;
             /**
-             * @description Причины отказа машинными значениями — только у двух кодов. У identity.captain_ineligible — невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение captain — причина restricted). У identity.password_weak — ровно одно значение: too_short (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее потолка). Список открытый: незнакомое значение показывайте общим текстом кода
+             * @description Причины отказа машинными значениями — только у четырёх кодов. У identity.captain_ineligible — невыполненные условия заявки в капитаны (значения схемы CaptainIneligibility; ограничение captain — причина restricted). У identity.password_weak — ровно одно значение: too_short (короче 10 символов), common (из списка распространённых паролей) или too_long (длиннее потолка). У teams.join_ineligible — почему вступить в команду нельзя (значения схемы TeamJoinIneligibility). У teams.handover_ineligible — почему нельзя принять капитанство (значения схемы CaptainIneligibility); мешает только пауза после отказа — поля нет, есть available_at. Список открытый: незнакомое значение показывайте общим текстом кода
              * @example [
              *       "too_short"
              *     ]
@@ -2534,7 +2531,7 @@ export interface components {
             methods?: string[];
             /**
              * Format: date-time
-             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней) и identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа)
+             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней), identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа), teams.rename_too_soon (переименование команды раньше 90 дней), teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан пропал»)
              * @example 2026-12-13T09:30:00Z
              */
             available_at?: string;
@@ -4267,6 +4264,21 @@ export interface components {
          * @enum {string}
          */
         IdentityAuthMethodKind: "apple" | "google" | "passkeys";
+        /** @description Передача капитанства команды, при принятии которой подана заявка (teams) */
+        IdentityCaptainTeamHandover: {
+            /**
+             * Format: uuid
+             * @description Id передачи капитанства
+             * @example 0193c3e8-ae51-7074-8f61-8c9d0e1f2a43
+             */
+            transfer_id: string;
+            /**
+             * Format: uuid
+             * @description Id команды, которую принимает заявитель
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            team_id: string;
+        };
         /** @description Заявка в капитаны — строка очереди и решённая заявка */
         IdentityCaptainApplication: {
             /**
@@ -4357,10 +4369,12 @@ export interface components {
              * @example null
              */
             comment: string | null;
+            /** @description Заявка подана при принятии передачи капитанства команды (teams); название команды — `getTeam`; `null` — обычная заявка */
+            team_handover: components["schemas"]["IdentityCaptainTeamHandover"] | null;
         };
         /** @description Страница очереди заявок */
         IdentityCaptainApplicationPage: {
-            /** @description Заявки страницы (по умолчанию — старые сверху) */
+            /** @description Заявки страницы: ожидающие — сначала с `team_handover`, внутри групп старые сверху; решённые — новые решения сверху */
             items: components["schemas"]["IdentityCaptainApplication"][];
             /**
              * @description Курсор следующей страницы; null — страниц больше нет
@@ -5771,7 +5785,7 @@ export interface components {
          */
         TeamCaptaincyClaimBasis: "captain_inactive" | "team_paused";
         /**
-         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — заявитель отозвал
+         * @description Статус запроса «капитан пропал» (§4): pending — ждёт модератора; approved — одобрен (заявителю создана передача); rejected — отклонён; withdrawn — отозвал заявитель или закрыла система (сменился капитан, заявитель ушёл, команда распущена)
          * @enum {string}
          */
         TeamCaptaincyClaimStatus: "pending" | "approved" | "rejected" | "withdrawn";
@@ -6129,19 +6143,19 @@ export interface components {
             created_at: string;
             /**
              * Format: date-time
-             * @description Когда решён или отозван; null — открыт
+             * @description Когда решён, отозван или закрыт; null — открыт
              * @example null
              */
             decided_at: string | null;
             /**
-             * @description Подпись решившего сотрудника; null — не решён
+             * @description Подпись решившего сотрудника; null — открыт или закрыт без решения сотрудника
              * @example Ольга В. (модератор)
              */
             decided_by_label: string | null;
         };
         /** @description Страница запросов «капитан пропал» */
         AdminCaptaincyClaimPage: {
-            /** @description Запросы, старые первыми */
+            /** @description Запросы страницы — ожидающие старые первыми, решённые по `decided_at` новые первыми */
             items: components["schemas"]["AdminCaptaincyClaim"][];
             /**
              * @description Курсор следующей страницы; null — страниц больше нет
@@ -9820,6 +9834,11 @@ export interface operations {
                  * @example pending
                  */
                 status?: components["schemas"]["TeamCaptaincyClaimStatus"];
+                /**
+                 * @description Только запросы этой команды (карточка команды); без параметра — запросы всех команд
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                team_id?: string;
                 /**
                  * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
                  * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0
