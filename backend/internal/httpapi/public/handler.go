@@ -15,6 +15,8 @@ import (
 	geohttp "wf/backend/internal/geo/httpapi"
 	"wf/backend/internal/httpapi/public/oapi"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	matcheshttp "wf/backend/internal/matches/httpapi"
+	notifyhttp "wf/backend/internal/notify/httpapi"
 	pitcheshttp "wf/backend/internal/pitches/httpapi"
 	"wf/backend/internal/platform/apidocs"
 	"wf/backend/internal/platform/appversion"
@@ -51,6 +53,10 @@ type Options struct {
 	// Teams — ручки teams (teamshttp.New на teams.New с тем же geo, что Geo, и ручками Identity — ответ changeMyCity);
 	// нулевое значение — 501 на каждую операцию
 	Teams teamshttp.Handler
+	// Matches — ручки matches; операций в контракте ещё нет
+	Matches matcheshttp.Handler
+	// Notify — ручки notify; операций в контракте ещё нет
+	Notify notifyhttp.Handler
 	// WellKnown — файлы /.well-known до веба (identityhttp.WellKnown, R14 плана I-2); nil — каталога нет (404)
 	WellKnown http.Handler
 	// Media — dev-пути хранилища fs вне контракта (media/httpdev, спека media §6.3): POST /_blob/in со своим пределом
@@ -125,10 +131,12 @@ func newHandler(log *slog.Logger, o Options, spec *openapi3.T) (http.Handler, er
 		timeout = defaultRequestTimeout
 	}
 	requestErr := httpx.RequestErrorHandler(log)
-	// identity — o.Identity, players — o.Players, pitches — o.Pitches, teams — o.Teams; нереализованные операции — 501
+	// identity — o.Identity, players — o.Players, pitches — o.Pitches, teams — o.Teams,
+	// matches — o.Matches, notify — o.Notify; нереализованные операции — 501
 	// (pendingOps в тестах nostub)
 	srv := Server{Handler: geohttp.New(o.Geo), identityHandler: o.Identity, playersHandler: o.Players,
-		pitchesHandler: o.Pitches, teamsHandler: o.Teams, versions: o.AppVersions}
+		pitchesHandler: o.Pitches, teamsHandler: o.Teams, matchesHandler: o.Matches, notifyHandler: o.Notify,
+		versions: o.AppVersions}
 	// RequestInfo — User-Agent запроса в ctx операций identity (strict-сервер его не передаёт)
 	strict := oapi.NewStrictHandlerWithOptions(srv, []oapi.StrictMiddlewareFunc{identityhttp.RequestInfo}, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErr,

@@ -173,7 +173,7 @@ paths:
   (`TestReleaseOnEndedPurgesVariants`, `TestLastAttemptOnEndedPurgesVariants`).
 - **Подписчик** `media.uploaders` (`subscribers`, `identity.user_deleted`, `EveryEvent`; имя — ключ `event_inbox`, не
   менять): в tx доставки `DeletePendingByUser`, затем `ClearUploadedByUser` (I-6); входящее удалённых билетов уберут
-  жизненный цикл и чистка. Регистрация — `workerhost.Subscriptions(log)`. Страж — `TestSubscriberUserDeleted` (relay +
+  жизненный цикл и чистка. Регистрация — `workerhost.Subscriptions(log, ins)`. Страж — `TestSubscriberUserDeleted` (relay +
   River под ролью `worker`).
 - **Сверка** `worker media reconcile [--fix]` (`reconcile.Run`, роль `worker`, хранилище — `config.LoadBlob("WORKER_")`,
   `none` — «хранилище выключено», код 0): строки `ready` без файла варианта — в отчёт (правки нет: из `ready` в

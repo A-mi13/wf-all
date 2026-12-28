@@ -198,8 +198,14 @@ var pendingOpsAtFreeze = []string{
 	"startSignup", "submitCaptainApplication", "unlinkIdentity", "updateMe", "withdrawCaptainApplication",
 }
 
+// pendingMatches, pendingNotify — временные списки операций public модулей matches и notify, которые есть в контракте, но
+// ещё не исполняются (501 http.not_implemented). Пусты: операций нет. Имена вместе с замороженным множеством и стражем
+// срока приносят задачи контрактов этих модулей.
+var pendingMatches, pendingNotify []string
+
 // Страж «без заглушек» (план I-1, R2): собранный public.Server (подделки geo, версий и сессий) на каждой операции
-// контракта: операция из pendingOps — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
+// контракта: операция из pendingOps, pendingMatches или pendingNotify — ровно 501
+// http.not_implemented в формате Problem через весь конвейер; вне
 // списка — не 501 и не 401 (запрос дошёл до хендлера). Операции с замком идут с access-токеном живой подделанной
 // сессии, мутации — с новым Idempotency-Key.
 func TestNoStubOperations(t *testing.T) {
@@ -231,6 +237,7 @@ func TestNoStubOperations(t *testing.T) {
 		}
 		return strings.Compare(opID(a), opID(b))
 	})
+	pending := slices.Concat(pendingOps, pendingMatches, pendingNotify)
 	n := 0
 	{
 		for _, op := range ops {
@@ -260,13 +267,13 @@ func TestNoStubOperations(t *testing.T) {
 			body := rec.Body.String()
 			stub := rec.Code == http.StatusNotImplemented || strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`)
 			switch {
-			case slices.Contains(pendingOps, id):
+			case slices.Contains(pending, id):
 				if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+					t.Errorf("%s: в pendingOps, pendingMatches или pendingNotify, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
 				}
 			case stub:
-				t.Errorf("%s: заглушка вне pendingOps — %d %s", id, rec.Code, body)
+				t.Errorf("%s: заглушка вне pendingOps, pendingMatches и pendingNotify — %d %s", id, rec.Code, body)
 			// 401 хендлера (identity.refresh_invalid, отозванная сессия под замком) — честный ответ; не дошёл — 401 края:
 			// WWW-Authenticate ставят только auth.Middleware и валидатор, хендлеры — нет
 			case rec.Code == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") != "":

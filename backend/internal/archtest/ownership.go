@@ -157,7 +157,7 @@ var Schema = map[string]Object{
 	"teams_read_teams":      {View, "teams", true},
 	"teams_read_members":    {View, "teams", true},
 
-	// matches
+	// --- matches ---
 	"matches":                            table("matches"),
 	"match_slots":                        table("matches"),
 	"match_participants":                 table("matches"),
@@ -212,7 +212,7 @@ var Schema = map[string]Object{
 	"sanctions":     table("moderation"),
 	"anomaly_flags": table("moderation"),
 
-	// notify
+	// --- notify ---
 	"notifications":            table("notify"),
 	"notification_preferences": table("notify"),
 	"notification_settings":    table("notify"),

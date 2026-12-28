@@ -92,6 +92,13 @@ tags:
     description: >-
       Команды — создание и правка, состав, ссылка-приглашение, приглашение по нику, заявки, вице-капитан, видимость
       капитана; часть 2 — передача капитанства, «капитан пропал», пауза и смена города (план teams-2)
+  - name: matches
+    description: >-
+      Матчи — лента города, карточка, создание и публикация ведущим команды, запись на место, очередь и просьбы,
+      подтверждение и отмена
+  - name: notify
+    description: >-
+      Уведомления — входящие и число непрочитанных, устройство для пушей, настройки групп и тихих часов
   - name: platform
     description: Служебные операции платформы — минимальная версия приложения и подобное, не продуктовые сценарии
 # Аутентификация по умолчанию; анонимная операция объявляет `security: []`.
@@ -347,6 +354,8 @@ paths:
     $ref: './teams/paths.yaml#/me-city-change-preview'
   /v1/me/city:
     $ref: './teams/paths.yaml#/me-city'
+  # --- matches ---
+  # --- notify ---
 components:
   securitySchemes:
     bearer:
@@ -512,6 +521,8 @@ components:
         type: string
         format: uuid
       example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+    # --- matches ---
+    # --- notify ---
     Cursor:
       name: cursor
       in: query
@@ -1144,3 +1155,5 @@ components:
       $ref: './teams/schemas.yaml#/CityChangeChoice'
     CityChangeInput:
       $ref: './teams/schemas.yaml#/CityChangeInput'
+    # --- matches ---
+    # --- notify ---

@@ -101,6 +101,12 @@ tags:
     description: >-
       Команды в админке — таблица с поиском и фильтрами, карточка с составом и историей адресов, очистка описания,
       принудительное переименование и архив с причиной; часть 2 — запросы «капитан пропал» (план teams-2)
+  - name: matches
+    description: >-
+      Матчи в админке — таблица с фильтрами, карточка с составом и журналом, отмена матча с причиной
+  - name: notify
+    description: >-
+      Уведомления игрока в админке — почему не приходят: устройства, последний пуш, выключенные группы, тихие часы
   - name: platform
     description: >-
       Механизмы платформы админки — журнал действий, подтверждения вдвоём, версии нативного
@@ -306,6 +312,8 @@ paths:
     $ref: './teams/paths.yaml#/captaincy-claim-approve'
   /v1/captaincy-claims/{claimId}/reject:
     $ref: './teams/paths.yaml#/captaincy-claim-reject'
+  # --- matches ---
+  # --- notify ---
 components:
   securitySchemes:
     session:
@@ -487,6 +495,8 @@ components:
         type: string
         format: uuid
       example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+    # --- matches ---
+    # --- notify ---
     Cursor:
       name: cursor
       in: query
@@ -1178,3 +1188,5 @@ components:
       $ref: './teams/schemas.yaml#/AdminCaptaincyClaimPage'
     AdminCaptaincyClaimReject:
       $ref: './teams/schemas.yaml#/AdminCaptaincyClaimReject'
+    # --- matches ---
+    # --- notify ---

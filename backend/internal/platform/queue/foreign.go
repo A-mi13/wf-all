@@ -46,6 +46,8 @@ func WorkerKinds() []Kind {
 		{Name: "players.reconcile_deleted", Timeout: 10 * time.Minute},
 		// teams (план teams 2, Task 6): суточная сверка — teams/jobs
 		{Name: "teams.reconcile", Timeout: 10 * time.Minute},
+		// --- matches ---
+		// --- notify ---
 	}
 }
 

@@ -579,11 +579,16 @@ func (e *teamsEnv) deliver(t *testing.T, typ string, user uuid.UUID) {
 		&ev.AggregateID, &ev.AggregateVersion, &ev.OccurredAt, &ev.Payload); err != nil {
 		t.Fatalf("событие %s: %v", typ, err)
 	}
-	reg, err := workerhost.Subscriptions(slog.New(slog.DiscardHandler))
+	pool, log := e.rolePool(t, "worker"), slog.New(slog.DiscardHandler)
+	ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
 	if err != nil {
 		t.Fatal(err)
 	}
-	subs, pool := reg.For(typ), e.rolePool(t, "worker")
+	reg, err := workerhost.Subscriptions(log, ins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs := reg.For(typ)
 	if len(subs) == 0 {
 		t.Fatalf("на %s никто не подписан", typ)
 	}

@@ -51,11 +51,11 @@ func names(lists ...[]queue.Kind) []string {
 func TestWorkerKinds(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	reg, err := Subscriptions(log)
+	idd := lazyIdentityDeps(t)
+	reg, err := Subscriptions(log, idd.River)
 	if err != nil {
 		t.Fatal(err)
 	}
-	idd := lazyIdentityDeps(t)
 	md := lazyMediaDeps(t, idd)
 	own, err := realWorkers(idd.Pool, reg, geojobs.Config{}, log, nil, idd, md)
 	if err != nil {
@@ -269,7 +269,7 @@ func lazyMediaDeps(t *testing.T, idd identity.WorkerDeps) mediajobs.WorkerDeps {
 // в реестре relay и переигровки (один реестр у отдельного воркера и встроенного режима api: оба собирает workerhost.Run).
 func TestWorkerSubscriptions(t *testing.T) {
 	t.Parallel()
-	reg, err := Subscriptions(slog.New(slog.DiscardHandler))
+	reg, err := Subscriptions(slog.New(slog.DiscardHandler), lazyIdentityDeps(t).River)
 	if err != nil {
 		t.Fatal(err)
 	}

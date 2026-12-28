@@ -22097,11 +22097,13 @@ var swaggerSpec = []string{
 	"HlbcchZA+VPlag7DA1f9Ehjg96my70ua/hOHbz/8bTkWfpbdLLE7gZSHR648NVQfTaboA9gK8NQR6Ygo",
 	"5fCAixOOBoIhcPeqHxMrIhmP3paLJSoDyQ+8R4/GNUPoJWsquMzjsvwwwAnjk1R2KOhW1n3rDv0unn+K",
 	"bQj2FpIA7G3lhBPRoYFODo/oUMXsDRUcxn+rufx9LUZA9L7GwTUCae4Ila9WYMecbYKaiaSV7Zwvq42/",
-	"ikJScqhF9HAs2CKDrmF47IB6zxWzcmfgE9u+/J7xIdAon0ELobiDaVXpo1I57mgyGnmwXMWCRR+lp7CB",
-	"PbUyk0eP6RzgVWH/Ge2wkbG7YMiLLsM0g1F/N+c1mo2tjeZmJ7ex2QUrSdYVvNFcC0QfFewuI3oEEctx",
-	"x29U8bPrrKDGtOhyWNTPnhg0un674dWnhCsxLQuY+SdADOC113yr3eZOrXe7Lc04hA82/O56swrlPl69",
-	"3rwDX7U1tGBv8ro+tNSe9u9WfL+Kj93c8BqVdb9ya1o4C+6USsNzy98qt/3NTuwPQaPcajfX2n6nY/wl",
-	"ztwz5U7VfK+72fYZdoZ9os0pYMjkDb/RleMXLSr5B5VOu1YWywEfBS3bzI0uI/xjnQ5t6p33//8DAA==",
+	"ikJScqhF9HAs2CKDrmF47IB6zxWzcmfgE9u+/B7u+4eJMia+J6faAUNYuCJgwRu04mjGSIINL/Gc/YWZ",
+	"xNT47FBllFDEY6IwZfIgPBK1r4Y7vmQr7CXQvsHMBk7WR66l4ypKd+w98pyxRUJLrQGciz4/Ag/lVBvN",
+	"blDbsu9cP3pA5+sZNH+KhwasxtioJJw7mkZIigRX8T3Qu+wpPG5PrZzysBFSyLH/jHbYyJgUMyR9l6HR",
+	"wR27m/MazcbWRnOzk9vY7IJ9KytC3miuBaIDDvYFEt2diJ+64zeq+Nl1Vgpl2uI5pGNgTwwaXb/d8OpT",
+	"wgmclqXn/BOgdPDaa77V4nan1rvdlmbWwwcbfne9WYVCLa9eb96Br9pakbA3eV0fmqFP+3crvl/Fx25u",
+	"eI3Kul+5NS3cPHdKJVC65W+V2/5mJ/aHoFFutZtrbb/TMf4S51yacqdqvtfdbPsM9cQ+0eYUMEz5ht/o",
+	"yvGL5qL8g0qnXSuL5YCPgpZt5kZ/GP6xTmQ39c77//8BAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -50,6 +50,8 @@ func testOptions(t *testing.T) admin.Options {
 		Staff:        &staffadmin.Handler{},
 		Geo:          &geoadmin.Handler{},
 		Clock:        clocktest.New(t0),
+		// 15 с по умолчанию мало медленному диску: Postgres замирал на полминуты (DROP DATABASE соседа) — ложный 500
+		RequestTimeout: time.Minute,
 	}
 }
 

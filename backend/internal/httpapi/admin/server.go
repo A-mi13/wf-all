@@ -15,6 +15,8 @@ import (
 	geoadmin "wf/backend/internal/geo/admin"
 	"wf/backend/internal/httpapi/admin/oapi"
 	identityadmin "wf/backend/internal/identity/admin"
+	matchesadmin "wf/backend/internal/matches/admin"
+	notifyadmin "wf/backend/internal/notify/admin"
 	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/audit"
@@ -49,6 +51,10 @@ type Server struct {
 	// тег teams: команды, очистка описания, переименование, архив (план teams 1, Task 10), запросы «капитан пропал» (план
 	// teams 2, Task 9) — Options.Teams; нулевой хендлер отвечает 501 на каждую операцию
 	*teamsHandler
+	// тег matches: матчи (Options.Matches); операций в контракте ещё нет (Шаг 0 плана matches 1)
+	*matchesHandler
+	// тег notify: уведомления игрока (Options.Notify); операций в контракте ещё нет (Шаг 0 плана matches 1)
+	*notifyHandler
 
 	// операции платформы; нулевые (Server{} в тестах конвейера) — 501 http.not_implemented
 	approvals ApprovalService                                    // подтверждения вдвоём
@@ -69,6 +75,8 @@ type (
 	playersHandler  = playersadmin.Handler
 	pitchesHandler  = pitchesadmin.Handler
 	teamsHandler    = teamsadmin.Handler
+	matchesHandler  = matchesadmin.Handler
+	notifyHandler   = notifyadmin.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

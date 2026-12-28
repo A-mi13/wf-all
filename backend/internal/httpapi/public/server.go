@@ -6,6 +6,8 @@ import (
 	geohttp "wf/backend/internal/geo/httpapi"
 	"wf/backend/internal/httpapi/public/oapi"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	matcheshttp "wf/backend/internal/matches/httpapi"
+	notifyhttp "wf/backend/internal/notify/httpapi"
 	pitcheshttp "wf/backend/internal/pitches/httpapi"
 	"wf/backend/internal/platform/appversion"
 	playershttp "wf/backend/internal/players/httpapi"
@@ -25,16 +27,23 @@ type Server struct {
 	pitchesHandler
 	// тег teams: команды, состав, обращения, капитанство, смена города; нулевое значение — 501 на каждую операцию
 	teamsHandler
+	// тег matches: матчи; операций в контракте ещё нет (Шаг 0 плана matches 1)
+	matchesHandler
+	// тег notify: уведомления; операций в контракте ещё нет (Шаг 0 плана matches 1)
+	notifyHandler
 	versions appversion.Reader
 }
 
-// identityHandler, playersHandler, pitchesHandler, teamsHandler — имена встроенных полей: хендлеры модулей называются одинаково (Handler), а второй
-// встроенный Handler — ошибка компиляции «duplicate field». Модуль-реализатора apitest.Owners берёт из пакета типа.
+// identityHandler, playersHandler, pitchesHandler, teamsHandler, matchesHandler, notifyHandler — имена встроенных
+// полей: хендлеры модулей называются одинаково (Handler), а второй встроенный Handler — ошибка компиляции
+// «duplicate field». Модуль-реализатора apitest.Owners берёт из пакета типа.
 type (
 	identityHandler = identityhttp.Handler
 	playersHandler  = playershttp.Handler
 	pitchesHandler  = pitcheshttp.Handler
 	teamsHandler    = teamshttp.Handler
+	matchesHandler  = matcheshttp.Handler
+	notifyHandler   = notifyhttp.Handler
 )
 
 var _ oapi.StrictServerInterface = Server{}

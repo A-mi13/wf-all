@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,7 +33,9 @@ import (
 	"wf/backend/internal/identity"
 	identityadmin "wf/backend/internal/identity/admin"
 	identityjobs "wf/backend/internal/identity/jobs"
+	matchesjobs "wf/backend/internal/matches/jobs"
 	mediajobs "wf/backend/internal/media/jobs"
+	notifyjobs "wf/backend/internal/notify/jobs"
 	pitchesmod "wf/backend/internal/pitches"
 	pitchesadmin "wf/backend/internal/pitches/admin"
 	"wf/backend/internal/platform/approvals"
@@ -598,12 +601,12 @@ func checkKeys(ctx context.Context, h *staffadmin.Handler, keysLost bool, errOut
 }
 
 // riverConfig — исполняющий клиент admin-api: обслуживание — общее с воркером (queue.ClientConfig от
-// queue.MaintenanceConfig, страж TestAdminRiverMaintenance), очередь — только staff, периодика — платформа, identity
-// media, players и teams, как у воркера (R7 плана I-2: став лидером, admin-api ставит и чистку, анонимизацию, сбросы 2FA identity — исполняет
+// queue.MaintenanceConfig, страж TestAdminRiverMaintenance), очередь — только staff, периодика — платформа, identity,
+// media, players, teams, matches и notify, как у воркера (R7 плана I-2: став лидером, admin-api ставит и чистку, анонимизацию, сбросы 2FA identity — исполняет
 // воркер; страж TestPeriodicSameInBothBinaries).
 func riverConfig(workers *river.Workers, log *slog.Logger) *river.Config {
-	return queue.ClientConfig(staffQueues(), workers, append(append(append(append(periodic.Jobs(), identityjobs.Periodic()...),
-		mediajobs.Periodic()...), playersjobs.Periodic()...), teamsjobs.Periodic()...), log)
+	return queue.ClientConfig(staffQueues(), workers, slices.Concat(periodic.Jobs(), identityjobs.Periodic(),
+		mediajobs.Periodic(), playersjobs.Periodic(), teamsjobs.Periodic(), matchesjobs.Periodic(), notifyjobs.Periodic()), log)
 }
 
 // staffQueues — очереди исполняющего клиента admin-api: только staff (у воркера её нет — TestAdminKindsQueues).

@@ -178,6 +178,44 @@ func TestReplayDoesNotRequireMail(t *testing.T) {
 	}
 }
 
+// Переигровка ставит задачу доставки: клиент только для вставки, созданный до реестра подписчиков, — тот же, что у
+// Replay (план matches 1, R26). Второй запуск дубля не ставит.
+func TestReplayInsertsDeliveries(t *testing.T) {
+	t.Parallel()
+	url := dbtest.NewURL(t)
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := db.InTx(context.Background(), pool, func(ctx context.Context, _ pgx.Tx) error {
+		_, err := events.Publish(ctx, events.Event{
+			Type: "identity.user_deleted", SchemaVersion: 1, AggregateType: "user",
+			AggregateID: id.New(), AggregateVersion: 1, Payload: map[string]string{},
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"events", "replay", "--type", "identity.user_deleted", "--subscriber", "teams.members", "--since", "2026-10-01T00:00:00Z"}
+	for _, want := range []string{"поставлено задач доставки: 1\n", "поставлено задач доставки: 0\n"} {
+		var out bytes.Buffer
+		if err := run(context.Background(), args, []string{"WORKER_DATABASE_URL=" + url}, &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != want {
+			t.Fatalf("вывод %q, ждали %q", out.String(), want)
+		}
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM river_job WHERE kind = 'events.deliver'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("задач events.deliver %d, ждали 1", n)
+	}
+}
+
 // Воркеру почта обязательна: без WORKER_MAIL_* — отказ старта до подключения к базе.
 func TestRunRequiresMail(t *testing.T) {
 	t.Parallel()
