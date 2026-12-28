@@ -478,8 +478,7 @@ CHECK: границы запаса, минимума, длин, сумм; `cance
   `invite_declined` — `invited_by`; `opponent_joined`, `opponent_left` — `team_id`; `quorum_warning` — `stage`; `updated` — `fields`;
   `challenge_*` — `challenge_id`, `to_team_id` (пусто у открытого), у `challenge_responded` ещё `team_id` ответившей.
 - Человек и сторона: `user_id` — у `requested`, `request_decided` (+ `decision`), `invited`, `invite_declined`, `spot_offered` (+ `offer_no`),
-  `participant_removed`; `side` — у `requested` и `spot_open`; `code` и `source` — у `cancelled`; `code` — у `challenge_closed`; `early`
-  у `rescheduled` — старое или новое время раньше 10:00 по поясу матча.
+  `participant_removed`; `side` — у `requested` и `spot_open`; `code` и `source` — у `cancelled`; `code` — у `challenge_closed`; `early` у `rescheduled` — старое или новое время **одновременно** раньше 10:00 по поясу матча и ближе 24 ч (одно и то же время, а не два разных: по нему `notify` будит ребёнка в 06:00).
 - Тела событий и golden-файлы — в первой задаче плана 1, вместе с контрактом: `notify` пишет подписки до кода матчей.
 
 | Слушает | Что делает |

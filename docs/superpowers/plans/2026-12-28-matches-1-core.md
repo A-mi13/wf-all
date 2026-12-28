@@ -443,7 +443,7 @@ http.not_implemented».
 | --- | --- | --- |
 | `published`, `reschedule_closed`, `started`, `finished`, `expired` | — | §9 |
 | `updated` | `fields[]`; `source: leader\|pitch_merged` | §9; `source` — R25 |
-| `rescheduled` | `urgent` (старое или новое время ближе 24 ч), `early` (старое или новое — раньше 10:00 по поясу матча) | §9 |
+| `rescheduled` | `urgent` (старое или новое время ближе 24 ч), `early` (старое или новое — **одно и то же** время раньше 10:00 по поясу матча и ближе 24 ч; тест: 20:00 сегодня → 09:00 через неделю — `urgent`, но не `early`) | §9 |
 | `confirmed` | `forced` | «Играем всё равно» — план |
 | `quorum_warning` | `stage` | §9 |
 | `cancelled` | `code`, `source` | §9 |
