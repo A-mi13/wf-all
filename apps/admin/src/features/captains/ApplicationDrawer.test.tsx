@@ -227,6 +227,9 @@ describe('карточка', () => {
     renderApp(PATH, { me: meCaptains });
     const d = await drawer();
     expect(await within(d).findByText('Причина: Не удалось связаться')).toBeInTheDocument();
+    // подсказка времени — <div>: внутри <p> разметка неверна (React: «<div> cannot be a descendant of <p>»)
+    expect(within(d).getByText(/^Отклонена · Ольга В\./)).toBeInTheDocument();
+    expect(d.querySelectorAll('p div')).toHaveLength(0);
     expect(within(d).queryByRole('button', { name: 'Одобрить' })).toBeNull();
     expect(within(d).queryByRole('button', { name: 'Отклонить' })).toBeNull();
   });

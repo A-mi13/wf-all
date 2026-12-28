@@ -350,13 +350,13 @@ function Decision({ app }: { app: Application }) {
     <section className={styles.block}>
       <h3 className={styles.heading}>{t('card.decision')}</h3>
       {app.decided_at ? (
-        <p className={styles.text}>
+        <div className={styles.text}>
           {t.rich('card.decided', {
             result: r.text,
             who,
             time: () => <RelativeTime value={app.decided_at ?? app.created_at} />,
           })}
-        </p>
+        </div>
       ) : (
         <StatusChip tone={r.tone}>{r.text}</StatusChip>
       )}

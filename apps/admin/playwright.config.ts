@@ -129,6 +129,8 @@ if (identity) specs[identity].push('identity-api.spec.ts', 'captaincy.spec.ts');
 // локально сценарий пропускается, при CI=true падает — photoScenario в e2e/env.ts).
 const pitches = pitchesProject(projects);
 if (pitches) specs[pitches].push('pitches.spec.ts');
+// Капитанство команд (teams.spec.ts, план teams 2) — там же: игроки, заявки и запросы капитанства в общей базе.
+if (pitches) specs[pitches].push('teams.spec.ts');
 
 export default defineConfig({
   testDir: './e2e',

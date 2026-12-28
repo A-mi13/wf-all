@@ -142,6 +142,17 @@ export const KEYS = [
   'pitches.reason.code',
   'pitches.take_down_codes.not_this_pitch',
   'pitches.toasts.photo_taken_down',
+  // капитанство команд (teams.spec.ts): пометка заявки, запрос «капитан пропал» — вкладка и карточка команды
+  'captains.table.handover',
+  'captains.card.handover',
+  'teams.sections.claims',
+  'teams.claims.table.label',
+  'teams.claims.basis.team_paused',
+  'teams.claims.block.title',
+  'teams.claims.block.approve',
+  'teams.claims.approve.title',
+  'teams.claims.approve.submit',
+  'teams.claims.toasts.approved',
 ] as const;
 
 export type Key = (typeof KEYS)[number];
