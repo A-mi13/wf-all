@@ -265,7 +265,7 @@ func closeTransfer(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, st teamsd
 		}
 	}
 	_, err = events.Publish(ctx, TransferDecided(TeamRef{ID: st.ID, CityID: st.CityID, Version: st.Version}, tr.ID,
-		got, nil))
+		got.FromUserID, got.ToUserID, got.Status, nil))
 	return err
 }
 
@@ -394,7 +394,7 @@ func (a *App) acceptLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, s
 				return fmt.Errorf("teams: передача ждёт допуска: %w", err)
 			}
 			_, err := events.Publish(ctx, TransferDecided(TeamRef{ID: st.ID, CityID: st.CityID, Version: st.Version},
-				tr.ID, TransferAwaiting, nil))
+				tr.ID, tr.FromUserID, tr.ToUserID, TransferAwaiting, nil))
 			return err
 		}
 	}

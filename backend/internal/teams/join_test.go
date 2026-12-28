@@ -377,7 +377,7 @@ func TestJoinBranches(t *testing.T) {
 	wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
 
 	invited := e.player(t, "jb_inv")
-	inv := e.invitation(t, teamID, invited, capID, time.Time{})
+	inv := e.invitation(t, teamID, invited, member, time.Time{})
 	_, err = s.AcceptInvitation(ctx, member, inv)
 	wantCode(t, err, http.StatusNotFound, teams.CodeNotFound)
 	_, err = s.AcceptRequest(ctx, capID, inv)
@@ -409,6 +409,7 @@ func TestJoinBranches(t *testing.T) {
 	e.declined(t, t2, late, cap2, "request", testNow.Add(-time.Hour))
 	_, err = s.JoinByInvite(ctx, late, e.linkCode(t, t2, cap2, "request", time.Time{}), nil)
 	wantCode(t, err, http.StatusConflict, teams.CodeRequestCooldown)
+	teamstest.WantRecipients(t, e.owner, "teams.invitation_decided accepted")
 }
 
 // Вступление по ссылке direct при своей открытой заявке (ревью I1): заявка закрывается accepted (join_decided), иначе

@@ -43,7 +43,7 @@ UPDATE captaincy_transfers
                          ELSE $1::timestamptz END,
        expires_at = NULL
  WHERE id = $3
-RETURNING status::text
+RETURNING status::text AS status, from_user_id, to_user_id
 `
 
 type CloseTransferParams struct {
@@ -52,13 +52,19 @@ type CloseTransferParams struct {
 	ID     uuid.UUID
 }
 
+type CloseTransferRow struct {
+	Status     string
+	FromUserID uuid.UUID
+	ToUserID   uuid.UUID
+}
+
 // решение по открытой передаче (accepted, declined, cancelled): срок снимается, decided_at = now; просроченная pending
-// при закрытии системой — expired со сроком решения
-func (q *Queries) CloseTransfer(ctx context.Context, arg CloseTransferParams) (string, error) {
+// при закрытии системой — expired со сроком решения; участники — получатели события решения
+func (q *Queries) CloseTransfer(ctx context.Context, arg CloseTransferParams) (CloseTransferRow, error) {
 	row := q.db.QueryRow(ctx, closeTransfer, arg.Now, arg.Status, arg.ID)
-	var status string
-	err := row.Scan(&status)
-	return status, err
+	var i CloseTransferRow
+	err := row.Scan(&i.Status, &i.FromUserID, &i.ToUserID)
+	return i, err
 }
 
 const expireStaleTransfer = `-- name: ExpireStaleTransfer :exec
@@ -483,10 +489,11 @@ func (q *Queries) TransferRef(ctx context.Context, id uuid.UUID) (TransferRefRow
 	return i, err
 }
 
-const withdrawClaim = `-- name: WithdrawClaim :exec
+const withdrawClaim = `-- name: WithdrawClaim :one
 UPDATE team_captaincy_claims
    SET status = 'withdrawn', close_reason = $1::text, decided_at = $2::timestamptz
  WHERE id = $3
+RETURNING claimant_id
 `
 
 type WithdrawClaimParams struct {
@@ -496,8 +503,10 @@ type WithdrawClaimParams struct {
 }
 
 // система закрывает запрос: withdrawn с причиной (captain_changed, left_team, team_archived, team_abandoned,
-// account_deleted)
-func (q *Queries) WithdrawClaim(ctx context.Context, arg WithdrawClaimParams) error {
-	_, err := q.db.Exec(ctx, withdrawClaim, arg.CloseReason, arg.Now, arg.ID)
-	return err
+// account_deleted); заявитель — получатель события решения
+func (q *Queries) WithdrawClaim(ctx context.Context, arg WithdrawClaimParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, withdrawClaim, arg.CloseReason, arg.Now, arg.ID)
+	var claimant_id uuid.UUID
+	err := row.Scan(&claimant_id)
+	return claimant_id, err
 }

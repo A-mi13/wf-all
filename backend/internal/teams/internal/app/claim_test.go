@@ -297,6 +297,7 @@ func TestWithdrawClaim(t *testing.T) {
 		WHERE id = $1 AND close_reason IS NULL`, c.ID) != 1 {
 		t.Fatalf("события %v", evs)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.claim_decided withdrawn")
 }
 
 // TestWithdrawClaimVsDisband — §3.16: отзыв запроса и роспуск в обоих порядках очереди на замок команды. Порядок

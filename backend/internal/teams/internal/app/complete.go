@@ -79,7 +79,7 @@ func completeTransferLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, 
 		}
 	}
 	if tr.ID != uuid.Nil {
-		if _, err := events.Publish(ctx, TransferDecided(ref, tr.ID, TransferAccepted, nil)); err != nil {
+		if _, err := events.Publish(ctx, TransferDecided(ref, tr.ID, tr.FromUserID, tr.ToUserID, TransferAccepted, nil)); err != nil {
 			return err
 		}
 	}
@@ -109,10 +109,11 @@ func withdrawClaims(ctx context.Context, q *teamsdb.Queries, ref TeamRef, ids []
 	now time.Time,
 ) error {
 	for _, cid := range ids {
-		if err := q.WithdrawClaim(ctx, teamsdb.WithdrawClaimParams{CloseReason: reason, Now: now, ID: cid}); err != nil {
+		claimant, err := q.WithdrawClaim(ctx, teamsdb.WithdrawClaimParams{CloseReason: reason, Now: now, ID: cid})
+		if err != nil {
 			return fmt.Errorf("teams: закрытие запроса: %w", err)
 		}
-		if _, err := events.Publish(ctx, ClaimDecided(ref, cid, ClaimWithdrawn, &reason)); err != nil {
+		if _, err := events.Publish(ctx, ClaimDecided(ref, cid, claimant, ClaimWithdrawn, &reason)); err != nil {
 			return err
 		}
 	}

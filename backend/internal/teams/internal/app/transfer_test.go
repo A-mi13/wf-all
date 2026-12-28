@@ -216,6 +216,7 @@ func TestTransferAcceptWithPermit(t *testing.T) {
 			t.Fatalf("событий %s: %d", typ, n)
 		}
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided accepted")
 }
 
 // TestTransferAcceptWithoutPermit — Р42, R10: допуска нет — awaiting_permit, заявка identity в городе команды (игрок
@@ -256,6 +257,7 @@ func TestTransferAcceptWithoutPermit(t *testing.T) {
 		AND payload->>'status' = 'awaiting_permit'`); n != 1 {
 		t.Fatal("нет transfer_decided {awaiting_permit}")
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided awaiting_permit")
 }
 
 // TestTransferAcceptIneligible — R10, Р54: 15 лет при min_signup_age 16 — too_young, передача pending, заявки нет;
@@ -498,6 +500,7 @@ func TestTransferCancelAwaiting(t *testing.T) {
 	if got, err := e.a.DeclineTransfer(ctx, other, tr2.ID); err != nil || got.Status != TransferDeclined {
 		t.Fatalf("отказ: %+v %v", got, err)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided cancelled", "teams.transfer_decided declined")
 }
 
 // TestTransferClosedByLeave — R12: принимающий вышел — передача cancelled, его запрос — withdrawn/left_team; удалён
@@ -537,6 +540,7 @@ func TestTransferClosedByLeave(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM captain_applications WHERE user_id = $1 AND status = 'withdrawn'`, r); n != 1 {
 		t.Fatal("заявка передачи не отозвана")
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided cancelled", "teams.claim_decided withdrawn")
 }
 
 // TestDisbandClosesCaptaincy — R12: роспуск с awaiting_permit и открытым запросом — cancelled, пометка снята, запрос
@@ -578,6 +582,7 @@ func TestDisbandClosesCaptaincy(t *testing.T) {
 		AND close_reason = 'team_archived'`, claim); n != 1 {
 		t.Fatal("запрос не закрыт роспуском")
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided cancelled", "teams.claim_decided withdrawn")
 }
 
 // TestCaptaincyVisibility — getTeamCaptaincy: член — открытые передача и запрос; посторонний — ErrForbiddenRole;

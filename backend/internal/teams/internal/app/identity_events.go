@@ -174,9 +174,9 @@ func resolveAwaitingLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, s
 ) error {
 	switch decision {
 	case applicationRejected:
-		return finishTransfer(ctx, q, st, tr.ID, TransferRejected, "", now)
+		return finishTransfer(ctx, q, st, tr, TransferRejected, "", now)
 	case applicationWithdrawn:
-		return finishTransfer(ctx, q, st, tr.ID, TransferFailed, FailureApplicationWithdrawn, now)
+		return finishTransfer(ctx, q, st, tr, TransferFailed, FailureApplicationWithdrawn, now)
 	case applicationApproved:
 	default:
 		return fmt.Errorf("teams: неизвестное решение по заявке %q", decision)
@@ -186,7 +186,7 @@ func resolveAwaitingLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, s
 		return err
 	}
 	if len(reasons) > 0 {
-		return finishTransfer(ctx, q, st, tr.ID, TransferFailed, reasons[0], now)
+		return finishTransfer(ctx, q, st, tr, TransferFailed, reasons[0], now)
 	}
 	if _, err := tx.Exec(ctx, "SAVEPOINT teams_complete_transfer"); err != nil {
 		return fmt.Errorf("teams: точка сохранения: %w", err)
@@ -196,7 +196,7 @@ func resolveAwaitingLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, s
 		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT teams_complete_transfer"); err != nil {
 			return fmt.Errorf("teams: откат к точке сохранения: %w", err)
 		}
-		return finishTransfer(ctx, q, st, tr.ID, TransferFailed, domain.CandidacyCaptainElsewhere, now)
+		return finishTransfer(ctx, q, st, tr, TransferFailed, domain.CandidacyCaptainElsewhere, now)
 	}
 	if err != nil {
 		return err
@@ -208,22 +208,22 @@ func resolveAwaitingLocked(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, s
 }
 
 // finishTransfer — передача, ждавшая допуска, закрыта системой: rejected или failed с кодом; teams.transfer_decided.
-func finishTransfer(ctx context.Context, q *teamsdb.Queries, st teamsdb.TeamStateRow, trID uuid.UUID, status,
-	failureCode string, now time.Time,
+func finishTransfer(ctx context.Context, q *teamsdb.Queries, st teamsdb.TeamStateRow, tr teamsdb.CaptaincyTransfer,
+	status, failureCode string, now time.Time,
 ) error {
 	var code *string
 	if status == TransferFailed {
 		code = &failureCode
 		if err := q.FailTransfer(ctx, teamsdb.FailTransferParams{FailureCode: failureCode, Now: now,
-			ID: trID}); err != nil {
+			ID: tr.ID}); err != nil {
 			return fmt.Errorf("teams: передача не состоялась: %w", err)
 		}
 	} else if _, err := q.CloseTransfer(ctx, teamsdb.CloseTransferParams{Status: status, Now: now,
-		ID: trID}); err != nil {
+		ID: tr.ID}); err != nil {
 		return fmt.Errorf("teams: передача закрыта: %w", err)
 	}
-	_, err := events.Publish(ctx, TransferDecided(TeamRef{ID: st.ID, CityID: st.CityID, Version: st.Version}, trID,
-		status, code))
+	_, err := events.Publish(ctx, TransferDecided(TeamRef{ID: st.ID, CityID: st.CityID, Version: st.Version}, tr.ID,
+		tr.FromUserID, tr.ToUserID, status, code))
 	return err
 }
 

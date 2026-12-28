@@ -110,12 +110,13 @@ type InvitedPayload struct {
 	InvitedBy    uuid.UUID `json:"invited_by"`
 }
 
-// InvitationDecidedPayload — teams.invitation_decided: решение по приглашению.
+// InvitationDecidedPayload — teams.invitation_decided: решение по приглашению; invited_by — кто пригласил (null — нет).
 type InvitationDecidedPayload struct {
-	TeamID       uuid.UUID `json:"team_id"`
-	InvitationID uuid.UUID `json:"invitation_id"`
-	UserID       uuid.UUID `json:"user_id"`
-	Decision     string    `json:"decision"`
+	TeamID       uuid.UUID  `json:"team_id"`
+	InvitationID uuid.UUID  `json:"invitation_id"`
+	UserID       uuid.UUID  `json:"user_id"`
+	InvitedBy    *uuid.UUID `json:"invited_by"`
+	Decision     string     `json:"decision"`
 }
 
 // JoinRequested — игрок подал заявку.
@@ -141,10 +142,10 @@ func Invited(r TeamRef, invitationID, userID, invitedBy uuid.UUID) events.Event 
 		InvitedPayload{TeamID: r.ID, InvitationID: invitationID, UserID: userID, InvitedBy: invitedBy})
 }
 
-// InvitationDecided — приглашение принято, отклонено или отменено.
-func InvitationDecided(r TeamRef, invitationID, userID uuid.UUID, decision string) events.Event {
-	return teamEvent(EventInvDecided, r,
-		InvitationDecidedPayload{TeamID: r.ID, InvitationID: invitationID, UserID: userID, Decision: decision})
+// InvitationDecided — приглашение принято, отклонено, отменено или истекло; invitedBy копируется.
+func InvitationDecided(r TeamRef, invitationID, userID uuid.UUID, invitedBy *uuid.UUID, decision string) events.Event {
+	return teamEvent(EventInvDecided, r, InvitationDecidedPayload{TeamID: r.ID, InvitationID: invitationID,
+		UserID: userID, InvitedBy: cloneID(invitedBy), Decision: decision})
 }
 
 // TeamRef — агрегат team: id команды, город и версия команды после изменения.
@@ -322,20 +323,23 @@ type TransferStartedPayload struct {
 	Source     string    `json:"source"`
 }
 
-// TransferDecidedPayload — teams.transfer_decided: новый статус передачи и код неудачи (только у failed).
+// TransferDecidedPayload — teams.transfer_decided: участники передачи, её новый статус и код неудачи (только у failed).
 type TransferDecidedPayload struct {
 	TeamID      uuid.UUID `json:"team_id"`
 	CityID      uuid.UUID `json:"city_id"`
 	TransferID  uuid.UUID `json:"transfer_id"`
+	FromUserID  uuid.UUID `json:"from_user_id"`
+	ToUserID    uuid.UUID `json:"to_user_id"`
 	Status      string    `json:"status"`
 	FailureCode *string   `json:"failure_code"`
 }
 
-// ClaimDecidedPayload — teams.claim_decided: новый статус запроса и причина закрытия системой (иначе null).
+// ClaimDecidedPayload — teams.claim_decided: заявитель, новый статус запроса и причина закрытия системой (иначе null).
 type ClaimDecidedPayload struct {
 	TeamID      uuid.UUID `json:"team_id"`
 	CityID      uuid.UUID `json:"city_id"`
 	ClaimID     uuid.UUID `json:"claim_id"`
+	ClaimantID  uuid.UUID `json:"claimant_id"`
 	Status      string    `json:"status"`
 	CloseReason *string   `json:"close_reason"`
 }
@@ -352,16 +356,16 @@ func TransferStarted(r TeamRef, transferID, from, to uuid.UUID, source string) e
 		TransferID: transferID, From: from, To: to, Source: source})
 }
 
-// TransferDecided — передача сменила статус; failureCode копируется.
-func TransferDecided(r TeamRef, transferID uuid.UUID, status string, failureCode *string) events.Event {
+// TransferDecided — передача от from к to сменила статус; failureCode копируется.
+func TransferDecided(r TeamRef, transferID, from, to uuid.UUID, status string, failureCode *string) events.Event {
 	return teamEvent(EventTransferDecided, r, TransferDecidedPayload{TeamID: r.ID, CityID: r.CityID,
-		TransferID: transferID, Status: status, FailureCode: cloneStr(failureCode)})
+		TransferID: transferID, FromUserID: from, ToUserID: to, Status: status, FailureCode: cloneStr(failureCode)})
 }
 
-// ClaimDecided — запрос «капитан пропал» решён или закрыт; closeReason копируется.
-func ClaimDecided(r TeamRef, claimID uuid.UUID, status string, closeReason *string) events.Event {
+// ClaimDecided — запрос «капитан пропал» заявителя claimantID решён или закрыт; closeReason копируется.
+func ClaimDecided(r TeamRef, claimID, claimantID uuid.UUID, status string, closeReason *string) events.Event {
 	return teamEvent(EventClaimDecided, r, ClaimDecidedPayload{TeamID: r.ID, CityID: r.CityID, ClaimID: claimID,
-		Status: status, CloseReason: cloneStr(closeReason)})
+		ClaimantID: claimantID, Status: status, CloseReason: cloneStr(closeReason)})
 }
 
 func cloneStr(p *string) *string {

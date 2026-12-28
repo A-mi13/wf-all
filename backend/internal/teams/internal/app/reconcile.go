@@ -103,7 +103,7 @@ func reconcileTeam(ctx context.Context, tx pgx.Tx, teamID uuid.UUID, now time.Ti
 	for _, r := range reqs {
 		ev := JoinDecided(ref, r.ID, r.UserID, DecisionExpired, nil)
 		if r.Kind == kindInvite {
-			ev = InvitationDecided(ref, r.ID, r.UserID, DecisionExpired)
+			ev = InvitationDecided(ref, r.ID, r.UserID, r.InvitedBy, DecisionExpired)
 		}
 		if _, err := events.Publish(ctx, ev); err != nil {
 			return res, err
@@ -113,8 +113,9 @@ func reconcileTeam(ctx context.Context, tx pgx.Tx, teamID uuid.UUID, now time.Ti
 	if err != nil {
 		return res, fmt.Errorf("teams: истечение передачи: %w", err)
 	}
-	for _, trID := range trs {
-		if _, err := events.Publish(ctx, TransferDecided(ref, trID, TransferExpired, nil)); err != nil {
+	for _, tr := range trs {
+		if _, err := events.Publish(ctx, TransferDecided(ref, tr.ID, tr.FromUserID, tr.ToUserID, TransferExpired,
+			nil)); err != nil {
 			return res, err
 		}
 	}

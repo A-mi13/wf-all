@@ -227,7 +227,7 @@ func (a *App) WithdrawClaim(ctx context.Context, userID, claimID uuid.UUID) (Cla
 			return fmt.Errorf("teams: отзыв запроса: %w", err)
 		}
 		if _, err := events.Publish(ctx, ClaimDecided(TeamRef{ID: st.ID, CityID: st.CityID, Version: st.Version},
-			claimID, ClaimWithdrawn, nil)); err != nil {
+			claimID, c.ClaimantID, ClaimWithdrawn, nil)); err != nil {
 			return err
 		}
 		out, err = readClaim(ctx, q, claimID)

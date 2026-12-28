@@ -314,6 +314,23 @@ func TestRecomputeAbandoned(t *testing.T) {
 	}
 	e.exec(`UPDATE users SET status = 'deleted', deleted_at = now() WHERE id = $1`, gone3)
 	e.step(t3, domain.StatusArchived, "", "teams.disbanded", "teams.member_left", "teams.member_left")
+
+	// открытые передача и запрос брошенной команды закрывает система: в событиях — их участники
+	gone4, hidden4 := e.user("ab_cap4", true), e.user("ab_hid4", false)
+	t4 := e.team(teamstest.Team{CaptainID: gone4})
+	e.member(t4, hidden4)
+	if err := teamstest.SetStatus(ctx, e.owner, hidden4, "pending_deletion"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := teamstest.SeedTransfer(ctx, e.owner, t4, gone4, hidden4, "pending", statusNow.Add(time.Hour), uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := teamstest.SeedClaim(ctx, e.owner, t4, hidden4); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE users SET status = 'deleted', deleted_at = now() WHERE id = $1`, gone4)
+	e.recompute(t4)
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided cancelled", "teams.claim_decided withdrawn")
 }
 
 // TestCandidacy — факты кандидата из базы (Р53): капитан приостановленной captain_permit_revoked команды того же

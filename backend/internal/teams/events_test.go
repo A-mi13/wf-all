@@ -43,14 +43,14 @@ func allEvents() map[string]events.Event {
 		"join_requested":     teams.JoinRequested(evRef, evReq, evUser, teams.SourceLink),
 		"join_decided":       teams.JoinDecided(evRef, evReq, evUser, teams.DecisionDeclined, ptr("not_a_fit")),
 		"invited":            teams.Invited(evRef, evReq, evUser, evOther),
-		"invitation_decided": teams.InvitationDecided(evRef, evReq, evUser, teams.DecisionAccepted),
+		"invitation_decided": teams.InvitationDecided(evRef, evReq, evUser, &evOther, teams.DecisionAccepted),
 		// капитанство (план 2, R13)
 		"paused":           teams.Paused(evRef, "captain_away"),
 		"resumed":          teams.Resumed(evRef),
 		"captain_changed":  teams.CaptainChanged(evRef, evUser, evOther, teams.ViaTransfer),
 		"transfer_started": teams.TransferStarted(evRef, evReq, evUser, evOther, "captain"),
-		"transfer_decided": teams.TransferDecided(evRef, evReq, "failed", ptr("captain_elsewhere_in_city")),
-		"claim_decided":    teams.ClaimDecided(evRef, evReq, "withdrawn", ptr("captain_changed")),
+		"transfer_decided": teams.TransferDecided(evRef, evReq, evUser, evOther, "failed", ptr("captain_elsewhere_in_city")),
+		"claim_decided":    teams.ClaimDecided(evRef, evReq, evUser, "withdrawn", ptr("captain_changed")),
 		// «капитан пропал» (Task 7): основание без дня активности капитана (Р59)
 		"captaincy_claimed": teams.CaptaincyClaimed(evRef, evReq, evUser, "captain_inactive"),
 	}
@@ -157,5 +157,20 @@ func TestEventPayloadsNoPII(t *testing.T) {
 	from = evOther
 	if p := v.Payload.(teams.ViceChangedPayload); *p.From != evUser || p.To != nil {
 		t.Errorf("payload делит указатель с вызывающим: %+v", p)
+	}
+}
+
+// Позвавшего нет — invited_by: null, а не пропуск ключа; id позвавшего копируется.
+func TestInvitationDecidedInvitedBy(t *testing.T) {
+	t.Parallel()
+	raw, err := json.Marshal(teams.InvitationDecided(evRef, evReq, evUser, nil, teams.DecisionDeclined).Payload)
+	if err != nil || !strings.Contains(string(raw), `"invited_by":null`) {
+		t.Fatalf("без позвавшего: %s %v", raw, err)
+	}
+	by := evOther
+	e := teams.InvitationDecided(evRef, evReq, evUser, &by, teams.DecisionDeclined)
+	by = evTeam
+	if p := e.Payload.(teams.InvitationDecidedPayload); p.InvitedBy == nil || *p.InvitedBy != evOther {
+		t.Fatalf("invited_by: %v", p.InvitedBy)
 	}
 }

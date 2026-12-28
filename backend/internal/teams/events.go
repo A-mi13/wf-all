@@ -108,9 +108,9 @@ func Invited(r TeamRef, invitationID, userID, invitedBy uuid.UUID) events.Event 
 	return app.Invited(r, invitationID, userID, invitedBy)
 }
 
-// InvitationDecided — teams.invitation_decided {team_id, invitation_id, user_id, decision}.
-func InvitationDecided(r TeamRef, invitationID, userID uuid.UUID, decision string) events.Event {
-	return app.InvitationDecided(r, invitationID, userID, decision)
+// InvitationDecided — teams.invitation_decided {team_id, invitation_id, user_id, invited_by, decision}.
+func InvitationDecided(r TeamRef, invitationID, userID uuid.UUID, invitedBy *uuid.UUID, decision string) events.Event {
+	return app.InvitationDecided(r, invitationID, userID, invitedBy, decision)
 }
 
 // Капитанство (план 2, R13): пауза и её снятие, причины авто-архива брошенной команды.
@@ -164,14 +164,15 @@ func TransferStarted(r TeamRef, transferID, from, to uuid.UUID, source string) e
 	return app.TransferStarted(r, transferID, from, to, source)
 }
 
-// TransferDecided — teams.transfer_decided {team_id, city_id, transfer_id, status, failure_code}.
-func TransferDecided(r TeamRef, transferID uuid.UUID, status string, failureCode *string) events.Event {
-	return app.TransferDecided(r, transferID, status, failureCode)
+// TransferDecided — teams.transfer_decided {team_id, city_id, transfer_id, from_user_id, to_user_id, status,
+// failure_code}.
+func TransferDecided(r TeamRef, transferID, from, to uuid.UUID, status string, failureCode *string) events.Event {
+	return app.TransferDecided(r, transferID, from, to, status, failureCode)
 }
 
-// ClaimDecided — teams.claim_decided {team_id, city_id, claim_id, status, close_reason}.
-func ClaimDecided(r TeamRef, claimID uuid.UUID, status string, closeReason *string) events.Event {
-	return app.ClaimDecided(r, claimID, status, closeReason)
+// ClaimDecided — teams.claim_decided {team_id, city_id, claim_id, claimant_id, status, close_reason}.
+func ClaimDecided(r TeamRef, claimID, claimantID uuid.UUID, status string, closeReason *string) events.Event {
+	return app.ClaimDecided(r, claimID, claimantID, status, closeReason)
 }
 
 // CaptaincyClaimed — teams.captaincy_claimed {team_id, city_id, claim_id, claimant_id, basis}.

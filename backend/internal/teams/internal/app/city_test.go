@@ -265,6 +265,7 @@ func TestChangeCityChoices(t *testing.T) {
 	if tm, err := e.a.Get(ctx, e.user("cc_x", false), t3, ""); err != nil || !tm.Captain.Hidden {
 		t.Errorf("новый капитан без согласия виден постороннему: %+v %v", tm.Captain, err)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided cancelled", "teams.claim_decided withdrawn")
 }
 
 // TestChangeCityAtomic — Review Focus 4: отказ на любом шаге — ни строки (snapshot), в том числе пауза второй команды

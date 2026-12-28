@@ -205,7 +205,7 @@ func (a *Admin) ApproveClaim(ctx context.Context, st *auth.Staff, claimID uuid.U
 			return fmt.Errorf("teams: одобрение запроса: %w", err)
 		}
 		ref := TeamRef{ID: ts.ID, CityID: ts.CityID, Version: ts.Version}
-		if _, err := events.Publish(ctx, ClaimDecided(ref, c.ID, ClaimApproved, nil)); err != nil {
+		if _, err := events.Publish(ctx, ClaimDecided(ref, c.ID, c.ClaimantID, ClaimApproved, nil)); err != nil {
 			return err
 		}
 		if _, err := events.Publish(ctx, TransferStarted(ref, trID, ts.CaptainID, c.ClaimantID,
@@ -235,7 +235,7 @@ func (a *Admin) RejectClaim(ctx context.Context, st *auth.Staff, claimID uuid.UU
 			return fmt.Errorf("teams: отказ по запросу: %w", err)
 		}
 		if _, err := events.Publish(ctx, ClaimDecided(TeamRef{ID: ts.ID, CityID: ts.CityID, Version: ts.Version}, c.ID,
-			ClaimRejected, nil)); err != nil {
+			c.ClaimantID, ClaimRejected, nil)); err != nil {
 			return err
 		}
 		return audit.Write(ctx, entry(ctx, st, ActionClaimRejected, ts.ID, ts.CityID, nil,

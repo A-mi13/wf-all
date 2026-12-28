@@ -84,6 +84,7 @@ func TestCompleteTransferLocked(t *testing.T) {
 			t.Errorf("%s: %d", c.what, n)
 		}
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided accepted", "teams.claim_decided withdrawn")
 }
 
 // TestCompleteTransferDeletedCaptainAPI — передача от удалённого капитана, принятая под ролью api (у api нет DELETE на
@@ -122,6 +123,7 @@ func TestCompleteTransferDeletedCaptainAPI(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM team_captain_consents WHERE team_id = $1 AND user_id = $2`, tid, gone); n != 1 {
 		t.Fatalf("строк журнала удалённого %d, ждали 1", n)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided accepted")
 }
 
 // TestAccountDeletedClosesCaptaincy — R12, подписчик user_deleted (роль worker): открытая передача к удалённому —
@@ -163,4 +165,5 @@ func TestAccountDeletedClosesCaptaincy(t *testing.T) {
 		AND close_reason = 'account_deleted'`, claim); n != 1 {
 		t.Fatal("запрос удалённого не отозван")
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided cancelled", "teams.claim_decided withdrawn")
 }

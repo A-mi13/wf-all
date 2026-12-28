@@ -48,7 +48,7 @@ UPDATE captaincy_transfers
 
 -- name: CloseTransfer :one
 -- решение по открытой передаче (accepted, declined, cancelled): срок снимается, decided_at = now; просроченная pending
--- при закрытии системой — expired со сроком решения
+-- при закрытии системой — expired со сроком решения; участники — получатели события решения
 UPDATE captaincy_transfers
    SET status     = CASE WHEN status = 'pending' AND expires_at <= sqlc.arg(now)::timestamptz THEN 'expired'
                          ELSE sqlc.arg(status)::text END::team_transfer_status,
@@ -56,7 +56,7 @@ UPDATE captaincy_transfers
                          ELSE sqlc.arg(now)::timestamptz END,
        expires_at = NULL
  WHERE id = @id
-RETURNING status::text;
+RETURNING status::text AS status, from_user_id, to_user_id;
 
 -- name: OpenTransfersTo :many
 -- открытые передачи команды к игроку под замком (R12: уход, удаление аккаунта)
@@ -110,12 +110,13 @@ SELECT id
  WHERE team_id = @team_id AND status = 'pending'
    FOR UPDATE;
 
--- name: WithdrawClaim :exec
+-- name: WithdrawClaim :one
 -- система закрывает запрос: withdrawn с причиной (captain_changed, left_team, team_archived, team_abandoned,
--- account_deleted)
+-- account_deleted); заявитель — получатель события решения
 UPDATE team_captaincy_claims
    SET status = 'withdrawn', close_reason = @close_reason::text, decided_at = sqlc.arg(now)::timestamptz
- WHERE id = @id;
+ WHERE id = @id
+RETURNING claimant_id;
 
 -- name: SetCaptain :one
 -- новый капитан (R11): «пропал» снимается — и пауза captain_away вместе с ним (CHECK teams_away); итоговый статус по

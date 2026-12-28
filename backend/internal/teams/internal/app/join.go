@@ -289,16 +289,17 @@ func (a *App) acceptOpen(ctx context.Context, tx pgx.Tx, q *teamsdb.Queries, tea
 func decide(ctx context.Context, q *teamsdb.Queries, teamID uuid.UUID, st teamsdb.TeamStateRow, reqID, userID,
 	decidedBy uuid.UUID, kind, decision string, reason *string, now time.Time,
 ) error {
-	if err := q.DecideRequest(ctx, teamsdb.DecideRequestParams{Status: decision, DecidedBy: &decidedBy, Now: now,
-		DeclineReason: reason, ID: reqID}); err != nil {
+	invitedBy, err := q.DecideRequest(ctx, teamsdb.DecideRequestParams{Status: decision, DecidedBy: &decidedBy, Now: now,
+		DeclineReason: reason, ID: reqID})
+	if err != nil {
 		return fmt.Errorf("teams: решение по обращению: %w", err)
 	}
 	ref := TeamRef{ID: teamID, CityID: st.CityID, Version: st.Version}
 	ev := JoinDecided(ref, reqID, userID, decision, reason)
 	if kind == kindInvite {
-		ev = InvitationDecided(ref, reqID, userID, decision)
+		ev = InvitationDecided(ref, reqID, userID, invitedBy, decision)
 	}
-	_, err := events.Publish(ctx, ev)
+	_, err = events.Publish(ctx, ev)
 	return err
 }
 

@@ -43,14 +43,14 @@ SELECT id FROM teams WHERE status <> 'archived' AND id > @after ORDER BY id LIMI
 UPDATE team_join_requests
    SET status = 'expired', decided_at = expires_at
  WHERE team_id = @team_id AND status = 'pending' AND expires_at <= sqlc.arg(now)::timestamptz
-RETURNING id, user_id, kind::text AS kind;
+RETURNING id, user_id, kind::text AS kind, invited_by;
 
 -- name: ExpireTeamTransfers :many
 -- просроченная открытая передача команды — expired, decided_at = срок (R23)
 UPDATE captaincy_transfers
    SET status = 'expired', decided_at = expires_at, expires_at = NULL
  WHERE team_id = @team_id AND status = 'pending' AND expires_at <= sqlc.arg(now)::timestamptz
-RETURNING id;
+RETURNING id, from_user_id, to_user_id;
 
 -- name: AwaitingDecidedOfTeam :many
 -- передачи команды, ждущие допуска, чья заявка identity уже не pending (событие потеряно — ревью плана I8), под замком

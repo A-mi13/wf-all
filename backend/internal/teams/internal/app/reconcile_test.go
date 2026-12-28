@@ -214,6 +214,7 @@ func TestReconcile(t *testing.T) {
 	if got := e.teamState(brokenTeam); got != "paused/captain_deleted" {
 		t.Fatalf("сломанная команда после снятия CHECK: %s", got)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.transfer_decided expired", "teams.transfer_decided accepted", "teams.transfer_decided rejected", "teams.transfer_decided failed", "teams.invitation_decided expired")
 }
 
 // TestReconcileCanceled — отмена ctx посреди сверки (команда под чужим замком) — ошибка наружу (River повторит), а не

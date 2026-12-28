@@ -381,6 +381,7 @@ func TestAdminApproveClaim(t *testing.T) {
 			AND leave_reason = 'account_deleted'`, t3, cap3); n != 2 {
 		t.Fatalf("смена капитана от удалённого: %d", n)
 	}
+	teamstest.WantRecipients(t, e.owner, "teams.claim_decided approved", "teams.transfer_decided accepted")
 }
 
 // TestAdminRejectClaim — код вне перечисления — ErrBadRejectReason без записи; отказ — rejected с reject_reason и
@@ -413,6 +414,7 @@ func TestAdminRejectClaim(t *testing.T) {
 	}
 	_, err = e.adm.RejectClaim(ctx, mod, c, "other")
 	wantErr(t, err, ErrRequestClosed)
+	teamstest.WantRecipients(t, e.owner, "teams.claim_decided rejected")
 }
 
 // TestClaimThenTransferFlow — R8, Р52: запрос с выбором о нике → одобрение → заявитель принимает передачу без тела
@@ -523,6 +525,11 @@ func TestApproveClaimVsArchive(t *testing.T) {
 				tid); n != 0 {
 				t.Fatal("передача пережила архив")
 			}
+			want := []string{"teams.claim_decided withdrawn"}
+			if approveFirst {
+				want = []string{"teams.claim_decided approved", "teams.transfer_decided cancelled"}
+			}
+			teamstest.WantRecipients(t, e.owner, want...)
 		})
 	}
 }

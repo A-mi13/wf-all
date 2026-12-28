@@ -185,7 +185,7 @@ const expireTeamRequests = `-- name: ExpireTeamRequests :many
 UPDATE team_join_requests
    SET status = 'expired', decided_at = expires_at
  WHERE team_id = $1 AND status = 'pending' AND expires_at <= $2::timestamptz
-RETURNING id, user_id, kind::text AS kind
+RETURNING id, user_id, kind::text AS kind, invited_by
 `
 
 type ExpireTeamRequestsParams struct {
@@ -194,9 +194,10 @@ type ExpireTeamRequestsParams struct {
 }
 
 type ExpireTeamRequestsRow struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
-	Kind   string
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Kind      string
+	InvitedBy *uuid.UUID
 }
 
 // просроченные открытые заявки и приглашения команды — expired, decided_at = срок (R3, R23)
@@ -209,7 +210,12 @@ func (q *Queries) ExpireTeamRequests(ctx context.Context, arg ExpireTeamRequests
 	var items []ExpireTeamRequestsRow
 	for rows.Next() {
 		var i ExpireTeamRequestsRow
-		if err := rows.Scan(&i.ID, &i.UserID, &i.Kind); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Kind,
+			&i.InvitedBy,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -224,7 +230,7 @@ const expireTeamTransfers = `-- name: ExpireTeamTransfers :many
 UPDATE captaincy_transfers
    SET status = 'expired', decided_at = expires_at, expires_at = NULL
  WHERE team_id = $1 AND status = 'pending' AND expires_at <= $2::timestamptz
-RETURNING id
+RETURNING id, from_user_id, to_user_id
 `
 
 type ExpireTeamTransfersParams struct {
@@ -232,20 +238,26 @@ type ExpireTeamTransfersParams struct {
 	Now    time.Time
 }
 
+type ExpireTeamTransfersRow struct {
+	ID         uuid.UUID
+	FromUserID uuid.UUID
+	ToUserID   uuid.UUID
+}
+
 // просроченная открытая передача команды — expired, decided_at = срок (R23)
-func (q *Queries) ExpireTeamTransfers(ctx context.Context, arg ExpireTeamTransfersParams) ([]uuid.UUID, error) {
+func (q *Queries) ExpireTeamTransfers(ctx context.Context, arg ExpireTeamTransfersParams) ([]ExpireTeamTransfersRow, error) {
 	rows, err := q.db.Query(ctx, expireTeamTransfers, arg.TeamID, arg.Now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []uuid.UUID
+	var items []ExpireTeamTransfersRow
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ExpireTeamTransfersRow
+		if err := rows.Scan(&i.ID, &i.FromUserID, &i.ToUserID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

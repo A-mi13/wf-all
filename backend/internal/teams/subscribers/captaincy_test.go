@@ -372,6 +372,7 @@ func TestPermitGrantedCompletesTransfer(t *testing.T) {
 		}
 		again(t, s, deliver, ev)
 	}
+	teamstest.WantRecipients(t, p.Owner, "teams.transfer_decided accepted")
 }
 
 // TestPermitGrantedStaleTransfer — Review Focus 1, R12, R15, Р41: событие о допуске, когда передача уже не та.
@@ -443,6 +444,7 @@ func TestPermitGrantedStaleTransfer(t *testing.T) {
 		}
 		again(t, s, deliver, ev)
 	}
+	teamstest.WantRecipients(t, p.Owner, "teams.transfer_decided failed", "teams.transfer_decided cancelled")
 }
 
 // TestApplicationClosedFailsTransfer — R14, R15: captain_application_decided {rejected} → передача rejected;
@@ -502,6 +504,7 @@ func TestApplicationClosedFailsTransfer(t *testing.T) {
 	if s.outbox() != n {
 		t.Fatal("событие по заявке без передачи опубликовало события")
 	}
+	teamstest.WantRecipients(t, p.Owner, "teams.transfer_decided rejected", "teams.transfer_decided failed")
 }
 
 // TestCaptaincyBadPayload — пустой user_id или application_id — ошибка доставки (повтор, затем «мёртвая» задача), без
