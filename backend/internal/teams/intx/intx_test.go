@@ -311,7 +311,7 @@ func TestHoldTeamShared(t *testing.T) {
 		}
 		_, err := e.owner.Exec(ctx, `SELECT id FROM teams WHERE id = $1 FOR UPDATE NOWAIT`, tid)
 		if pe, ok := errors.AsType[*pgconn.PgError](err); !ok || pe.Code != "55P03" {
-			return fmt.Errorf("строка команды не заперта (ждали 55P03): %v", err)
+			return fmt.Errorf("строка команды не заперта (ждали 55P03): %w", err)
 		}
 		return nil
 	})
