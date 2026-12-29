@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -132,12 +134,51 @@ func (a *App) assemble(r teamsdb.ReadTeamsRow, city TeamCity, viewerID uuid.UUID
 		MyRole: role}
 }
 
+// captainPublic — ник капитана виден постороннему (R6, Р48): не в периоде удаления и живое согласие взрослого капитана
+// по текущей версии текста. Одно правило на карточку и VisibleCaptains.
+func (a *App) captainPublic(r teamsdb.ReadTeamsRow) bool {
+	return !r.CaptainHidden && domain.CaptainVisible(r.CaptainAdult, lastConsent(r), a.d.Consent.Version)
+}
+
+// MaxVisibleCaptains — предел разных команд в одном VisibleCaptains.
+const MaxVisibleCaptains = 100
+
+// CaptainName — капитан, ник которого виден постороннему.
+type CaptainName struct {
+	UserID   uuid.UUID
+	Nickname string
+}
+
+// VisibleCaptains — капитаны команд teamIDs, видимые постороннему, одним запросом; команды без согласия (и
+// несуществующей) в карте нет. Порядок и повторы не важны; больше MaxVisibleCaptains разных — ошибка вызывающего.
+func (a *App) VisibleCaptains(ctx context.Context, teamIDs []uuid.UUID) (map[uuid.UUID]CaptainName, error) {
+	out := map[uuid.UUID]CaptainName{}
+	ids := slices.Clone(teamIDs)
+	slices.SortFunc(ids, func(x, y uuid.UUID) int { return bytes.Compare(x[:], y[:]) })
+	ids = slices.Compact(ids)
+	if len(ids) > MaxVisibleCaptains {
+		return nil, fmt.Errorf("teams: капитаны %d команд разом, предел %d", len(ids), MaxVisibleCaptains)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := teamsdb.New(a.d.DB).ReadTeams(ctx, teamsdb.ReadTeamsParams{ViewerID: uuid.Nil, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("teams: видимые капитаны: %w", err)
+	}
+	for _, r := range rows {
+		if a.captainPublic(r) {
+			out[r.ID] = CaptainName{UserID: r.CaptainID, Nickname: r.CaptainNickname}
+		}
+	}
+	return out, nil
+}
+
 // captainView — строка капитана (R6, R21, Р45): сам капитан видит себя; член — если капитан не в периоде удаления;
 // посторонний — только при живом согласии текущей версии взрослого капитана (domain.CaptainVisible). organizer —
 // всегда (открытая роль, П6); позиция, номер и дата — капитану и вице, у скрытого — нет.
 func (a *App) captainView(r teamsdb.ReadTeamsRow, viewerID uuid.UUID, role *domain.Role) MemberView {
-	visible := viewerID == r.CaptainID ||
-		!r.CaptainHidden && (role != nil || domain.CaptainVisible(r.CaptainAdult, lastConsent(r), a.d.Consent.Version))
+	visible := viewerID == r.CaptainID || !r.CaptainHidden && role != nil || a.captainPublic(r)
 	organizer := domain.Organizer(ageOf(r.CaptainHasAge, r.CaptainAge),
 		domain.Thresholds{MinAge: intPtr(r.MinAge), MaxAge: intPtr(r.MaxAge)})
 	v := MemberView{Hidden: !visible, Role: domain.RoleCaptain, Organizer: &organizer}

@@ -269,3 +269,12 @@ paths:
 - **`q` и невалидный UTF-8.** Валидатор контракта пропускает `?q=%FF` до ручки; `normQuery` отвечает `400 query.q`
   до SQL (Postgres — `22021`, было бы 500; страж `TestQueryInvalidUTF8`). `confirm` приходит из JSON — декодер
   заменяет невалидные байты на U+FFFD.
+
+## Соседям: поле матча (план matches 1, Task 3)
+
+- **`pitches/intx.UseInTx`** (`internal/app/use.go`, SQL — `SharePitch` и `UsePitch`; пара `{"matches", "pitches"}`) — поле
+  матча в транзакции вызывающего: `FOR SHARE` отдельным оператором, затем статус и видимость. Можно `published` — всем и
+  `pending` — автору и «по делу»; `rejected`, `closed`, `merged`, чужое на проверке и несуществующее — одна
+  `ErrPitchUnavailable`, даже если карточку поля смотрящий видит. Сбой порта — своя ошибка (500).
+- **Правило видимости одно** — `visibleTo` (`internal/app/read.go`) у карточки и у `UseInTx`; порты `intx.Deps.PitchAccess` —
+  те же, что у `pitches.Deps`. Страж замка — `TestUseInTxVsReject` (настоящее отклонение под ролью `admin`, оба порядка).

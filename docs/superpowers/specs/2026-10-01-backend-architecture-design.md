@@ -93,7 +93,7 @@ backend/internal/<модуль>/
 | `players` | player_profiles, player_public_consents; экспортированное представление players_read_profiles (миграция `0029`, спека players §5) | карточка игрока: позиции, заявленный и подтверждённый уровень, «Имя» (`display_name` переехал из `users`), нога, рост, номер, клуб, девиз, выбранный аватар, предпочитаемое время, показ возраста; видимость карточки и журнал согласий на распространение, публичная карточка по нику (спека `docs/superpowers/specs/2026-12-01-players-design.md`) |
 | `pitches` | pitches, pitch_photos, pitch_edit_proposals, pitch_photo_reports; функция nearby_pitches(); экспортированное представление pitches_read_pitches (миграции `0030`, `0031`, спека pitches §5) | поля, покрытия, обувь, дубли в радиусе 150 м, предложения правки, фото поля (цель media `pitch_photo`) и их пост-модерация, слияние вдвоём, модерация; **жалобы на фото полей — временно** (`pitch_photo_reports`): данные и элемент очереди заберёт `moderation`, перенос описывает его спека (спека `docs/superpowers/specs/2026-12-03-pitches-design.md`, П9) |
 | `teams` | teams, team_slug_history, team_members, team_join_requests, team_invite_links, team_captain_consents, captaincy_transfers, team_captaincy_claims (часть 2, миграция `0034`); экспортированные представления teams_read_teams, teams_read_members (миграция `0032`, спека teams §5, §10.3) | команды, нейминг, состав, заявки и приглашения, ссылка-приглашение, журнал согласий на показ ника капитана, капитанство (передача, вице, пропажа капитана, смена города капитаном); заявка в капитаны и испытательный срок — у `identity` (спека identity §2.3, спека teams Р15) (спека `docs/superpowers/specs/2026-12-09-teams-design.md`) |
-| `matches` | matches, match_slots, match_participants, match_comments, challenges, challenge_responses, position_reservations | матчи трёх типов, видимость, слоты и позиции, запись, лист ожидания, явка, возрастные пороги, расчёт аренды, жизненный цикл, вызовы, сменный вратарь, брони позиций, комментарии |
+| `matches` | matches, match_slots, match_participants, match_goalkeepers, match_challenges, match_challenge_responses, match_comments, position_reservations | матчи трёх типов, видимость, слоты и позиции, запись, лист ожидания, явка, возрастные пороги, расчёт аренды, жизненный цикл, вызовы, сменный вратарь, брони позиций, комментарии |
 | `results` | match_reports, match_events, match_votes, match_ratings | протокол в три экрана, подтверждение соперником, окно оспаривания, споры, голосование, оценки, античит протокола |
 | `stats` | player_stats_daily, team_stats_daily, team_ratings, team_stat_resets | агрегаты, Elo, паспорт команды, городские таблицы, вес разнообразия состава |
 | `reputation` | reliability_snapshots, reliability_reset_requests, payment_notes, payment_flags, payment_flag_disputes | надёжность, реестр «отдал / не отдал», метки спорных расчётов, сбросы |
@@ -117,7 +117,7 @@ backend/internal/<модуль>/
 
 - **Экспортированные представления.** Владелец публикует SQL-представления — свой
   контракт чтения: `<модуль>_read_<имя>` (например, `geo_read_city_settings`, `pitches_read_pitches`,
-  `matches_read_feed`). Представление стабильно: удалить или переименовать колонку — то
+  `matches_read_matches`). Представление стабильно: удалить или переименовать колонку — то
   же, что сломать API модуля. В карте владения представление помечено как
   экспортированное.
 - **Страж §12.2** разрешает чужому модулю только `SELECT` из экспортированных
@@ -186,13 +186,16 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 | Протокол: явка и самоподтверждение участников | `results` → `matches/intx.SetAttendanceInTx` |
 | Протокол принят или истёк: статус матча | `results` → `matches/intx.SetOutcomeInTx` |
 | Файлы владельца: прикрепление загрузки, прямая загрузка, открепление, снятие | `economy`, `pitches`, `moderation`, `results`, поддержка, `chat` → `media/intx.{AttachInTx,CreateDirectInTx,DetachInTx,TakeDownInTx}` (спека media §2.3); пары в `archtest.IntxPairs` добавляют **планы владельцев** вместе со своим кодом (план media R11, 26.11); первая пара — `{"pitches", "media"}` (план pitches: фото поля — прикрепить, открепить, снять), место «поддержки» в `archtest.Layers` решает её спека |
-| Матч на поле: статус поля под `FOR SHARE` при создании и переносе матча (спека pitches §3.9, §10.2) | `matches` → `pitches/intx.UseInTx` — **пару `{"matches", "pitches"}` в `archtest.IntxPairs` и код вводит план `matches`**; здесь — контракт (спека pitches §10.2) |
+| Матч на поле: статус и видимость поля под `FOR SHARE` при публикации и переносе матча (спека pitches §3.9, §10.2) | `matches` → `pitches/intx.UseInTx`; пара `{"matches", "pitches"}` в `archtest.IntxPairs` |
+| Команда матча: статус, ведущие и пороги под `FOR SHARE` (спека matches §2, §3.13, Р24) | `matches` → `teams/intx.HoldTeamInTx`; пара `{"matches", "teams"}` в `archtest.IntxPairs` |
 
 - Список расширяется только правкой этой спеки (или спеки модуля со ссылкой сюда) —
   страж §12.3.
 - **Порядок замков `teams` → `users`.** `teams` зовёт `identity/intx` только после своих замков (строки `teams`
   `FOR UPDATE`, затем состав и обращения); `identity` внутри берёт `users` — модуль ниже по графу. Обратный порядок
   запрещён (спека teams §3.16, спека identity §10.2).
+- **Порядок замков матча:** команды по `id` (`FOR SHARE`) → поле (`FOR SHARE`) → матчи по `id` (`FOR UPDATE`) → участники →
+  места → вызовы (спека matches §3.13).
 - Одобрение заявки в капитаны — внутри `identity` (заявки — его таблица, спека identity §2.3), поэтому
   `GrantRoleInTx` нет. Сигнатуры и обязанности вызывающего `identity/intx` — спека identity §10.2.
 - **Исключение (план I-4, R38):** порт `identity.StaffLinks` — код `staff` (`staff.LinkedPlayerTx`: связь сотрудника с
@@ -237,17 +240,18 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 | Событие | Кто слушает |
 | --- | --- |
 | `identity.user_registered` | notify, economy (рефералы, стартовый аватар) |
-| `identity.user_deletion_scheduled`, `identity.user_deletion_cancelled` | модули прячут и возвращают данные игрока на период отмены (§7.6); teams (`teams.captaincy` — статус команды капитана) |
+| `identity.user_deletion_scheduled`, `identity.user_deletion_cancelled` | модули прячут и возвращают данные игрока на период отмены (§7.6); teams (`teams.captaincy` — статус команды капитана); `user_deletion_scheduled` — ещё matches (снять со всех будущих матчей; отмена удаления место не возвращает) |
 | `identity.user_deleted` | все модули с данными пользователя — анонимизация своих строк (в момент анонимизации, §7.6); в teams — `teams.members` и `teams.captaincy` |
-| `identity.restrictions_changed`, `identity.captain_permit_granted`, `identity.captain_permit_revoked` | teams (`teams.captaincy` — статус команды капитана; выданный допуск завершает передачу капитанства); `identity.restrictions_changed` — ещё notify |
+| `identity.restrictions_changed`, `identity.captain_permit_granted`, `identity.captain_permit_revoked` | teams (`teams.captaincy` — статус команды капитана; выданный допуск завершает передачу капитанства); `identity.restrictions_changed` — ещё matches (живой бан `login` снимает со всех будущих матчей) и notify |
 | `identity.captain_application_decided`, `identity.captain_application_withdrawn` | teams (`teams.captaincy` — закрыть передачу, ждущую допуска), notify (решение) |
-| `teams.member_joined`, `teams.member_left` | notify, stats |
-| `teams.captain_changed` | notify, stats |
+| `teams.member_joined`, `teams.member_left` | notify, stats; `member_left` — ещё matches (снять с матчей, где записан от этой команды) |
+| `teams.captain_changed` | notify, stats, matches (один человек ведёт обе стороны; выбывший получатель аренды) |
+| `teams.paused`, `teams.disbanded`, `teams.vice_changed` | matches (хозяева без ведущего — отмена `organizer_gone`; гости без ведущего — матч снова сбор) |
 | `teams.invited`, `teams.invitation_decided`, `teams.transfer_started`, `teams.transfer_decided`, `teams.captaincy_claimed`, `teams.claim_decided`, `teams.paused`, `teams.resumed` | notify |
 | `pitches.merged` | matches (перевесить матчи) |
-| `pitches.rejected`, `pitches.closed` | matches (закрыть матчи на поле), notify |
+| `pitches.rejected`, `pitches.closed` | matches (отменить будущие матчи на поле — `pitch_gone`), notify |
 | `matches.published` | notify (составу, городу по фильтрам), stats |
-| `matches.roster_changed` | notify («осталось 2») — доли и `confirmed` пересчитываются в транзакции записи, не по событию |
+| `matches.roster_changed` | notify («осталось 2») — `confirmed` пересчитывается в транзакции записи, не по событию |
 | `matches.cancelled` | notify (сразу, мимо тихих часов), reputation, stats |
 | `matches.finished` | results (открыть протокол), notify |
 | `results.report_closed` | stats, reputation, economy, identity (испытательный срок допуска; `teams` его только читает — спека teams Р15), competitions, predictions, notify |
@@ -271,13 +275,13 @@ geo ← identity ← media ← economy ← players ← pitches ← teams ← mat
 ## 5. Ключевые инварианты конкурентности
 
 - **Запись на последний слот:** транзакция записи берёт `SELECT … FROM matches WHERE id =
-  $1 FOR UPDATE`, пересчитывает свободные слоты, доли аренды и статус `confirmed`;
+  $1 FOR UPDATE`, пересчитывает свободные слоты и статус `confirmed` (доли аренды не хранятся — их считает домен при чтении);
   продвижение из листа ожидания при отказе — в той же транзакции. Источник истины по
   участию — `match_participants`, по позиции на поле — `match_slots`; детали — спека
   `matches`.
 - **Два матча на поле** — `EXCLUDE` в базе; код только переводит нарушение в понятную
   ошибку.
-- **Перенос и отмена** увеличивают `version` агрегата (§11); отложенные задачи сверяют
+- **Публикация, перенос и отмена** увеличивают `schedule_version` матча; отложенные задачи сверяют
   её (§9.2).
 
 ## 6. Платформа (`internal/platform/*`)
@@ -497,7 +501,7 @@ strict-хендлер. Ошибки механизмов — `httpx.ProblemError
 | Наблюдаемость | JSON-логи `slog` без персональных данных, сквозной `request_id`; цель — OTel-трейсы и метрики по OTLP (в dev выключены), пока не подключены (§6.1); `/healthz` (процесс жив, без зависимостей) и `/readyz` (база отвечает) — вне контракта, у `api` и `admin-api`, метрики очередей; алерты на лаг outbox (возраст самой старой неопубликованной строки), рост «мёртвых» задач; маскирование ПД — в обработчике `slog` (`logx.Mask`: почта, телефоны) для сообщений, атрибутов и ошибок (строки и ошибки; структуры, `Stringer` и срезы не маскируются — их в лог не класть); `/readyz` кэширует результат на 1 с со схлопыванием проб |
 | Конфиг и секреты | только окружение, валидация на старте, ошибка — процесс не стартует; ключи JWT, PoW, cookie веба, секретов сотрудников (`ADMIN_STAFF_SECRET_KEYS`, `platform/keys.Ring`: шифрование секрета TOTP и кода приглашения, HMAC резервных кодов) и HMAC устройств — списком для ротации |
 | Фича-флаги | существующий `platform/flags`, проверка в `app/`; выключено → `403 feature.disabled` |
-| Кэш ленты | в памяти процесса на 60 с со схлопыванием промахов (singleflight), **только `public` и `invite_only`**; персональное (свои `team_only`, «я записан») подмешивается после кэша; тест «чужой пользователь» на кэшированном пути; для публичных страниц — `ETag` |
+| Кэш ленты | в памяти процесса на 60 с со схлопыванием промахов (singleflight), **только `public` и `invite_only`**; кэш хранит полные строки, маска детского матча и поля «на проверке» накладывается **после** него на каждого смотрящего (спека matches §3.8); персональное (свои `team_only`, «я записан») подмешивается после кэша; тест «чужой пользователь» на кэшированном пути; для публичных страниц — `ETag` |
 | CORS | выключен: браузер в публичный API не ходит (BFF), Flutter — не браузер; Flutter Web не поддерживается (веб — Next.js) |
 | Аудит | `platform/audit.Write(ctx, entry)`: для изменений — в транзакции из `ctx`, для аудита чтения — отдельной короткой вставкой; в `before`/`after` персональные данные маскируются по словам ключа (не по содержимому: свободный текст с ПД в `before`/`after` класть нельзя) |
 | Хэширование паролей | argon2id под семафором (ограничение параллельных хэширований — защита от исчерпания памяти анонимными запросами) |
@@ -762,14 +766,17 @@ River-клиент admin-api под ролью `admin` (5 исполнителе
 
 ### 9.2. Жизненный цикл матча
 
-- У матча и протокола есть колонка `version`; публикация, перенос и отмена её
-  увеличивают.
-- При публикации и переносе ставятся отложенные задачи: старт → `live`, конец →
-  `awaiting_report`, конец + 72 ч → `expired` (если протокола нет, §4.7), напоминания за
-  24 ч и 2 ч, напоминания о протоколе через 1 ч (капитану) и 12 ч (капитану и вице).
-- Уникальность задачи River — по (вид, матч, `version`): задачи нового расписания не
+- У матча три счётчика (спека matches Р22): `version` — агрегат, растёт от любого изменения и идёт в события;
+  `edit_version` — форма ведущего; `schedule_version` — расписание: растёт от публикации, переноса и отмены. Задачи River
+  сверяют `schedule_version`, а не `version`: иначе запись одного игрока погасила бы старт матча. У протокола —
+  своя `version`.
+- При публикации и переносе ставятся отложенные задачи: старт → `live`, конец → `awaiting_report`, конец + 72 ч →
+  `expired` (если протокола нет, §4.7), ступени минимума и очереди; полный список — спека matches §4.3. Напоминания за
+  24 ч и 2 ч — у `notify` (его обход, спека notify §3.8), задач матча для них нет. Напоминания о протоколе через 1 ч
+  (капитану) и 12 ч (капитану и вице) — со спекой `results`.
+- Уникальность задачи River — по (вид, матч, `schedule_version`, ступень): задачи нового расписания не
   отбрасываются как дубли старых.
-- Задача при выполнении перечитывает матч и сверяет `version`; устаревшая ничего не
+- Задача при выполнении перечитывает матч и сверяет `schedule_version`; устаревшая ничего не
   делает — старые задачи не удаляются, гонки нет.
 - Страховочный обход раз в 5 минут переводит просроченные матчи.
 - `scheduled → confirmed` — в транзакции записи (§5), не по времени и не по событию.
@@ -911,7 +918,7 @@ River-клиент admin-api под ролью `admin` (5 исполнителе
 | media | миграция `0028_media.sql` (план media): `media_objects`, `media_uploads`, `media_variants`, представление `media_read_objects`, CHECK пар «состояние — поля», права ролей (спека media §5); `pitches.photo_urls`, `catalog_items.asset_url`, `ad_placements.image_url` → ссылки на `media_objects` без FK — в спеках и планах владельцев (`pitches` — исполнено `0030`: колонка удалена, фото — `pitch_photos`) |
 | pitches | **исполнено** миграцией `0030_pitches.sql` (план pitches, Task 3): заготовка `0005` приведена одной транзакцией с предохранителем (таблица пуста) — тип `pitch_surface` пересоздан через `text` с `rubber`, `sport_floor` (отступление от «отдельной миграции без транзакции», спека pitches §1.5), статус `pitch_status`, решение модератора — сотрудник и снимок имени, CHECK пар «статус — поля», без триггера `updated_at`; новые `pitch_photos`, `pitch_edit_proposals`, `pitch_photo_reports`, `nearby_pitches()` заново, представление `pitches_read_pitches`; `0031_pitches_name_nfkc.sql` — ключ `name_normalized` по NFKC-копии названия (спека pitches §5, `backend/migrations/README.md`) |
 | teams | **исполнено** миграцией `0032_teams.sql` (план teams 1, Task 1): заготовка `0004` приведена одной транзакцией с предохранителем (таблицы пусты) — испытательный срок один, у допуска (колонка команды удалена, спека teams Р15); − `deleted_at`, + `version`, `archive_reason`, `archived_at`, `pause_reason`, `away_since`, `name_normalized` по NFKC-копии, CHECK лимита по формату и пар «статус — поля», FK на `users` → `RESTRICT`, без триггера `updated_at`; новые `team_invite_links`, `team_captain_consents`, представления `teams_read_teams`, `teams_read_members`, флаг `teams`; `captaincy_transfers` (пересоздана) и `team_captaincy_claims` — `0034` (план teams 2) (спека teams §5, `backend/migrations/README.md`) |
-| matches, results | колонка `version` у `matches` и `match_reports`; реестр «отдал / не отдал» — один источник: `payment_notes` (`reputation`) vs `match_participants.paid` — решение в спеке `reputation` |
+| matches, results | колонка `version` у `matches` и `match_reports`; реестр «отдал / не отдал» — один источник, `payment_notes` (`reputation`): столбец `match_participants.paid` удалён в `0037` |
 | chat | новые таблицы — в спеке `chat` |
 
 ## 12. Тестирование и стражи
@@ -999,6 +1006,11 @@ geo 2/2: UI-фундамент админки (план `plans/2026-11-03-ui-fou
 `teams` — третьим (спека `docs/superpowers/specs/2026-12-09-teams-design.md`, одна спека — два плана и два PR подряд:
 план 1 — ядро, `docs/superpowers/plans/2026-12-09-teams-1-core.md`; план 2 — капитанство: передача, пауза, «капитан
 пропал», смена города и правки `identity/intx`, `docs/superpowers/plans/2026-12-16-teams-2-captaincy.md`). Дальше — `matches`.
+
+**Порядок на 28.12.2026 (решение пользователя).** `matches` (спека `docs/superpowers/specs/2026-12-28-matches-design.md`, три
+плана) и `notify` (спека `docs/superpowers/specs/2026-12-28-notify-design.md`) идут **параллельно**: шов между ними — контракт
+событий матчей. Живым игрокам матчи открываются только после `notify` (флаг `matches`). `results` может начинаться после планов
+1 и 3 `matches`. Комментарии под матчем включаются вместе с `moderation` — до него флаг `match_comments` выключен.
 
 **Мобильный клиент (wf-native) не ждёт реализации: контракт первым.** Чтобы нативщик начал работу раньше кода:
 

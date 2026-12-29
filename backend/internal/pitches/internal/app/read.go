@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -70,18 +71,31 @@ func withPhotos(ctx context.Context, tx pgx.Tx, row pitchesdb.ReadPitchRow) (sna
 	return snapshot{row: row, photos: photos}, nil
 }
 
-// visible — видит ли игрок поле (спека §3.6, R6): published и closed — все вошедшие; rejected — только автор;
-// pending — автор и любой порт «по делу»; merged — как опубликованное, если поле было опубликовано (reviewed_at),
-// иначе как pending.
+// visible — видит ли игрок поле карточки (visibleTo).
 func (a *App) visible(ctx context.Context, tx pgx.Tx, row pitchesdb.ReadPitchRow, viewerID uuid.UUID) (bool, error) {
-	author := row.SubmittedBy == viewerID
-	switch domain.Status(row.Status) {
+	return visibleTo(ctx, tx, a.d.PitchAccess, visibility{ID: row.ID, SubmittedBy: row.SubmittedBy,
+		Status: domain.Status(row.Status), ReviewedAt: row.ReviewedAt}, viewerID)
+}
+
+// visibility — что решает видимость поля.
+type visibility struct {
+	ID, SubmittedBy uuid.UUID
+	Status          domain.Status
+	ReviewedAt      *time.Time
+}
+
+// visibleTo — правило видимости (спека §3.6, R6), одно на карточку и UseInTx: published и closed — все вошедшие;
+// rejected — только автор; pending — автор и любой порт «по делу» access; merged — как опубликованное, если поле было
+// опубликовано (reviewed_at), иначе как pending.
+func visibleTo(ctx context.Context, tx pgx.Tx, access []Access, p visibility, viewerID uuid.UUID) (bool, error) {
+	author := p.SubmittedBy == viewerID
+	switch p.Status {
 	case domain.StatusPublished, domain.StatusClosed:
 		return true, nil
 	case domain.StatusRejected:
 		return author, nil
 	case domain.StatusMerged:
-		if row.ReviewedAt != nil {
+		if p.ReviewedAt != nil {
 			return true, nil
 		}
 	case domain.StatusPending:
@@ -91,8 +105,8 @@ func (a *App) visible(ctx context.Context, tx pgx.Tx, row pitchesdb.ReadPitchRow
 	if author {
 		return true, nil
 	}
-	for _, port := range a.d.PitchAccess {
-		ok, err := port.Related(ctx, tx, viewerID, row.ID)
+	for _, port := range access {
+		ok, err := port.Related(ctx, tx, viewerID, p.ID)
 		if err != nil {
 			return false, fmt.Errorf("pitches: порт %s: %w", port.Name(), err)
 		}

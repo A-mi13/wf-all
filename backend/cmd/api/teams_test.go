@@ -817,6 +817,10 @@ func (s stubService) SetVice(ctx context.Context, _ uuid.UUID, _ uuid.UUID, _ *u
 
 func (s stubService) CaptainConsent() teams.ConsentText { return teams.ConsentText{} }
 
+func (s stubService) VisibleCaptains(context.Context, []uuid.UUID) (map[uuid.UUID]teams.CaptainName, error) {
+	return map[uuid.UUID]teams.CaptainName{}, s.err
+}
+
 func (s stubService) Members(context.Context, uuid.UUID, uuid.UUID) (teams.Members, error) {
 	return teams.Members{Captain: stubTeam.Captain}, s.err
 }
