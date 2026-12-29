@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -252,37 +251,15 @@ func TestCheckPasswordNoAccountCostsLikeReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	setPassword(t, e, uid, hash)
-	// вызовы чередуются: фоновая нагрузка машины (соседние пакеты -p 4) делится между ветками поровну
-	timed := func(f func()) time.Duration {
-		start := time.Now()
-		f()
-		return time.Since(start)
-	}
-	var realRuns, fakeRuns []time.Duration
-	for range 50 {
-		realRuns = append(realRuns, timed(func() {
-			if ok, _, err := e.a.checkPassword(context.Background(), uid, "неверный пароль"); ok || err != nil {
-				t.Fatal(ok, err)
-			}
-		}))
-		fakeRuns = append(fakeRuns, timed(func() {
-			if err := e.a.dummyPassword(context.Background(), "неверный пароль"); err != nil {
-				t.Fatal(err)
-			}
-		}))
-	}
-	median := func(ds []time.Duration) time.Duration {
-		sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
-		return ds[len(ds)/2]
-	}
-	checked, dummy := median(realRuns), median(fakeRuns)
-	diff := float64(checked-dummy) / float64(checked)
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff >= 0.15 {
-		t.Fatalf("медианы: проверка %v, приманка %v — расхождение %.0f%%", checked, dummy, diff*100)
-	}
+	sameCost(t, "проверка", func() {
+		if ok, _, err := e.a.checkPassword(context.Background(), uid, "неверный пароль"); ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}, "приманка", func() {
+		if err := e.a.dummyPassword(context.Background(), "неверный пароль"); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func finish(t *testing.T, e *env, uid uuid.UUID, c Client, mfaDone, blockedAsExpired bool) (LoginOutcome, error) {

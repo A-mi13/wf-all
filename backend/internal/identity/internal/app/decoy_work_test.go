@@ -135,7 +135,8 @@ func (r *sqlRecorder) work(fn func()) []string {
 	})
 }
 
-// §9.1 для кодов: настоящий код и приманка делают одну и ту же работу с базой в одной транзакции — повтор отправки
+// §9.1 для кодов: настоящий код и приманка делают одну и ту же работу с базой в одной транзакции — старт регистрации
+// (почта свободна и занята), повтор отправки
 // (замок аккаунта строки и задача письма: у приманки — та же задача, её отбрасывает сборщик письма, «код другого
 // вида»: R26 — письма нет) и неверный код сброса (замок аккаунта строки). Иначе лишние запросы настоящего кода выдают
 // существование почты по времени ответа (ревью fix/login-timing, 18.11).
@@ -175,8 +176,10 @@ func TestCodeDecoySameWork(t *testing.T) {
 		}
 		return sent
 	}
-	signupReal := signup("free_decoy@example.com", "dw_free")
-	signupDecoy := signup("decoy_work@example.com", "dw_taken")
+	var signupReal, signupDecoy CodeSent
+	same("старт регистрации",
+		r.work(func() { signupReal = signup("free_decoy@example.com", "dw_free") }),
+		r.work(func() { signupDecoy = signup("decoy_work@example.com", "dw_taken") }))
 	same("повтор регистрации", resend(signupReal.CodeID), resend(signupDecoy.CodeID))
 
 	wrong := func(sent CodeSent) []string {

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"net/netip"
-	"sort"
 	"testing"
 	"time"
 
@@ -95,30 +94,14 @@ func TestStartSignupTiming(t *testing.T) {
 	e.a.hasher = hasher
 	city := seedSignupCity(t, e, "XS", true, 14)
 	seedUser(t, e.owner, "timing_taken", "ru")
-	timed := func(email string) time.Duration {
-		start := time.Now()
-		if _, err := e.a.StartSignup(context.Background(), signupInput(email, "timing_nick", city), web("x")); err != nil {
-			t.Fatal(err)
+	start := func(email string) func() {
+		return func() {
+			if _, err := e.a.StartSignup(context.Background(), signupInput(email, "timing_nick", city), web("x")); err != nil {
+				t.Fatal(err)
+			}
 		}
-		return time.Since(start)
 	}
-	var free, taken []time.Duration
-	for range 50 {
-		free = append(free, timed("timing_free@example.com"))
-		taken = append(taken, timed("timing_taken@example.com"))
-	}
-	median := func(ds []time.Duration) time.Duration {
-		sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
-		return ds[len(ds)/2]
-	}
-	f, k := median(free), median(taken)
-	diff := float64(f-k) / float64(max(f, k))
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff >= 0.15 {
-		t.Fatalf("медианы: свободна %v, занята %v — расхождение %.0f%%", f, k, diff*100)
-	}
+	sameCost(t, "свободна", start("timing_free@example.com"), "занята", start("timing_taken@example.com"))
 }
 
 // signupRisky — риск регистрации с подсети превышен (лимитер риска на базе, порог 1).
