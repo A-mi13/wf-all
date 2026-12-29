@@ -57,7 +57,7 @@
 | Р22 | Три счётчика: `version` — агрегат, растёт от любого изменения, идёт в события; `edit_version` — форма ведущего, растёт от правки, публикации, переноса, отмены и «Играем всё равно», от записи людей — нет; `schedule_version` — публикация, перенос, отмена, для задач River | §4.3 |
 | Р23 | `expired` ставит `matches` через 72 ч, если `results` не поставил отметку «протокол подан» | §4.1 |
 | Р24 | Создание матча держит команду под `FOR SHARE` через `teams/intx.HoldTeamInTx` — новая пара `{"matches","teams"}` (расширение СБ §4.4) | §3.12 |
-| Р25 | Лимиты: 10 будущих матчей у команды и столько же у создателя, 2 матча команды на один день игры, горизонт 60 дней | §3.2, §11 |
+| Р25 | Лимиты: 10 будущих матчей у команды и столько же у создателя, 2 матча команды на один день игры (хозяева и гости вместе), горизонт 60 дней | §3.2, §11 |
 | Р26 | Флаг `matches` по городам **выключен** до готовности `notify`; на dev-стенде включён | §11 |
 | Р27 | Поздний отказ: храним время выхода и «место заняли до старта»; порог — дело `reputation`. Исключённый и ушедший из команды — не поздний отказ | §3.4 |
 | Р28 | Бронь позиции — порт «нет» до `economy`; таблица остаётся | §10.4 |
@@ -239,7 +239,7 @@
 - статусы «идёт» и «закончился» видны с точностью до части дня, `not_open` — тоже;
 - лента сортирует такой матч по дате и части дня, курсор времени не содержит, фильтр по признаку, скрытому от смотрящего (поле, покрытие, цена, а если показан город — и район), его не возвращает ни при каком значении; «бесплатные» работает;
 - поля, которые меняются в точный момент, тоже молчат: длина очереди и удержанные места не отдаются (удержанное видно как занятое),
-  время отмены — только дата, `join_block` до проверки возраста не говорит `not_open`, `overlaps_match` не считается тому, кому время
+  `me.invite` живёт до конца части дня старта (приглашения закрываются ровно в T), время отмены — только дата, `join_block` до проверки возраста не говорит `not_open`, `overlaps_match` не считается тому, кому время
   скрыто; порядок и курсор админской таблицы для поддержки — по дате и части дня;
 - карточка поля о нём не упоминает; коды ошибок, превью и `/m/…` не говорят больше ленты;
 - после матча маска остаётся: «каждый четверг» предсказывает следующий.
@@ -250,8 +250,9 @@
 **Остаток, который принимаем** (в вопрос юристу): ведущий активной команды может вычесть из занятости поля матчи ленты; в
 маленьком городе «район и вечер» могут указать на поле; назвавшийся подростком и записавшийся увидит адрес, но оставит след.
 
-Обычный матч, где записался 15-летний, обычным и остаётся; что там есть ребёнок, посторонний не узнаёт. Ведущему при смешанном
-составе — подсказка об ответственности, без чисел и имён.
+Обычный матч, где записался 15-летний, обычным и остаётся; что там есть ребёнок, посторонний не узнаёт. Ведущему матча,
+пороги которого пускают и взрослых, и несовершеннолетних, — подсказка об ответственности. Она считается по порогам, а не по составу: иначе смена
+признака после записи одного человека называла бы его возраст.
 
 Страница `/m/<slug>` — данные гостя, без людей; индексация — Р32, у прочих и у прошедших `noindex`. `team_only`, черновик и
 несуществующий матч — единый `404 matches.not_found`.
@@ -269,6 +270,9 @@
 ### 3.10. Соперник
 - Вызов — от опубликованного `pickup` со свободной второй стороной. Адресат — команда той же страны либо «любая в городе»
   (не для детского). Живой открытый — один, адресных — до 5.
+- Срок открытого вызова называет старт (T−24 ч): кому время матча скрыто, срока не получает, такие вызовы сортируются по дате и части дня. Матч
+  стал детским — живой открытый вызов закрывается (`match_changed`).
+- Предел матчей гостей при принятии — `limit_reached`; при выборе ответа хозяевами — `opponent_not_allowed`, чужой предел не раскрываем.
 - Вызов хранит `schedule_version` матча; принятие с другой версией — `409 challenge_closed`. Ведущий адресата, пока вызов жив,
   видит точные время и поле: иначе он соглашается вслепую.
 - Принятие адресного или выбор ответа — одна транзакция: обе команды по `id`, затем матч; `friendly`, `away_team_id`, остальные
@@ -331,7 +335,7 @@
 | `rejected`, `removed` | нет | только по новому приглашению |
 | `closed` | нет | нет: матч начался или отменён |
 
-`end_code` — закрытый список: коды исключения (§3.4), `self`, `reschedule`, `team_left`, `account_gone`, `match_cancelled`, `opponent_left`, `match_started`. Строка на пару «матч — игрок» одна; история — в событиях. Приглашение живое состояние не меняет: стоящий в очереди или записанный остаётся как был, ответ ведущему тот же.
+`end_code` — закрытый список: коды исключения (§3.4), `self`, `reschedule`, `team_left`, `account_gone`, `match_cancelled`, `opponent_left`, `match_started`, `invite_revoked` (отозванное приглашение: `left`, войти можно). Строка на пару «матч — игрок» одна; история — в событиях. Приглашение живое состояние не меняет: стоящий в очереди или записанный остаётся как был, ответ ведущему тот же.
 
 ### 4.3. Время и воркер
 Очередь `lifecycle`; ключ — (вид, матч, `schedule_version`, ступень). Задача с чужой версией ничего не делает; ступень, прошедшая к
@@ -364,17 +368,21 @@
 `max_skill`, `away_rent_minor`, `away_payee_user_id`, `bench_pays`, `description`, `version`, `edit_version`, `schedule_version`,
 `quorum_check`, `force_confirmed_at`, `published_at`, `thresholds_changed_at`, `reschedule_deadline`, `report_submitted_at`,
 `cancel_code`, `cancel_source`, `cancel_note`, `cancelled_by_user_id`, `cancelled_by_staff_id` + снимок имени (как в `pitches`),
-`pitch_conflict_id`. Убрать: `slots_total`, `cancel_reason`, `matches_paid_has_price`, умолчания `now()`/`gen_random_uuid()`, триггер
+`pitch_conflict_id`; отметки «уже сделано», которые сбрасывают публикация и перенос: `quorum_warned_stage` (0–2), `queue_opened_at`,
+`confirmed_announced_at` («собрались» объявлено). Убрать: `slots_total`, `cancel_reason`, `matches_paid_has_price`, умолчания `now()`/`gen_random_uuid()`, триггер
 `updated_at`. FK на `users`, `teams` — `RESTRICT`. Триггер `matches_set_slot` и `EXCLUDE` остаются.
 
 CHECK: границы запаса, минимума, длин, сумм; `cancelled` ⇔ есть код и источник; `away_rent_minor` только у `friendly` и не больше
-половины; `min_skill <= max_skill`; `friendly` ⇔ `away_team_id` задан (действующий `matches_friendly_has_away` расширяется).
+половины; `min_skill <= max_skill`; `friendly` ⇔ `away_team_id` задан (действующий `matches_friendly_has_away` расширяется); `away_payee_user_id`
+только у `friendly`; у детского задан `max_age`; у каждого источника отмены — свои коды (§3.9).
 
 **`match_slots`**: `match_id`, `side`, `slot_no`, `is_bench`, `position`, `user_id`, `held_until`; ключи (матч, сторона, номер) и
 (матч, игрок). Свободно — `user_id` пуст; удержано — заданы оба; занято — только `user_id`.
 
 **`match_participants`**: ключ (матч, игрок); `state`, `side`, `team_id`, `queued_at`, `offer_expires_at`, `offer_no`, `confirmed_at`,
-`ended_at`, `ended_by`, `end_code`, `closed_from`, `refilled_before_start`, `reschedule_answer`, `brings_ball`, `brings_bibs`, `source`; поля явки
+`ended_at`, `ended_by`, `end_code`, `closed_from`, `refilled_before_start`, `reschedule_answer`, `brings_ball`, `brings_bibs`, `source`
+(каким действием вошёл в последний раз: `join | request | queue | invite | leader`), `invited_by`, `invited_at`, `invited_side` (вместе; у `invited` — обязательны), `confirmed_exit_at` (последний собственный выход из
+`confirmed`; повторный вход не стирает — по нему считается `exit_limit`); поля явки
 (`attended`, `self_confirmed`, `was_late`) пишет только `results`. Удаляются `share_minor`, `paid`, `paid_marked_at`,
 `is_late_cancel`.
 
@@ -397,26 +405,26 @@ CHECK: границы запаса, минимума, длин, сумм; `cance
 
 | Схема | Поля |
 | --- | --- |
-| `Match` | `id`, `slug`, `type`, `status`, `visibility`, `format`, `when`, `place`, `home`, `away?`, `min_age?`, `max_age?`, `is_minor`, `min_skill?`, `max_skill?`, `min_players`, `filled`, `capacity`, `queue_length`, `money`, `description?`, `gk_rotation?`, `cancel?`, `me?`, `lead?`, `edit_version` (ведущим) |
+| `Match` | `id`, `slug`, `type`, `status`, `visibility`, `format`, `when`, `place`, `home`, `away?`, `min_age?`, `max_age?`, `is_minor`, `min_skill?`, `max_skill?`, `min_players`, `bench_per_side`, `filled`, `capacity`, `queue_length`, `money`, `description?`, `gk_rotation?`, `cancel?`, `me?`, `lead?`, `edit_version` (ведущим) |
 | `MatchListItem` | `id`, `slug`, `type`, `status`, `visibility`, `format`, `when`, `place`, `home_team`, `away_team?`, пороги, уровень, `filled`, `capacity`, `money` (без `payee`), `surface?`, `me?` |
 | `MatchWhen` | `precision: exact\|daypart`, `date`, `daypart`, `starts_at?`, `ends_at?`, `timezone` |
 | `MatchPlace` | `precision: exact\|district\|city`, `pitch?` (карточка, обувь, `pending`), `district?`, `city` |
 | `MatchSide` | `team?`, `captain?`, `slots[]` (нет, если схема скрыта), `filled`, `capacity`, `share_now?`, `share_full?` |
-| `MatchSlot` | `slot_no`, `is_bench`, `position`, `state: free\|held\|taken`, `player?` |
-| `MatchMoney` | `state: free\|known\|unknown`, `total?`, `my_share?`, `payee?` |
-| `MatchMe` | `state: none` или из §4.2, `side?`, `slot_no?`, `queue_position?`, `offer_expires_at?`, `reschedule_answer?`, `answer_until?`, `brings_ball`, `brings_bibs`, `can_join`, `join_block?`, `warnings[]` (`overlaps_match`, `skill_out_of_range`) |
-| `MatchLead` | `side`, `actions[]`, `requests_count`, `below_minimum`, `mixed_ages_hint`, `warnings[]` (`pitch_shared`, `pitch_pending`, `below_minimum`) |
+| `MatchSlot` | `slot_no`, `is_bench`, `position`, `state: free\|held\|taken`, `player?`, `brings_ball?`, `brings_bibs?` (кому видны ники), `reschedule_answer?` (ведущему стороны; без соперника ведущему хозяев — обе стороны) |
+| `MatchMoney` | `state: free\|known\|unknown`, `total?`, `currency`, `bench_pays`, `my_share?`, `payee?` |
+| `MatchMe` | `state: none` или из §4.2, `side?`, `slot_no?`, `queue_position?`, `offer_expires_at?`, `reschedule_answer?`, `answer_until?`, `brings_ball`, `brings_bibs`, `invite?` `{by, at}` (живое приглашение, и поверх просьбы или очереди), `can_join`, `join_block?`, `warnings[]` (`overlaps_match`, `skill_out_of_range`) |
+| `MatchLead` | `side`, `actions[]`, `away_rent?` (снижение части гостей, §3.11; меняет `updateMatch`), `requests_count`, `below_minimum`, `mixed_ages_hint`, `warnings[]` (`pitch_shared`, `pitch_pending`, `below_minimum`) |
 | `MatchRequest`, `MatchQueueItem` | игрок (карточка по праву), уровень, позиция, сторона, время; у очереди — номер и срок предложения |
 | `MatchInvite` | игрок, кто позвал, состояние, время |
 | `PitchBusy` | `date`, `timezone`, `busy[] {from, to}`, `free_windows[] {from, to}` |
-| `MatchChallenge` | матч (уровнем доступа смотрящего), от кого, адресат или `open`, статус, код закрытия, `expires_at`, `responses_count` |
+| `MatchChallenge` | матч (уровнем доступа смотрящего), от кого, адресат или `open`, статус, код закрытия, `expires_at?` (нет — время скрыто), `responses_count`, `my_responses[]?` (отклики команд смотрящего) |
 | `MatchChallengeResponse` | команда, статус, время; свободного текста нет |
 | `MatchGoalkeepers` | `mode: minutes\|goals`, `value`, `home[]`, `away[]`, `fixed` |
 
 `starts_at`, `pitch`, `description` и суммы необязательны: клиент обязан работать без них. `precision` отличает «скрыто правилом» от
 «нет данных».
 
-Вход: `positions` — список из `position` по номерам мест стороны, одинаковый для обеих; `acceptMatchChallenge` и `chooseChallengeResponse` несут `schedule_version`. Ответ `updateMatch` — `{match, no_longer_fit[] {player}}`. `MatchLead.actions` — `edit`, `reschedule`, `cancel`, `confirm`, `invite`, `manage_roster`, `challenge`, `leave_as_away`. `Match.cancel` — `code`, `source`, `note?`, `at`; `note` скрывается вместе с описанием.
+Вход: `createMatch` без видимости — `public`, у детского `invite_only`; `updateMatch` без `payee_user_id` — получатель прежний, `null` — капитан; `positions` — список из `position` по номерам мест стороны, одинаковый для обеих; `acceptMatchChallenge` и `chooseChallengeResponse` несут `schedule_version`. Ответ `updateMatch` — `{match, no_longer_fit[] {player}}`. `MatchLead.actions` — `edit`, `reschedule`, `cancel`, `confirm`, `invite`, `manage_roster`, `challenge`, `leave_as_away`. `Match.cancel` — `code`, `source`, `note?`, `at`; `note` скрывается вместе с описанием.
 
 ### 6.2. Операции
 
@@ -441,10 +449,12 @@ CHECK: границы запаса, минимума, длин, сумм; `cance
 есть места, покрытие. Диапазон — до 31 дня, курсор.
 
 ### 6.3. Коды ошибок
-С префиксом `matches.`: `not_found`, `forbidden`, `forbidden_role`, `not_open`, `age_not_allowed`, `slot_taken`, `rejected`, `removed`,
+С префиксом `matches.`: `not_found`, `player_not_found` (404, ник приглашаемого — как в `teams`), `forbidden`, `forbidden_role`, `not_open`, `age_not_allowed`, `slot_taken`, `rejected`, `removed`,
 `exit_limit`, `offer_expired`, `pitch_busy` (+ `free_windows`), `pitch_unavailable`, `team_unavailable`, `limit_reached` (+ `limit`),
 `too_late`, `version_conflict`, `thresholds_too_soon` (+ `available_at`), `minor_locked`, `invite_closed`, `challenge_closed`,
 `opponent_not_allowed`, `try_again`; санкции — `identity.restricted`, поля — `validation.failed`.
+`identity.restricted` получает только сам игрок: одобряя просьбу или беря из очереди, ведущий не узнаёт ни о возрасте, ни об ограничении — `200` с карточкой;
+просьба закрывается, человек из очереди остаётся в ней без места.
 
 Лимиты: `match_write` — ведущий, `match_join` — игрок, `pitch_busy` — отдельный; приглашения — 50 в сутки на команду.
 
