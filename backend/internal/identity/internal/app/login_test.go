@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -287,30 +286,14 @@ func TestLoginTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	setPassword(t, e, uid, hash)
-	timed := func(email string) time.Duration {
-		start := time.Now()
-		if _, err := e.a.Login(context.Background(), email, "неверный пароль", iphone); problemCode(err) != identity.CodeInvalidCredentials {
-			t.Fatal(err)
+	login := func(email string) func() {
+		return func() {
+			if _, err := e.a.Login(context.Background(), email, "неверный пароль", iphone); problemCode(err) != identity.CodeInvalidCredentials {
+				t.Fatal(err)
+			}
 		}
-		return time.Since(start)
 	}
-	var known, unknown []time.Duration
-	for range 50 {
-		known = append(known, timed("timing_login@example.com"))
-		unknown = append(unknown, timed("nobody_timing@example.com"))
-	}
-	median := func(ds []time.Duration) time.Duration {
-		sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
-		return ds[len(ds)/2]
-	}
-	k, u := median(known), median(unknown)
-	diff := float64(k-u) / float64(k)
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff >= 0.15 {
-		t.Fatalf("медианы: неверный пароль %v, нет почты %v — расхождение %.0f%%", k, u, diff*100)
-	}
+	sameCost(t, "неверный пароль", login("timing_login@example.com"), "нет почты", login("nobody_timing@example.com"))
 }
 
 // m1 ревью W4-Б: documents_acceptance_required считается в транзакции входа — ответ после коммита базу не читает.
