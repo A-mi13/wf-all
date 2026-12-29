@@ -1,0 +1,2096 @@
+# Операции модуля matches публичного контракта (спека matches §6.2; план matches 1, Task 1а, R4–R7, R20–R23): лента,
+# карточка, создание и публикация, запись, очередь, решения ведущего (этап 1); перенос, приглашения, вратарь по очереди
+# (этап 2) и соперники (этап 3) — «Ещё не построено», 501. Тег matches — реализует internal/matches/httpapi (встроен в
+# internal/httpapi/public.Server). Ленту и карточку читает и гость (security: [{}, {bearer: []}] — токен необязателен, но
+# негодный — 401). Несуществующий, чужой черновик и невидимый матч — один 404 matches.not_found.
+
+city-matches:
+  get:
+    operationId: listCityMatches
+    tags: [matches]
+    security: [{}, { bearer: [] }]
+    x-rate-limit: public_read
+    x-error-codes: [validation.failed]
+    summary: Матчи города
+    description: |
+      Лента города: открытые и «по просьбе» матчи (`public`, `invite_only`) от сегодняшнего дня; вошедшему — ещё и
+      `team_only` его команд. Гость читает без входа и видит свой уровень доступа, объекта `me` у него нет. Порядок —
+      дата, часть дня, время; матч, время которого от вас скрыто, стоит в начале своей части дня. Точное время, поле,
+      сумма и описание приходят не всегда: `when.precision` и `place.precision` отличают «скрыто правилом» от «нет
+      данных».
+
+      Фильтры складываются (И), значения одного фильтра — ИЛИ. Фильтр по признаку, который от вас скрыт (поле, район,
+      покрытие, цена), такой матч не возвращает ни при каком значении; «бесплатные» работает всегда. Выключенные в
+      городе матчи ленту не закрывают. Города нет или его страна выключена — пустая страница. Страница бывает короче
+      `limit` и при непустом `next_cursor`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 400 `validation.failed` — `query.date_to` раньше `date_from` или диапазон больше 31 дня (правило `range`);
+        `query.cursor` — курсор негодный или от другого списка.
+    parameters:
+      - name: cityId
+        in: path
+        required: true
+        description: Id города
+        schema:
+          type: string
+          format: uuid
+        example: '3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47'
+      - name: date_from
+        in: query
+        required: false
+        description: С какой даты по поясу города; без параметра — сегодня, прошлое не отдаётся
+        schema:
+          type: string
+          format: date
+        example: '2027-01-14'
+      - name: date_to
+        in: query
+        required: false
+        description: По какую дату включительно; без параметра — 30 дней после date_from
+        schema:
+          type: string
+          format: date
+        example: '2027-01-20'
+      - name: daypart
+        in: query
+        required: false
+        description: Только матчи этих частей дня; несколько — повторите параметр
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '../root.yaml#/components/schemas/MatchDaypart'
+        example:
+          - evening
+          - night
+      - name: format
+        in: query
+        required: false
+        description: Только матчи этих форматов; несколько — повторите параметр
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '../root.yaml#/components/schemas/MatchFormat'
+        example:
+          - 5x5
+          - 6x6
+      - name: district_id
+        in: query
+        required: false
+        description: Только матчи в этом районе
+        schema:
+          type: string
+          format: uuid
+        example: 'c1d9e3a7-5b2f-4a8c-8e6d-0f4b7a2c9e15'
+      - name: pitch_id
+        in: query
+        required: false
+        description: Только матчи на этом поле
+        schema:
+          type: string
+          format: uuid
+        example: '0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91'
+      - name: skill
+        in: query
+        required: false
+        description: Матчи, чей диапазон уровня включает этот; матч без диапазона подходит всегда
+        schema:
+          $ref: '../root.yaml#/components/schemas/SkillLevel'
+        example: 'amateur'
+      - name: fits_me
+        in: query
+        required: false
+        description: >-
+          true — только матчи, порог которых вы проходите по возрасту; гостю — только матчи без порога
+        schema:
+          type: boolean
+        example: true
+      - name: max_price
+        in: query
+        required: false
+        description: >-
+          Аренда за матч не больше этой, в минорных единицах валюты города; бесплатные подходят, «уточнит капитан» —
+          нет
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+        example: 300000
+      - name: free
+        in: query
+        required: false
+        description: true — только бесплатные
+        schema:
+          type: boolean
+        example: true
+      - name: has_slots
+        in: query
+        required: false
+        description: true — только матчи, где есть свободные места
+        schema:
+          type: boolean
+        example: true
+      - name: surface
+        in: query
+        required: false
+        description: Только матчи на этих покрытиях; несколько — повторите параметр
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '../root.yaml#/components/schemas/PitchSurface'
+        example:
+          - artificial
+          - rubber
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница матчей
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-matches:
+  get:
+    operationId: listMyMatches
+    tags: [matches]
+    x-error-codes: [validation.failed]
+    summary: Мои матчи
+    description: |
+      Матчи, где вы участвуете (записаны, в очереди, попросились, приглашены) или ведёте сторону, во всех городах;
+      черновики — ведущим хозяев, даже если их время прошло. `upcoming` — ближние первыми, `past` — недавние первыми.
+      В очереди и с просьбой детский матч приходит без поля: место открывается только записанным.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 400 `validation.failed` — `query.cursor` — курсор негодный или от другого списка.
+    parameters:
+      - name: scope
+        in: query
+        required: true
+        description: >-
+          По статусу в ответе: upcoming — draft, scheduled, confirmed, live; past — awaiting_report (закончился, ждёт
+          протокола), completed, cancelled, expired
+        schema:
+          type: string
+          enum: [upcoming, past]
+          x-extensible-enum: true
+          x-enum-varnames: [MyMatchesUpcoming, MyMatchesPast]
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница матчей
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match:
+  get:
+    operationId: getMatch
+    tags: [matches]
+    security: [{}, { bearer: [] }]
+    x-rate-limit: public_read
+    x-error-codes: [matches.not_found]
+    summary: Карточка матча
+    description: |
+      Карточка матча уровнем доступа смотрящего; гость читает без входа. Обычный матч виден всем, кроме людей: ники —
+      только у открывших карточку и только в `public`; у `invite_only` состав скрыт, видны числа. Детский матч
+      (`is_minor`): посторонним — дата, часть дня и район; подходящим по возрасту — точное время; записанным и ведущим
+      — всё. Точное время, поле, сумма и описание приходят не всегда: `when.precision` и `place.precision` отличают
+      «скрыто правилом» от «нет данных».
+
+      Записаться — `me.can_join`, иначе причина в `me.join_block`; после выхода и исключения точные данные пропадают
+      сразу.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+    responses:
+      '200':
+        description: Карточка матча
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  put:
+    operationId: updateMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.not_open
+      - matches.version_conflict
+      - matches.thresholds_too_soon
+      - matches.minor_locked
+      - matches.try_again
+      - validation.failed
+    summary: Изменить матч
+    description: |
+      Ведущий хозяев правит цену, запас, минимум, пороги, уровень, видимость, раскладку свободных мест, вратаря по
+      очереди и описание до старта. Тело — все обязательные поля сразу. Формат не меняется никогда, время и поле
+      опубликованного матча меняет `rescheduleMatch`; у черновика их не меняет ничто — удалите его (`deleteMatchDraft`)
+      и создайте заново. Новые пороги никого не выкидывают: кто перестал подходить — в `no_longer_fit`, без возраста.
+      Больше запаса — новые места предлагаются очереди. Ничего не изменилось — `200` без записи.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.version_conflict` — матч изменили после вашего чтения: перечитайте карточку.
+      - 409 `matches.thresholds_too_soon` — пороги матчей с записанными игроками команда уже меняла за последние
+        сутки; поле `available_at` ошибки — когда можно снова.
+      - 409 `matches.minor_locked` — детский матч, где уже есть записанные, нельзя сделать взрослым.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.<поле>` — правило поля, как у `createMatch`; `bench_per_side` — в запасе
+        занято больше мест; `away_rent` — не `friendly` или больше половины суммы; 400 `validation.failed` — нет
+        обязательного поля, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Все изменяемые поля и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchUpdate'
+    responses:
+      '200':
+        description: Карточка после правки и кто перестал подходить
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchUpdateResult'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  delete:
+    operationId: deleteMatchDraft
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes: [matches.not_found, matches.forbidden_role, matches.not_open, matches.try_again]
+    summary: Удалить черновик
+    description: |
+      Ведущий хозяев удаляет черновик безвозвратно. Опубликованный матч не удаляется — `cancelMatch`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 409 `matches.not_open` — матч уже опубликован: его можно только отменить.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '204':
+        description: Черновик удалён
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-by-slug:
+  get:
+    operationId: getMatchBySlug
+    tags: [matches]
+    security: [{}, { bearer: [] }]
+    x-rate-limit: public_read
+    x-error-codes: [matches.not_found]
+    summary: Карточка матча по адресу
+    description: |
+      Карточка матча по `slug` — для ссылок `/m/<slug>`. Ссылка прав не даёт: видимость — как у `getMatch`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchSlug'
+    responses:
+      '200':
+        description: Карточка матча
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+pitch-busy:
+  get:
+    operationId: getPitchBusy
+    tags: [matches]
+    x-rate-limit: pitch_busy
+    x-error-codes: [matches.forbidden_role, matches.pitch_unavailable, validation.failed]
+    summary: Занятость поля
+    description: |
+      Занятые и свободные промежутки поля за местные сутки — для выбора времени при создании матча. Только ведущему
+      действующей команды `team_id`. Все интервалы одинаковы: чьи матчи и какие — не сказано. Зазор 10 минут между
+      матчами учтён: матч внутри `free_windows` публикуется. Поле без брони — занятость пуста.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 403 `matches.forbidden_role` — вы не капитан и не вице действующей команды `team_id`.
+      - 409 `matches.pitch_unavailable` — поля нет, оно закрыто, отклонено или слито с другим, вам не видно либо в
+        другой стране.
+      - 400 `validation.failed` — `query.date` — дата прошла или дальше 60 дней (правило `range`).
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/PitchId'
+      - name: date
+        in: query
+        required: true
+        description: Дата по поясу города поля, от сегодня до 60 дней вперёд
+        schema:
+          type: string
+          format: date
+        example: '2027-01-14'
+      - name: team_id
+        in: query
+        required: true
+        description: Id команды, для которой вы ищете время
+        schema:
+          type: string
+          format: uuid
+        example: '0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10'
+    responses:
+      '200':
+        description: Занятость за сутки
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/PitchBusy'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-queue:
+  get:
+    operationId: listMatchQueue
+    tags: [matches]
+    x-error-codes: [matches.not_found, matches.forbidden_role]
+    summary: Очередь матча
+    description: |
+      Очередь по порядку — ведущему: своей стороны, а в сборе и тренировке — всего матча. Взять человека вне порядка —
+      `addMatchParticipant`. Карточка игрока — `getPlayerCard`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+    responses:
+      '200':
+        description: Очередь
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchQueue'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-requests:
+  get:
+    operationId: listMatchRequests
+    tags: [matches]
+    x-error-codes: [matches.not_found, matches.forbidden_role]
+    summary: Просьбы о месте
+    description: |
+      Просьбы, которые ждут решения, — ведущему: своей стороны, а в сборе и тренировке — всего матча. Подходит ли
+      игрок по возрасту, не сообщается.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+    responses:
+      '200':
+        description: Просьбы
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchRequestList'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+matches:
+  post:
+    operationId: createMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.team_unavailable
+      - matches.pitch_unavailable
+      - matches.limit_reached
+      - matches.try_again
+      - validation.failed
+    summary: Создать матч (черновик)
+    description: |
+      Капитан или вице действующей команды создаёт черновик: поле он не занимает и виден только ведущим; публикует его
+      `publishMatch`. Дата и время — местные, по поясу города поля; город матча — город поля, любой в стране команды.
+      Матч с `max_age` не выше совершеннолетия страны — детский: точные время и поле закрыты от посторонних, без
+      `visibility` вход — по просьбе (`invite_only`), у прочих матчей — `public`. Создатель сразу записан игроком, если
+      проходит возрастной порог. Черновик, время которого прошло, удаляется через 7 дней. Матчи в городе поля выключены
+      — общий 403 `feature.disabled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 403 `matches.forbidden_role` — вы не капитан и не вице команды `team_id`.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.team_unavailable` — команда распущена или на паузе: создавать, публиковать и переносить может
+        только действующая.
+      - 409 `matches.pitch_unavailable` — поля нет, оно закрыто, отклонено или слито с другим, вам не видно либо в
+        другой стране.
+      - 409 `matches.limit_reached` — у команды уже 10 черновиков; поле `limit` ошибки — `team_drafts`.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.<поле>`: `date`, `time` — прошло, дальше 60 дней или такого времени нет;
+        `min_players`, `positions` — не по формату; `min_age`, `max_age`, `min_skill`, `max_skill` — «от» больше «до»
+        или ниже порога страны; `price.total`, `payee_user_id`, `gk_rotation`, `description` — своё правило поля; 400
+        `validation.failed` — неизвестное поле, значение вне перечисления.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новый матч
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchCreate'
+    responses:
+      '201':
+        description: Черновик создан
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+          Location:
+            description: Адрес карточки нового матча
+            required: true
+            schema:
+              type: string
+            example: '/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-publish:
+  post:
+    operationId: publishMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.not_open
+      - matches.too_late
+      - matches.version_conflict
+      - matches.team_unavailable
+      - matches.pitch_unavailable
+      - matches.pitch_busy
+      - matches.limit_reached
+      - matches.try_again
+      - validation.failed
+    summary: Опубликовать матч
+    description: |
+      Черновик становится виден по своей видимости и занимает поле. Не позже чем за час до старта. Условия создания
+      проверяются заново; минимум уже набран — матч сразу `confirmed`. Меньше чем за 3 часа до старта минимум система не
+      проверяет. Поле без брони не блокируется — `lead.warnings: pitch_shared`; поле на проверке — `pitch_pending`,
+      посторонним виден только район. Время или поле занято либо не подходит — черновик не правится: удалите его
+      (`deleteMatchDraft`) и создайте заново. Матчи в городе поля выключены — общий 403 `feature.disabled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.not_open` — матч уже опубликован или отменён.
+      - 409 `matches.too_late` — до старта меньше часа.
+      - 409 `matches.version_conflict` — матч изменили после вашего чтения: перечитайте карточку.
+      - 409 `matches.team_unavailable` — команда распущена или на паузе: создавать, публиковать и переносить может
+        только действующая.
+      - 409 `matches.pitch_unavailable` — поля нет, оно закрыто, отклонено или слито с другим, вам не видно либо в
+        другой стране.
+      - 409 `matches.pitch_busy` — поле в это время занято; поле `free_windows` ошибки — свободные промежутки этих
+        суток, куда матч помещается.
+      - 409 `matches.limit_reached` — исчерпан предел, какой — в поле `limit` ошибки: `team_upcoming` (10 будущих
+        матчей у команды), `creator_upcoming` (10 у вас), `team_day` (2 матча команды в этот день). Матчи, где команда —
+        гости, тоже считаются.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — поле черновика больше не проходит правило (сменились пороги страны): поправьте его в
+        `updateMatch`; 400 `validation.failed` — нет `edit_version`, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Версия карточки
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchPublish'
+    responses:
+      '200':
+        description: Опубликованный матч
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-confirm:
+  post:
+    operationId: confirmMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.not_open
+      - matches.too_late
+      - matches.try_again
+    summary: «Играем всё равно»
+    description: |
+      Ведущий хозяев подтверждает матч без минимума: система его не отменит, статус больше не зависит от состава
+      (перенос отметку сбрасывает). Доступно с первого предупреждения — за 8 часов до старта, у утренних матчей с
+      вечера накануне: действие `confirm` в `lead.actions`. Уже нажато — `200` без изменений.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 409 `matches.not_open` — матч не опубликован, отменён или первого предупреждения ещё не было.
+      - 409 `matches.too_late` — матч уже начался.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-cancel:
+  post:
+    operationId: cancelMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.not_open
+      - matches.try_again
+      - validation.failed
+    summary: Отменить матч
+    description: |
+      Ведущий хозяев отменяет матч до старта, необратимо: поле освобождается, очередь, просьбы и приглашения
+      закрываются, участники получают уведомление. Действует и под ограничением на создание матчей. Черновик не
+      отменяется — `deleteMatchDraft`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 409 `matches.not_open` — матч уже начался, отменён или это черновик.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — причина вне перечисления, комментарий длиннее 200 знаков; 422 `validation.failed` по
+        `body.note` — недопустимый текст.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Причина и комментарий
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchCancelInput'
+    responses:
+      '200':
+        description: Отменённый матч
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-join:
+  post:
+    operationId: joinMatch
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes:
+      - matches.not_found
+      - matches.not_open
+      - identity.restricted
+      - matches.age_not_allowed
+      - matches.removed
+      - matches.rejected
+      - matches.exit_limit
+      - matches.slot_taken
+      - matches.try_again
+      - validation.failed
+    summary: Записаться
+    description: |
+      Одна операция на все пути, итог — в `me.state`: `confirmed` — место ваше; `waitlist` — мест нет, вы в очереди;
+      `requested` — матч «по просьбе», решает ведущий (приглашённый и член команды стороны входят сразу). Без тела
+      место подбирает сервер: ваша позиция, вторая, любое в поле, запас. С `side` и `slot_no` — либо это место, либо
+      `slot_taken`: в очередь молча не ставим. С живым предложением — то же, что `acceptMatchOffer`. Уже записаны, в
+      очереди или с просьбой — `200` без изменений; есть живое приглашение (`me.invite`) — вход без одобрения, и поверх
+      просьбы. Пересечение с другим вашим матчем записи не мешает —
+      `me.warnings`. Матчи в городе поля выключены — общий 403 `feature.disabled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 403 `identity.restricted` — действует ограничение вашего аккаунта; срок — в `restrictions` из `getMe`.
+      - 409 `matches.age_not_allowed` — вы не проходите возрастной порог на дату матча; проверяется раньше всего, что
+        зависит от времени.
+      - 409 `matches.removed` — ведущий вас исключил: войти можно только по новому приглашению.
+      - 409 `matches.rejected` — ведущий отклонил вашу просьбу: войти можно только по новому приглашению.
+      - 409 `matches.exit_limit` — сегодня вы уже трижды вышли из детских матчей; поле `available_at` ошибки — когда
+        можно снова.
+      - 409 `matches.slot_taken` — место занято или удержано под предложение: перечитайте карточку.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.slot_no` — на стороне нет места с таким номером; 400 `validation.failed` —
+        `side` без `slot_no` или наоборот, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: false
+      description: Желаемое место; без тела — подберёт сервер
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchSlotChoice'
+    responses:
+      '200':
+        description: Карточка; итог — в me.state
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-leave:
+  post:
+    operationId: leaveMatch
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes: [matches.not_found, matches.not_open, matches.try_again]
+    summary: Выйти
+    description: |
+      Выход до старта — и для записанного, и для просьбы, и для очереди. Место занимает первый запасной, место запаса
+      предлагается очереди. Вы не участвуете — `200` без изменений. После выхода из детского матча точные время и поле
+      закрываются сразу; три таких выхода за сутки закрывают запись в детские матчи до завтра (`exit_limit`).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-offer-accept:
+  post:
+    operationId: acceptMatchOffer
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes:
+      - matches.not_found
+      - matches.not_open
+      - identity.restricted
+      - matches.age_not_allowed
+      - matches.offer_expired
+      - matches.slot_taken
+      - matches.try_again
+    summary: Занять предложенное место
+    description: |
+      Игрок из очереди занимает место, удержанное под него до `me.offer_expires_at`. За 3 часа до старта предложения
+      гаснут и начинается «кто первый»: та же операция сажает стоящего в очереди на любое свободное место. Матчи в
+      городе поля выключены — общий 403 `feature.disabled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 403 `identity.restricted` — действует ограничение вашего аккаунта; срок — в `restrictions` из `getMe`.
+      - 409 `matches.age_not_allowed` — вы больше не проходите возрастной порог на дату матча; место предложено
+        следующему.
+      - 409 `matches.offer_expired` — предложения нет или его срок вышел; где вы теперь — в карточке.
+      - 409 `matches.slot_taken` — «кто первый»: свободных мест не осталось, очередь за вами сохранена.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-offer-decline:
+  post:
+    operationId: declineMatchOffer
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes: [matches.not_found, matches.not_open, matches.offer_expired, matches.try_again]
+    summary: Отказаться от предложенного места
+    description: |
+      Игрок отказывается от предложения и выходит из очереди; место предлагается следующему. Записаться потом можно
+      снова.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.offer_expired` — предложения нет или его срок вышел.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-me-slot:
+  put:
+    operationId: changeMyMatchSlot
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden
+      - matches.not_open
+      - matches.slot_taken
+      - matches.try_again
+      - validation.failed
+    summary: Сменить своё место
+    description: |
+      Записанный игрок пересаживается на свободное место своей стороны, в сборе и тренировке — любой. Прежнее место —
+      первому запасному или очереди.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden` — вы не записаны на этот матч.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.slot_taken` — место занято или удержано под предложение: перечитайте карточку.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.slot_no` — на стороне нет места с таким номером; 400 `validation.failed` —
+        `side` без `slot_no` или наоборот, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новое место
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchSlotRef'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-me-marks:
+  put:
+    operationId: updateMyMatchMarks
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden
+      - matches.not_open
+      - matches.try_again
+      - validation.failed
+    summary: Отметки «принесу»
+    description: |
+      Записанный игрок отмечает, что принесёт мяч или манишки. Обе отметки задаются сразу.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden` — вы не записаны на этот матч.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Обе отметки
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchMarks'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-participant-slot:
+  put:
+    operationId: moveMatchParticipant
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.not_open
+      - matches.slot_taken
+      - matches.try_again
+      - validation.failed
+    summary: Пересадить игрока
+    description: |
+      Ведущий пересаживает записанного на свободное место своей стороны, в сборе и тренировке — любой.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или этот игрок на него не записан.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.slot_taken` — место занято или удержано под предложение: перечитайте карточку.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.slot_no` — на стороне нет места с таким номером; 400 `validation.failed` —
+        `side` без `slot_no` или наоборот, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/MatchUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новое место
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchSlotRef'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-request-approve:
+  post:
+    operationId: approveMatchRequest
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.not_open
+      - matches.slot_taken
+      - matches.try_again
+      - validation.failed
+    summary: Принять просьбу
+    description: |
+      Ведущий принимает просьбу своей стороны: место есть — игрок записан, нет — в очереди. Без тела место подбирает
+      сервер. Матчи в городе поля выключены — общий 403 `feature.disabled`.
+
+      Итог смотрите в составе ответа. Игрок не проходит по возрасту или из-за ограничения аккаунта — тот же `200` с
+      карточкой, причина не сообщается: просьба закрывается, как при обычном отказе, места игрок не получает.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или живой просьбы этого игрока нет (отозвал, уже
+        решена).
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.slot_taken` — место занято или удержано под предложение: перечитайте карточку.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.slot_no` — на стороне нет места с таким номером; 400 `validation.failed` —
+        `side` без `slot_no` или наоборот, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/MatchUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: false
+      description: Место для игрока; без тела — подберёт сервер
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchSlotChoice'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-request-reject:
+  post:
+    operationId: rejectMatchRequest
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.not_open
+      - matches.try_again
+    summary: Отклонить просьбу
+    description: |
+      Ведущий отклоняет просьбу своей стороны. Повторить её игрок не сможет — только войти по приглашению.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или живой просьбы этого игрока нет (отозвал, уже
+        решена).
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/MatchUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-participants:
+  post:
+    operationId: addMatchParticipant
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.not_open
+      - matches.slot_taken
+      - matches.try_again
+      - validation.failed
+    summary: Взять из очереди вне порядка
+    description: |
+      Ведущий сажает на свободное место человека из очереди, не дожидаясь его череда. Только из очереди — того, кто
+      обратился сам; позвать другого — приглашение. Матчи в городе поля выключены — общий 403 `feature.disabled`.
+
+      Итог смотрите в составе ответа. Игрок не проходит по возрасту или из-за ограничения аккаунта — тот же `200` с
+      карточкой, причина не сообщается: места он не получает и остаётся в очереди.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или этого игрока нет в очереди.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.slot_taken` — место занято или свободных мест нет.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.slot_no` — на стороне нет места с таким номером; 400 `validation.failed` —
+        `side` без `slot_no` или наоборот, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Игрок и место
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchParticipantAdd'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-participant-remove:
+  post:
+    operationId: removeMatchParticipant
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.not_open
+      - matches.try_again
+      - validation.failed
+    summary: Исключить игрока
+    description: |
+      Ведущий исключает записанного своей стороны с кодом причины. Место — первому запасному или очереди; вернуться
+      игрок сможет только по новому приглашению. Себя исключить нельзя — `leaveMatch`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или этот игрок на него не записан.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны, либо это вы сами.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/MatchUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Причина
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchParticipantRemove'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-reschedule:
+  post:
+    operationId: rescheduleMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.not_open
+      - matches.too_late
+      - matches.version_conflict
+      - matches.team_unavailable
+      - matches.pitch_unavailable
+      - matches.pitch_busy
+      - matches.limit_reached
+      - matches.try_again
+      - validation.failed
+    summary: Перенести матч
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Ведущий хозяев меняет время, поле или то и другое не
+      позже чем за 2 часа до прежнего старта; новый старт — не раньше чем через 3 часа. Записанные места держатся,
+      каждому — «Буду» или «Не смогу» до `me.answer_until`; предложения очереди и вызовы закрываются. Гости отдельно не
+      подтверждают. Черновик не переносится — удалите его (`deleteMatchDraft`) и создайте заново. Матчи в городе поля
+      выключены — общий 403 `feature.disabled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.not_open` — матч уже начался, закончился, отменён или это черновик.
+      - 409 `matches.too_late` — до прежнего старта меньше 2 часов.
+      - 409 `matches.version_conflict` — матч изменили после вашего чтения: перечитайте карточку.
+      - 409 `matches.team_unavailable` — команда распущена или на паузе: создавать, публиковать и переносить может
+        только действующая.
+      - 409 `matches.pitch_unavailable` — поля нет, оно закрыто, отклонено или слито с другим, вам не видно либо в
+        другой стране.
+      - 409 `matches.pitch_busy` — поле в это время занято; поле `free_windows` ошибки — свободные промежутки этих
+        суток, куда матч помещается.
+      - 409 `matches.limit_reached` — исчерпан предел, какой — в поле `limit` ошибки: `team_upcoming` (10 будущих
+        матчей у команды), `creator_upcoming` (10 у вас), `team_day` (2 матча команды в этот день). Матчи, где команда —
+        гости, тоже считаются.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 422 `validation.failed` — `body.date`, `body.time` — новый старт ближе 3 часов, дальше 60 дней или такого
+        времени нет; 400 `validation.failed` — нет обязательного поля, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Новое расписание и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchReschedule'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-reschedule-answer:
+  post:
+    operationId: answerMatchReschedule
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden
+      - matches.not_open
+      - matches.too_late
+      - matches.try_again
+      - validation.failed
+    summary: Ответить на перенос
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Записанный отвечает «Буду» или «Не смогу». «Не смогу»
+      освобождает место без последствий, в счёт выходов не идёт. Ответ можно сменить, пока срок не вышел; не ответивший
+      к сроку теряет место. Исключение — срок, попавший в ночь (22:00–09:00 по поясу матча): молчащий остаётся в
+      составе, и его «Не смогу» принимается без последствий до самого старта. Не отправляйте его в `leaveMatch`: выход
+      из детского матча идёт в счёт `exit_limit`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden` — вы не записаны на этот матч.
+      - 409 `matches.not_open` — матч начался, отменён или переноса, на который нужен ответ, нет.
+      - 409 `matches.too_late` — срок ответа вышел (кроме ночного срока у того, кто ещё не ответил).
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Ответ
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchRescheduleAnswerInput'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-invites:
+  post:
+    operationId: inviteToMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.player_not_found
+      - matches.not_open
+      - matches.try_again
+      - validation.failed
+    summary: Позвать игрока
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Ведущий зовёт игрока по нику на свою сторону.
+      Приглашение место не держит, даёт увидеть `team_only` и войти без одобрения. Ответ одинаков для любого игрока:
+      подходит ли он по возрасту и не записан ли уже, не сообщается. Приглашений — до 50 в сутки на команду, дальше
+      общий 429 `ratelimit.exceeded`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 404 `matches.player_not_found` — ника нет, ник прежний (в карантине), игрок заблокирован, удалён или в периоде
+        удаления — один ответ.
+      - 400 `validation.failed` — `body.nickname` пуст или длиннее 64, неизвестное поле.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Ник игрока
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchInviteCreate'
+    responses:
+      '200':
+        description: Приглашение — новое или уже открытое
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchInvite'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  get:
+    operationId: listMatchInvites
+    tags: [matches]
+    x-error-codes: [matches.not_found, matches.forbidden_role]
+    summary: Приглашения на матч
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Приглашения своей стороны — ведущему. Отказавшийся
+      виден как «не принял», без причины.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+    responses:
+      '200':
+        description: Приглашения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchInviteList'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-invites-team:
+  post:
+    operationId: inviteTeamToMatch
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes: [matches.not_found, matches.forbidden_role, matches.not_open, matches.try_again]
+    summary: Позвать состав
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Приглашения всем активным членам команды ведущего
+      разом. Уже записанные и позванные пропускаются. Предел — те же 50 приглашений в сутки на команду (429
+      `ratelimit.exceeded`).
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Сколько приглашений создано
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchTeamInviteResult'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-invite-revoke:
+  post:
+    operationId: revokeMatchInvite
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.invite_closed
+      - matches.try_again
+    summary: Отозвать приглашение
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Ведущий отзывает приглашение своей стороны, на
+      которое ещё не ответили.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или этого игрока на него не звали.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны.
+      - 409 `matches.invite_closed` — на приглашение уже ответили, его отозвали или матч начался.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/MatchUserId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-invite-accept:
+  post:
+    operationId: acceptMatchInvite
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes:
+      - matches.not_found
+      - matches.not_open
+      - identity.restricted
+      - matches.age_not_allowed
+      - matches.exit_limit
+      - matches.invite_closed
+      - matches.try_again
+    summary: Принять приглашение
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Приглашённый входит без одобрения: место подбирает
+      сервер, мест нет — очередь (`me.state`). Хотите выбрать место — `joinMatch`. Возраст проверяется здесь и раньше
+      всего, что зависит от времени; отказ видите только вы. Кому время матча скрыто, до конца части дня старта получает
+      тот же ответ, что до старта: ни код, ни статус не называют, что матч начался. Матчи в городе поля выключены —
+      общий 403 `feature.disabled`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 403 `identity.restricted` — действует ограничение вашего аккаунта; срок — в `restrictions` из `getMe`.
+      - 409 `matches.age_not_allowed` — вы не проходите возрастной порог на дату матча.
+      - 409 `matches.exit_limit` — сегодня вы уже трижды вышли из детских матчей; поле `available_at` ошибки — когда
+        можно снова.
+      - 409 `matches.invite_closed` — приглашения нет, его отозвали или вы уже ответили.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка; итог — в me.state
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-invite-decline:
+  post:
+    operationId: declineMatchInvite
+    tags: [matches]
+    x-rate-limit: match_join
+    x-error-codes: [matches.not_found, matches.invite_closed, matches.try_again]
+    summary: Отказаться от приглашения
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Приглашённый отказывается; ведущий видит «не принял»,
+      без причины. Записаться потом можно на общих условиях. Кому время матча скрыто, до конца части дня старта получает
+      тот же ответ, что до старта: ни код, ни статус не называют, что матч начался.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 409 `matches.invite_closed` — приглашения нет, его отозвали или вы уже ответили.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-goalkeepers:
+  get:
+    operationId: getMatchGoalkeepers
+    tags: [matches]
+    x-error-codes: [matches.not_found, matches.forbidden]
+    summary: Очередь вратарей
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Кто и когда встаёт в ворота, по сторонам —
+      записанным и ведущим. До старта порядок считается по составу, на старте фиксируется (`fixed`). Таймер отрезков —
+      у клиента.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или вратарь по очереди в нём не включён (`gk_rotation`
+        карточки).
+      - 403 `matches.forbidden` — вы не записаны на этот матч и не ведёте сторону.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+    responses:
+      '200':
+        description: Очередь вратарей
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchGoalkeepers'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  put:
+    operationId: setMatchGoalkeepers
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.forbidden
+      - matches.not_open
+      - matches.try_again
+      - validation.failed
+    summary: Переставить вратарей
+    description: |
+      Ещё не построено (план matches-2): 501 http.not_implemented. Ведущий задаёт порядок вратарей своей стороны до
+      старта, в сборе и тренировке — любой. Режим и длину отрезка меняет `updateMatch`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, он вам не виден, или вратарь по очереди в нём не включён.
+      - 403 `matches.forbidden_role` — вы не ведущий: капитан или вице команды этого матча.
+      - 403 `matches.forbidden` — вы ведущий, но не этой стороны.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Сторона и порядок
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchGoalkeepersPut'
+    responses:
+      '200':
+        description: Очередь после перестановки
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchGoalkeepers'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+city-match-challenges:
+  get:
+    operationId: listCityChallenges
+    tags: [matches]
+    x-error-codes: [validation.failed]
+    summary: Открытые вызовы города
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Живые открытые вызовы «ищем соперника» города —
+      любому вошедшему; откликается ведущий своей командой (`respondToChallenge`). Города нет — пустая страница.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 400 `validation.failed` — `query.cursor` — курсор негодный или от другого списка.
+    parameters:
+      - name: cityId
+        in: path
+        required: true
+        description: Id города
+        schema:
+          type: string
+          format: uuid
+        example: '3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47'
+      - name: format
+        in: query
+        required: false
+        description: Только матчи этих форматов; несколько — повторите параметр
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '../root.yaml#/components/schemas/MatchFormat'
+        example:
+          - 5x5
+          - 6x6
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница вызовов
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallengePage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+me-match-challenges:
+  get:
+    operationId: listMyTeamChallenges
+    tags: [matches]
+    x-error-codes: [validation.failed]
+    summary: Вызовы моих команд
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Вызовы команд, которые вы ведёте: брошенные вами,
+      адресованные вам и открытые, на которые ваши команды откликнулись (`my_responses` — чем кончилось). Сначала ждущие
+      ответа.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 400 `validation.failed` — `query.cursor` — курсор негодный или от другого списка.
+    parameters:
+      - name: box
+        in: query
+        required: false
+        description: >-
+          incoming — адресованы вашим командам; outgoing — брошены ими; responded — открытые, на которые они
+          откликнулись; без параметра — все
+        schema:
+          type: string
+          enum: [incoming, outgoing, responded]
+          x-extensible-enum: true
+          x-enum-varnames: [MyChallengesIncoming, MyChallengesOutgoing, MyChallengesResponded]
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница вызовов
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallengePage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenges:
+  post:
+    operationId: createMatchChallenge
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.not_open
+      - matches.too_late
+      - matches.team_unavailable
+      - matches.opponent_not_allowed
+      - matches.limit_reached
+      - matches.try_again
+      - validation.failed
+    summary: Бросить вызов
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий хозяев ищет соперника на опубликованный
+      сбор со свободной второй стороной: команде по выбору или любой в городе. Поле уже занято матчем; соперник не
+      нашёлся — остаётся сбор. Детский матч — только адресный вызов. Срок ответа — в `expires_at`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден, либо команды `to_team_id` нет или она вам не
+        видна — один ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.not_open` — матч не опубликован, начался, отменён или соперник уже есть.
+      - 409 `matches.too_late` — до старта меньше суток.
+      - 409 `matches.team_unavailable` — ваша команда или команда-адресат распущена либо на паузе.
+      - 409 `matches.opponent_not_allowed` — адресат не может быть соперником: другая страна, непересекающиеся
+        возрастные пороги, своя же команда; либо открытый вызов от детского матча.
+      - 409 `matches.limit_reached` — уже есть живой открытый вызов, вызов этой команде или 5 адресных; поле `limit`
+        ошибки — `match_challenges`.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Адресат или пустой объект — открытый вызов
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchChallengeCreate'
+    responses:
+      '201':
+        description: Вызов создан
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallenge'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenge-cancel:
+  post:
+    operationId: cancelMatchChallenge
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      [matches.not_found, matches.forbidden_role, matches.challenge_closed, matches.try_again]
+    summary: Отозвать вызов
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий хозяев отзывает живой вызов (`close_code:
+      withdrawn`); отклики закрываются.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет или его матч вам не виден.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 409 `matches.challenge_closed` — вызов уже закрыт или просрочен.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Закрытый вызов
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallenge'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenge-accept:
+  post:
+    operationId: acceptMatchChallenge
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.challenge_closed
+      - matches.team_unavailable
+      - matches.opponent_not_allowed
+      - matches.limit_reached
+      - matches.try_again
+      - validation.failed
+    summary: Принять вызов
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий команды-адресата принимает вызов: матч
+      становится `friendly`, вторая сторона — вашей команды, остальные вызовы матча закрываются. Аренда делится между
+      командами пополам, если хозяева не снизили вашу часть. Записанные раньше на второй стороне остаются, решаете вы.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет или его матч вам не виден.
+      - 403 `matches.forbidden_role` — вы не ведущий команды-адресата.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.challenge_closed` — вызов уже закрыт, просрочен или матч с тех пор перенесли.
+      - 409 `matches.team_unavailable` — одна из команд распущена или на паузе.
+      - 409 `matches.opponent_not_allowed` — эта команда не может быть соперником: другая страна, непересекающиеся
+        возрастные пороги, своя же команда или один человек вёл бы обе стороны.
+      - 409 `matches.limit_reached` — предел вашей команды, свои и гостевые матчи вместе; какой — в поле `limit` ошибки:
+        `team_upcoming` (10 будущих), `team_day` (2 в этот день).
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Версия расписания
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchChallengeAccept'
+    responses:
+      '200':
+        description: 'Вызов закрыт: соперник найден'
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallenge'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenge-decline:
+  post:
+    operationId: declineMatchChallenge
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      [matches.not_found, matches.forbidden_role, matches.challenge_closed, matches.try_again]
+    summary: Отклонить вызов
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий команды-адресата отказывается (`close_code:
+      declined`); хозяева могут позвать другую команду.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет или его матч вам не виден.
+      - 403 `matches.forbidden_role` — вы не ведущий команды-адресата.
+      - 409 `matches.challenge_closed` — вызов уже закрыт или просрочен.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Закрытый вызов
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallenge'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenge-responses:
+  post:
+    operationId: respondToChallenge
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.challenge_closed
+      - matches.team_unavailable
+      - matches.opponent_not_allowed
+      - matches.try_again
+      - validation.failed
+    summary: Откликнуться на открытый вызов
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий откликается своей командой на открытый
+      вызов; соперника выбирают хозяева. Команда уже откликнулась — `200` с тем же откликом.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет или его матч вам не виден.
+      - 403 `matches.forbidden_role` — вы не ведущий команды `team_id`.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.challenge_closed` — вызов уже закрыт, просрочен или матч с тех пор перенесли.
+      - 409 `matches.team_unavailable` — ваша команда распущена или на паузе.
+      - 409 `matches.opponent_not_allowed` — эта команда не может быть соперником: другая страна, непересекающиеся
+        возрастные пороги, своя же команда или один человек вёл бы обе стороны.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Ваша команда
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchChallengeTeam'
+    responses:
+      '200':
+        description: Отклик — новый или уже открытый
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallengeResponse'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+  get:
+    operationId: listChallengeResponses
+    tags: [matches]
+    x-error-codes: [matches.not_found, matches.forbidden_role]
+    summary: Отклики на вызов
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Команды, откликнувшиеся на открытый вызов, —
+      ведущему хозяев.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет или его матч вам не виден.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+    responses:
+      '200':
+        description: Отклики
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallengeResponseList'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenge-response-withdraw:
+  post:
+    operationId: withdrawChallengeResponse
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - matches.challenge_closed
+      - matches.try_again
+      - validation.failed
+    summary: Отозвать отклик
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий отзывает отклик своей команды, пока
+      соперника не выбрали.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет, его матч вам не виден или эта команда не откликалась.
+      - 403 `matches.forbidden_role` — вы не ведущий команды `team_id`.
+      - 409 `matches.challenge_closed` — вызов уже закрыт или отклик отозван.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Ваша команда
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchChallengeTeam'
+    responses:
+      '200':
+        description: Отозванный отклик
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallengeResponse'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-challenge-choose:
+  post:
+    operationId: chooseChallengeResponse
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes:
+      - matches.not_found
+      - matches.forbidden_role
+      - identity.restricted
+      - matches.challenge_closed
+      - matches.team_unavailable
+      - matches.opponent_not_allowed
+      - matches.try_again
+      - validation.failed
+    summary: Выбрать соперника
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий хозяев выбирает команду из откликов: матч
+      становится `friendly`, остальные отклики и вызовы матча закрываются.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — вызова нет, его матч вам не виден или эта команда не откликалась.
+      - 403 `matches.forbidden_role` — вы не ведущий хозяев: капитан или вице команды, создавшей матч.
+      - 403 `identity.restricted` — действует ограничение на создание матчей; срок — в `restrictions` из `getMe`.
+      - 409 `matches.challenge_closed` — вызов уже закрыт, просрочен или матч с тех пор перенесли.
+      - 409 `matches.team_unavailable` — одна из команд распущена или на паузе.
+      - 409 `matches.opponent_not_allowed` — эта команда не может быть соперником: другая страна, непересекающиеся
+        возрастные пороги, своя же команда, один человек вёл бы обе стороны или у команды исчерпан её
+        предел матчей. Какая из причин — не сообщается: выберите другую команду.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — неизвестное поле или значение не по схеме.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchChallengeId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    requestBody:
+      required: true
+      description: Команда и версия расписания
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/MatchChallengeChoose'
+    responses:
+      '200':
+        description: 'Вызов закрыт: соперник найден'
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MatchChallenge'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-leave-as-away:
+  post:
+    operationId: leaveAsAwayTeam
+    tags: [matches]
+    x-rate-limit: match_write
+    x-error-codes: [matches.not_found, matches.forbidden_role, matches.not_open, matches.try_again]
+    summary: Снять команду гостей
+    description: |
+      Ещё не построено (план matches-3): 501 http.not_implemented. Ведущий гостей снимает свою команду до старта: матч
+      снова сбор, её игроки выходят без последствий и могут записаться заново, вся аренда — на хозяевах.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет или он вам не виден (чужой черновик, `team_only` постороннему) — один
+        ответ без различий.
+      - 403 `matches.forbidden_role` — вы не ведущий команды гостей.
+      - 409 `matches.not_open` — матч уже начался, отменён или соперника нет.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+    responses:
+      '200':
+        description: Карточка матча после изменения
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/Match'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

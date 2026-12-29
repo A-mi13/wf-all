@@ -143,7 +143,8 @@ func TestPutAppVersionsUnknownPlatform(t *testing.T) {
 	}
 }
 
-// listFeatureFlags — сид 0010: version = 1, городов нет.
+// listFeatureFlags — сид миграций: городов нет, version = 1. Исключение — match_comments: 0037 выключает его до модуля
+// moderation и поднимает версию (спека matches, И4), поэтому ровно 2 и выключен.
 func TestListFeatureFlags(t *testing.T) {
 	t.Parallel()
 	e := newGeoStaffEnv(t)
@@ -155,10 +156,21 @@ func TestListFeatureFlags(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &l); err != nil || len(l.Items) == 0 {
 		t.Fatalf("%v %s", err, rec.Body.String())
 	}
+	comments := false
 	for _, f := range l.Items {
-		if f.Version != 1 || len(f.EnabledCityIds) != 0 || f.Description == "" {
-			t.Fatalf("сид: %+v", f)
+		version := int64(1)
+		if f.Key == "match_comments" {
+			comments, version = true, 2
+			if f.EnabledGlobally {
+				t.Errorf("match_comments включён: %+v", f)
+			}
 		}
+		if f.Version != version || len(f.EnabledCityIds) != 0 || f.Description == "" {
+			t.Errorf("сид (ждали версию %d): %+v", version, f)
+		}
+	}
+	if !comments {
+		t.Error("в списке нет match_comments")
 	}
 	if rec.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("Cache-Control %q", rec.Header().Get("Cache-Control"))

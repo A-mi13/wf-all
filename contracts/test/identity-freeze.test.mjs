@@ -16,8 +16,10 @@ import { bullet, operationsOf, section, sha256, slice } from '../src/freeze.mjs'
 // с пометкой (Р42); запись — в журнале native-handoff.md.
 // 28.12.2026, итоговое ревью teams 2 (часть C, пункты 15–18): только тексты описаний — Problem.reasons,
 // Problem.available_at (коды teams), withdrawCaptainApplication и submitCaptainApplication (заявка с team_handover).
-const PUBLIC_IDENTITY_SHA256 = '7bbd0520ebc7d6276a52517e0e7acf1d2156431339479ba20564e193f5d58dd4';
-const ADMIN_IDENTITY_SHA256 = '8970cd7a6a7f1dd81565b87d8eaded8794ba08ca9c873a8b2a0ad2175d598ccc';
+// 29.12.2026, план matches 1, Task 1а: только текст описания Problem.available_at — дописаны коды
+// matches.thresholds_too_soon и matches.exit_limit.
+const PUBLIC_IDENTITY_SHA256 = '4d6af48c579efee8f0dc624043a2e649dabcabdd60ce32f97a7440745ccf05a0';
+const ADMIN_IDENTITY_SHA256 = '9e622d9f9f617fed03d0a32ff941c090e557b4a3627ee0a18bd12d0299ca2358';
 
 const load = async (path) =>
   parse(await readFile(new URL(`../openapi/${path}`, import.meta.url), 'utf8'));

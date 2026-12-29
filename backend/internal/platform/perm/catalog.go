@@ -147,6 +147,11 @@ var rows = []row{
 	city(changing("teams.teams.moderate", "очистить описание, переименовать принудительно и отправить команду в архив с причиной",
 		allow, allow, scoped, deny)),
 	city(changing("teams.captaincy.decide", "одобрять и отклонять запросы «капитан пропал»", allow, allow, scoped, deny)),
+	// matches — матчи (спека matches §7): чтение — и поддержке (детский матч и поле «на проверке» — под маской гостя);
+	// отмена — модератор города поля, одним человеком
+	city(reading("matches.matches.read", "матчи: таблица, карточка с составом (ники, без возраста) и журналом", allow, allow,
+		scoped, allow)),
+	city(changing("matches.matches.moderate", "отменить матч с причиной", allow, allow, scoped, deny)),
 
 	// черновые строки будущих модулей (макет 07, «Роли и доступ»)
 	draft(city(reading("moderation.reports.read", "читать жалобы и споры", allow, allow, scoped, allow))),

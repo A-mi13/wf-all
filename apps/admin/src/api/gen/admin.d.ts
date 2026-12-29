@@ -1227,6 +1227,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/menu-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Счётчики меню
+         * @description Числа у пунктов меню одним запросом вместо трёх-четырёх: подтверждения, заявки в капитаны, очередь «Площадок» и
+         *     матчи, которые «не переехали» при слиянии полей. Каждый счётчик считается по вашим правам и городам — как
+         *     список раздела; нет права на раздел — `null`. Меню опрашивает раз в минуту с заголовком `X-WF-Background: 1`:
+         *     фоновый опрос не продлевает сессию. Один счётчик не посчитался — `null` у него, остальные приходят. Своих
+         *     ошибок нет.
+         */
+        get: operations["getMenuCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit": {
         parameters: {
             query?: never;
@@ -2460,6 +2484,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Матчи
+         * @description Таблица раздела «Матчи»: будущие — ближние первыми, прошедшие (`date_to` раньше сегодняшнего дня) — новые
+         *     первыми. Черновики не видны никому из сотрудников. Модератору — только матчи на полях его городов (чужой город
+         *     фильтра — пустая страница). Поддержке детский матч и матч на поле «на проверке» приходят под маской гостя: без
+         *     времени и поля, а фильтры по полю и по статусу скрытое не выдают. Фильтры складываются (И); страница бывает
+         *     короче `limit` и при непустом `next_cursor`.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 400 `validation.failed` — `query.date_to` раньше `date_from` (правило `range`); `query.cursor` — курсор
+         *       негодный.
+         */
+        get: operations["listMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matches/{matchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Карточка матча
+         * @description Карточка матча для сотрудника: поля, стороны с капитанами, состав со всеми состояниями и никами (без возраста),
+         *     вызовы, журнал действий с этим матчем (с правом `audit.log.read`), `can_moderate` — можно ли отменить. Поддержке
+         *     под маской — без состава, вызовов и журнала.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `matches.not_found` — матча нет, это черновик или он в чужом для модератора городе.
+         */
+        get: operations["getMatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matches/{matchId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отменить матч
+         * @description Модератор города поля, админ или владелец отменяет матч до старта, одним человеком и необратимо: поле
+         *     освобождается, очередь, просьбы, приглашения и вызовы закрываются, участникам уходит уведомление. В журнал
+         *     действий — код причины и версия, без комментария. Ответ — карточка.
+         *
+         *     Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+         *     - 404 `matches.not_found` — матча нет, это черновик или он в чужом для модератора городе.
+         *     - 409 `matches.self_action` — ваша связанная учётка игрока — в этом матче или в одной из его команд: решит
+         *       другой сотрудник.
+         *     - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+         *     - 409 `matches.version_conflict` — матч изменили после вашего чтения: перечитайте карточку.
+         *     - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+         *     - 400 `validation.failed` — причина вне перечисления, комментарий длиннее 200 знаков; 422 `validation.failed` по
+         *       `body.note` — недопустимый текст.
+         */
+        post: operations["cancelMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2531,7 +2640,7 @@ export interface components {
             methods?: string[];
             /**
              * Format: date-time
-             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней), identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа), teams.rename_too_soon (переименование команды раньше 90 дней), teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан пропал»)
+             * @description Когда действие станет доступно (UTC) — только у identity.nickname_change_too_soon (смена ника раньше 30 дней), identity.application_cooldown (повторная заявка в капитаны раньше 7 дней после отказа), teams.rename_too_soon (переименование команды раньше 90 дней), teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без паузы поля нет), teams.claim_not_allowed (с какого дня можно подать запрос «капитан пропал»), matches.thresholds_too_soon (смена порогов матчей команды раньше суток) и matches.exit_limit (запись в детские матчи закрыта до конца суток)
              * @example 2026-12-13T09:30:00Z
              */
             available_at?: string;
@@ -2547,6 +2656,26 @@ export interface components {
              * @example 1842
              */
             job_id?: number;
+            /** @description Только у matches.pitch_busy — свободные промежутки поля за сутки матча (UTC), куда он помещается целиком: не короче запрошенной длительности, зазор между матчами учтён, прошедшее исключено. Пустой список — в эти сутки места нет */
+            free_windows?: {
+                /**
+                 * Format: date-time
+                 * @description Начало промежутка (UTC), включительно
+                 * @example 2027-01-14T18:40:00Z
+                 */
+                from: string;
+                /**
+                 * Format: date-time
+                 * @description Конец промежутка (UTC), не включая
+                 * @example 2027-01-14T21:00:00Z
+                 */
+                to: string;
+            }[];
+            /**
+             * @description Только у matches.limit_reached — какой предел исчерпан: team_upcoming (10 будущих матчей у команды, свои и гостевые вместе), creator_upcoming (10 будущих матчей у создателя), team_day (2 матча команды в один день игры, свои и гостевые вместе), team_drafts (10 черновиков у команды), match_challenges (вызовы одного матча). Список открытый: незнакомое значение показывайте общим текстом кода
+             * @example team_upcoming
+             */
+            limit?: string;
             /** @description Задача антибота — только у humancheck.required. Формат протокола ALTCHA, поля в camelCase, как их ждёт виджет ALTCHA: найдите число от 0 до maxNumber, при котором SHA-256(salt + число) в hex равен challenge, и повторите запрос с решением в заголовке X-WF-Humancheck (base64 от JSON с полями algorithm, challenge, number, salt, signature) */
             challenge?: {
                 /**
@@ -4163,11 +4292,35 @@ export interface components {
              */
             store_url: string;
         };
+        /** @description Счётчик пункта меню — считает не дальше 100 */
+        MenuCount: {
+            /**
+             * @description Сколько элементов ждёт, не больше 100
+             * @example 7
+             */
+            count: number;
+            /**
+             * @description true — элементов больше, чем count; рисуйте «99+»
+             * @example false
+             */
+            more: boolean;
+        };
+        /** @description Счётчики пунктов меню одним запросом (план matches 1, R27). null — у вас нет права на раздел или счётчик сейчас не посчитался: числа у пункта нет, остальные счётчики верны */
+        MenuCounts: {
+            /** @description Подтверждения, которые вы можете решить; null — счётчика нет */
+            approvals: components["schemas"]["MenuCount"] | null;
+            /** @description Заявки в капитаны, которые ждут решения; null — счётчика нет */
+            captain_applications: components["schemas"]["MenuCount"] | null;
+            /** @description Очередь «Площадок»; null — счётчика нет */
+            pitches: components["schemas"]["MenuCount"] | null;
+            /** @description Будущие матчи с меткой «не переехал» после слияния полей; null — счётчика нет */
+            matches: components["schemas"]["MenuCount"] | null;
+        };
         /**
          * @description Ключ флага функции — подпись в локалях админки (flags.<ключ>.title и .note). Список открытый: флаг из новой миграции, которого нет в этом списке, приходит своим ключом — экран показывает сам ключ. Только в ответах: путь updateFeatureFlag принимает любой ключ по шаблону
          * @enum {string}
          */
-        FeatureFlagKey: "subscriptions" | "economy" | "lootboxes" | "predictions" | "competitions" | "city_tables" | "challenges" | "match_comments" | "payment_flags" | "ads" | "gk_rotation" | "auth_apple" | "auth_google" | "auth_passkeys" | "auth_apple_login" | "auth_google_login" | "auth_passkeys_login" | "players_public_profiles" | "teams";
+        FeatureFlagKey: "subscriptions" | "economy" | "lootboxes" | "predictions" | "competitions" | "city_tables" | "challenges" | "match_comments" | "payment_flags" | "ads" | "gk_rotation" | "auth_apple" | "auth_google" | "auth_passkeys" | "auth_apple_login" | "auth_google_login" | "auth_passkeys_login" | "players_public_profiles" | "teams" | "matches";
         /** @description Флаг функции. Функция включена в городе, если флаг включён везде или город в enabled_city_ids */
         FeatureFlag: {
             key: components["schemas"]["FeatureFlagKey"];
@@ -6167,6 +6320,454 @@ export interface components {
         AdminCaptaincyClaimReject: {
             reason_code: components["schemas"]["TeamCaptaincyClaimRejectReason"];
         };
+        /**
+         * @description Тип матча: friendly — две команды друг против друга (сбор стал им, когда нашёлся соперник); pickup — сбор: одна команда-организатор, стороны делятся на месте; training — тренировка своей команды
+         * @enum {string}
+         */
+        MatchType: "friendly" | "pickup" | "training";
+        /**
+         * @description Кто может войти: team_only — члены команды и приглашённые (остальным матч не виден: 404); invite_only — виден в ленте, вход — просьба, решает ведущий; public — место занимает сам игрок
+         * @enum {string}
+         */
+        MatchVisibility: "team_only" | "invite_only" | "public";
+        /**
+         * @description Статус матча: draft — черновик, поле не занято, видят только ведущие; scheduled — опубликован, минимум ещё не набран; confirmed — состоится; live — идёт; awaiting_report — закончился, ждёт протокола; completed — протокол принят; cancelled — отменён (cancel); expired — протокола не дождались. Тому, кому время скрыто, до конца части дня старта приходит предматчевый статус, live не приходит никогда
+         * @enum {string}
+         */
+        MatchStatus: "draft" | "scheduled" | "confirmed" | "live" | "awaiting_report" | "completed" | "cancelled" | "expired";
+        /**
+         * @description Сторона матча: home — хозяева (команда, создавшая матч); away — вторая сторона
+         * @enum {string}
+         */
+        MatchTeamSide: "home" | "away";
+        /**
+         * @description Точность времени: exact — время открыто; daypart — время скрыто от вас правилом видимости, известны дата и часть дня
+         * @enum {string}
+         */
+        MatchPrecision: "exact" | "daypart";
+        /**
+         * @description Точность места: exact — поле открыто; district — поле скрыто от вас правилом видимости, известен район; city — известен только город (район указал бы на поле или не задан)
+         * @enum {string}
+         */
+        MatchPlacePrecision: "exact" | "district" | "city";
+        /**
+         * @description Часть дня старта по поясу матча, целиком внутри одной даты: early — 00–06, morning — 06–12, day — 12–17, evening — 17–22, night — 22–24
+         * @enum {string}
+         */
+        MatchDaypart: "early" | "morning" | "day" | "evening" | "night";
+        /**
+         * @description Аренда: free — бесплатно; known — сумма известна (total скрыт — сумма закрыта от вас правилом видимости); unknown — «уточнит капитан»
+         * @enum {string}
+         */
+        MatchPriceState: "free" | "known" | "unknown";
+        /**
+         * @description Причина отмены. Ведущий хозяев: weather — погода; pitch_problem — проблема с полем; not_enough_players — не набрались (этот же код ставит система за 2 часа до старта); changed_plans — планы изменились; other — другое. Модератор: fake — матч не настоящий; no_booking — поле не забронировано; unsafe — небезопасно; rules — нарушение правил. Система: pitch_gone — поле закрыто или отклонено; organizer_gone — у хозяев не осталось ведущего
+         * @enum {string}
+         */
+        MatchCancelCode: "weather" | "pitch_problem" | "not_enough_players" | "changed_plans" | "other" | "fake" | "no_booking" | "unsafe" | "rules" | "pitch_gone" | "organizer_gone";
+        /**
+         * @description Кто отменил: captain — ведущий хозяев; moderator — модератор; system — система
+         * @enum {string}
+         */
+        MatchCancelSource: "captain" | "moderator" | "system";
+        /**
+         * @description Статус вызова: pending — ждёт ответа до expires_at; closed — закрыт, причина в close_code
+         * @enum {string}
+         */
+        MatchChallengeStatus: "pending" | "closed";
+        /**
+         * @description Чем кончился вызов: matched — соперник найден; declined — адресат отказался; expired — истёк срок; withdrawn — хозяева отозвали; match_cancelled — матч отменён; match_changed — матч перенесён, начался или стал детским
+         * @enum {string}
+         */
+        MatchChallengeCloseCode: "matched" | "declined" | "expired" | "withdrawn" | "match_cancelled" | "match_changed";
+        /**
+         * @description Причина отмены модератором: fake — матч не настоящий; no_booking — поле не забронировано; unsafe — небезопасно; rules — нарушение правил
+         * @enum {string}
+         */
+        AdminMatchCancelReason: "fake" | "no_booking" | "unsafe" | "rules";
+        /**
+         * @description Состояние участника: invited — приглашён; requested — просьба ждёт ведущего; waitlist — в очереди; offered — предложено место; confirmed — записан; left — вышел; declined — отказался; rejected — просьбу отклонили; removed — исключён; closed — матч начался или отменён, пока ждал (прежнее состояние — closed_from)
+         * @enum {string}
+         */
+        MatchParticipantState: "invited" | "requested" | "waitlist" | "offered" | "confirmed" | "left" | "declined" | "rejected" | "removed" | "closed";
+        /**
+         * @description Почему участие кончилось: self — сам; no_place, rules, duplicate, other — исключил ведущий (не хватает мест, правила, вторая учётка, другое); reschedule — не смог после переноса; team_left — ушёл из команды; account_gone — аккаунт удалён или заблокирован; invite_revoked — ведущий отозвал приглашение; match_cancelled — матч отменён; opponent_left — команда-соперник снялась; match_started — матч начался
+         * @enum {string}
+         */
+        MatchEndCode: "self" | "no_place" | "rules" | "duplicate" | "other" | "reschedule" | "team_left" | "account_gone" | "invite_revoked" | "match_cancelled" | "opponent_left" | "match_started";
+        /** @description Город поля — id, адрес в вебе и название на языке страны */
+        MatchCity: {
+            /**
+             * Format: uuid
+             * @description Id города
+             * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+             */
+            id: string;
+            /**
+             * @description Адрес города в вебе
+             * @example stavropol
+             */
+            slug: string;
+            /**
+             * @description Название города на языке страны
+             * @example Ставрополь
+             */
+            name: string;
+        };
+        /** @description Когда матч. precision отличает «скрыто правилом» от «нет данных»: exact — starts_at и ends_at есть всегда; daypart — время скрыто от вас (детский матч), полей starts_at и ends_at нет, показывайте дату и часть дня. Экран обязан нарисовать оба случая */
+        MatchWhen: {
+            precision: components["schemas"]["MatchPrecision"];
+            /**
+             * Format: date
+             * @description Дата старта по поясу матча
+             * @example 2027-01-14
+             */
+            date: string;
+            daypart: components["schemas"]["MatchDaypart"];
+            /**
+             * Format: date-time
+             * @description Начало (UTC); поля нет — время скрыто от вас правилом видимости (precision: daypart)
+             * @example 2027-01-14T17:00:00Z
+             */
+            starts_at?: string;
+            /**
+             * Format: date-time
+             * @description Конец (UTC); поля нет — время скрыто от вас правилом видимости (precision: daypart)
+             * @example 2027-01-14T18:30:00Z
+             */
+            ends_at?: string;
+            /**
+             * @description Пояс матча (IANA) — пояс города поля; местное время старта считайте по нему, а не по поясу устройства
+             * @example Europe/Moscow
+             */
+            timezone: string;
+        };
+        /** @description Команда матча */
+        MatchTeam: {
+            /**
+             * Format: uuid
+             * @description Id команды
+             * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+             */
+            id: string;
+            /**
+             * @description Адрес команды в вебе (/t/<slug>)
+             * @example stavropol-byki
+             */
+            slug: string;
+            /**
+             * @description Название
+             * @example Быки
+             */
+            name: string;
+            /**
+             * @description Название с городом
+             * @example Быки Ставрополь
+             */
+            display_name: string;
+            colors?: components["schemas"]["TeamColors"];
+        };
+        /** @description Отмена матча. Время отмены (at) скрыто вместе со временем матча (when.precision: daypart) — тогда известна только date; note скрыт вместе с описанием */
+        MatchCancel: {
+            code: components["schemas"]["MatchCancelCode"];
+            source: components["schemas"]["MatchCancelSource"];
+            /**
+             * Format: date
+             * @description Дата отмены по поясу матча — есть всегда
+             * @example 2027-01-13
+             */
+            date: string;
+            /**
+             * Format: date-time
+             * @description Когда отменён (UTC); поля нет — время скрыто от вас правилом видимости
+             * @example 2027-01-13T12:20:00Z
+             */
+            at?: string;
+            /**
+             * @description Комментарий отменившего; поля нет — комментария нет или он скрыт от вас вместе с описанием
+             * @example Поле залило, играть нельзя
+             */
+            note?: string;
+        };
+        /** @description Поле матча */
+        AdminMatchPitch: {
+            /**
+             * Format: uuid
+             * @description Id поля
+             * @example 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+             */
+            id: string;
+            /**
+             * @description Название поля
+             * @example Школа №25, коробка
+             */
+            name: string;
+            /**
+             * @description Адрес своими словами
+             * @example ул. Ленина, 25, во дворе школы
+             */
+            address: string;
+            status: components["schemas"]["PitchStatus"];
+        };
+        /** @description Где матч. precision: exact — pitch есть; district и city — поле скрыто от вашей роли (поддержка у детского матча и матча на поле «на проверке»): рисуйте словами «район» и «город», а не прочерком */
+        AdminMatchPlace: {
+            precision: components["schemas"]["MatchPlacePrecision"];
+            pitch?: components["schemas"]["AdminMatchPitch"];
+            district?: components["schemas"]["PitchDistrict"];
+            city: components["schemas"]["MatchCity"];
+        };
+        /** @description Игрок — id и ник, без возраста */
+        AdminMatchPlayer: {
+            /**
+             * Format: uuid
+             * @description Id игрока
+             * @example 0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90
+             */
+            user_id: string;
+            /**
+             * @description Ник игрока (у удалённой учётки — псевдоним)
+             * @example kosta_10
+             */
+            nickname: string;
+        };
+        /** @description Сторона матча. captain скрыт от поддержки вместе с составом */
+        AdminMatchSide: {
+            team?: components["schemas"]["MatchTeam"];
+            captain?: components["schemas"]["AdminMatchPlayer"];
+            /**
+             * @description Занято мест на стороне, запас тоже; когда время скрыто от вашей роли, удержанные считаются занятыми
+             * @example 4
+             */
+            filled: number;
+            /**
+             * @description Всего мест на стороне
+             * @example 7
+             */
+            capacity: number;
+        };
+        /** @description Аренда — справочный расчёт капитана, платформа денег не принимает */
+        AdminMatchMoney: {
+            state: components["schemas"]["MatchPriceState"];
+            /**
+             * @description Валюта (ISO 4217)
+             * @example RUB
+             */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Аренда за всё время в минорных единицах; поля нет — бесплатно, неизвестна или скрыта от вашей роли (смотрите state)
+             * @example 280000
+             */
+            total?: number;
+        };
+        /** @description Участник матча для сотрудника — с ником и состоянием, без возраста */
+        AdminMatchParticipant: {
+            player: components["schemas"]["AdminMatchPlayer"];
+            state: components["schemas"]["MatchParticipantState"];
+            side?: components["schemas"]["MatchTeamSide"];
+            /**
+             * @description Номер места на стороне, с 1; номера запаса идут после поля
+             * @example 4
+             */
+            slot_no?: number;
+            /**
+             * @description Место запаса; поля нет — места у участника нет
+             * @example false
+             */
+            is_bench?: boolean;
+            closed_from?: components["schemas"]["MatchParticipantState"];
+            end_code?: components["schemas"]["MatchEndCode"];
+        };
+        /** @description Вызов соперника от этого матча */
+        AdminMatchChallenge: {
+            /**
+             * Format: uuid
+             * @description Id вызова
+             * @example 0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32
+             */
+            id: string;
+            /**
+             * @description true — открытый, любой команде города
+             * @example false
+             */
+            open: boolean;
+            to_team?: components["schemas"]["MatchTeam"];
+            status: components["schemas"]["MatchChallengeStatus"];
+            close_code?: components["schemas"]["MatchChallengeCloseCode"];
+            /**
+             * Format: date-time
+             * @description Срок ответа (UTC)
+             * @example 2027-01-13T17:00:00Z
+             */
+            expires_at: string;
+        };
+        /** @description Матч в таблице. when.precision и place.precision отличают «скрыто от вашей роли» от «нет данных»: поддержка видит детский матч и матч на поле «на проверке» под маской гостя */
+        AdminMatchListItem: {
+            /**
+             * Format: uuid
+             * @description Id матча
+             * @example 0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21
+             */
+            id: string;
+            /**
+             * @description Адрес матча в вебе (/m/<slug>) — 10 знаков [a-z0-9]; прав ссылка не даёт
+             * @example k7m2x9qf4d
+             */
+            slug: string;
+            type: components["schemas"]["MatchType"];
+            status: components["schemas"]["MatchStatus"];
+            visibility: components["schemas"]["MatchVisibility"];
+            format: components["schemas"]["MatchFormat"];
+            when: components["schemas"]["MatchWhen"];
+            place: components["schemas"]["AdminMatchPlace"];
+            home_team: components["schemas"]["MatchTeam"];
+            away_team?: components["schemas"]["MatchTeam"];
+            /**
+             * @description Детский матч
+             * @example false
+             */
+            is_minor: boolean;
+            /**
+             * @description Минимум игроков, с которым матч состоится
+             * @example 10
+             */
+            min_players: number;
+            /**
+             * @description Занято мест, запас тоже. Когда время от вас скрыто, удержанные под предложение места считаются занятыми: иначе разница выдала бы предложение
+             * @example 7
+             */
+            filled: number;
+            /**
+             * @description Всего мест: две стороны, поле и запас
+             * @example 14
+             */
+            capacity: number;
+            cancel?: components["schemas"]["MatchCancel"];
+            /**
+             * @description Поле слито с основным, а матч туда не поместился и остался на старом — помогите капитану перенести
+             * @example false
+             */
+            pitch_conflict: boolean;
+        };
+        /** @description Страница: матчи по времени — будущие ближние первыми, прошедшие новые первыми */
+        AdminMatchPage: {
+            /** @description Элементы страницы в порядке списка; страница бывает короче limit и при непустом next_cursor */
+            items: components["schemas"]["AdminMatchListItem"][];
+            /**
+             * @description Курсор следующей страницы — передайте его в cursor; null — страниц больше нет
+             * @example eyJ2IjoxLCJrIjpbIjIwMjctMDEtMTQiLDNdfQ
+             */
+            next_cursor: string | null;
+        };
+        /** @description Карточка матча для сотрудника. when.precision и place.precision отличают «скрыто от вашей роли» от «нет данных». Под маской (поддержка: детский матч, матч на поле «на проверке») нет описания, суммы, длины очереди, состава, вызовов и журнала — полей в ответе нет, а не пустые списки */
+        AdminMatch: {
+            /**
+             * Format: uuid
+             * @description Id матча
+             * @example 0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21
+             */
+            id: string;
+            /**
+             * @description Адрес матча в вебе (/m/<slug>) — 10 знаков [a-z0-9]; прав ссылка не даёт
+             * @example k7m2x9qf4d
+             */
+            slug: string;
+            type: components["schemas"]["MatchType"];
+            status: components["schemas"]["MatchStatus"];
+            visibility: components["schemas"]["MatchVisibility"];
+            format: components["schemas"]["MatchFormat"];
+            when: components["schemas"]["MatchWhen"];
+            place: components["schemas"]["AdminMatchPlace"];
+            home: components["schemas"]["AdminMatchSide"];
+            away?: components["schemas"]["AdminMatchSide"];
+            /**
+             * @description Детский матч
+             * @example false
+             */
+            is_minor: boolean;
+            /**
+             * @description Нижний возрастной порог матча, полных лет на дату матча; поля нет — порога нет
+             * @example 18
+             */
+            min_age?: number;
+            /**
+             * @description Верхний возрастной порог матча, полных лет на дату матча; поля нет — порога нет
+             * @example 45
+             */
+            max_age?: number;
+            min_skill?: components["schemas"]["SkillLevel"];
+            max_skill?: components["schemas"]["SkillLevel"];
+            /**
+             * @description Минимум игроков, с которым матч состоится
+             * @example 10
+             */
+            min_players: number;
+            /**
+             * @description Занято мест, запас тоже. Когда время от вас скрыто, удержанные под предложение места считаются занятыми: иначе разница выдала бы предложение
+             * @example 7
+             */
+            filled: number;
+            /**
+             * @description Всего мест: две стороны, поле и запас
+             * @example 14
+             */
+            capacity: number;
+            /**
+             * @description Сколько человек в очереди; поля нет — скрыто от вашей роли
+             * @example 3
+             */
+            queue_length?: number;
+            money: components["schemas"]["AdminMatchMoney"];
+            /**
+             * @description Описание; поля нет — не писали или скрыто от вашей роли
+             * @example Играем спокойно, есть манишки, сбор за 15 минут
+             */
+            description?: string;
+            cancel?: components["schemas"]["MatchCancel"];
+            /**
+             * @description Поле слито с основным, а матч туда не поместился и остался на старом
+             * @example false
+             */
+            pitch_conflict: boolean;
+            /** @description Участники со всеми состояниями; поля нет — состав скрыт от вашей роли */
+            participants?: components["schemas"]["AdminMatchParticipant"][];
+            /** @description Вызовы соперника, новые первыми; поля нет — скрыты от вашей роли */
+            challenges?: components["schemas"]["AdminMatchChallenge"][];
+            /** @description Журнал действий сотрудников с этим матчем, новые первыми; поля нет — нет права audit.log.read или скрыт от вашей роли */
+            events?: components["schemas"]["AuditRecord"][];
+            /**
+             * @description Вы можете отменить матч: право, ваш город, и матч ещё не начался
+             * @example true
+             */
+            can_moderate: boolean;
+            /**
+             * Format: date-time
+             * @description Когда создан (UTC)
+             * @example 2027-01-10T09:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Версия карточки — передайте её в cancelMatch
+             * @example 4
+             */
+            edit_version: number;
+        };
+        /** @description Отмена модератором — причина, комментарий и версия карточки */
+        AdminMatchCancelInput: {
+            reason_code: components["schemas"]["AdminMatchCancelReason"];
+            /**
+             * @description Комментарий, до 200 знаков; его видят участники, в журнал действий он не попадает
+             * @example Капитан не подтвердил бронь поля
+             */
+            note?: string;
+            /**
+             * Format: int64
+             * @description Версия карточки из чтения; устарела — 409 matches.version_conflict
+             * @example 4
+             */
+            edit_version: number;
+        };
     };
     responses: {
         /** @description Ошибка в формате RFC 9457 */
@@ -6275,6 +6876,11 @@ export interface components {
          * @example 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
          */
         TeamCaptaincyClaimId: string;
+        /**
+         * @description Id матча
+         * @example 0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21
+         */
+        MatchId: string;
         /**
          * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
          * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0
@@ -8132,6 +8738,28 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getMenuCounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счётчики */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MenuCounts"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listAudit: {
         parameters: {
             query?: {
@@ -9947,6 +10575,151 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminCaptaincyClaim"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMatches: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Только матчи этого города; без параметра — все доступные вам города
+                 * @example 3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47
+                 */
+                city_id?: string;
+                /**
+                 * @description С какой даты матча по его поясу; без date_from и date_to — будущие
+                 * @example 2027-01-14
+                 */
+                date_from?: string;
+                /**
+                 * @description По какую дату матча включительно
+                 * @example 2027-01-20
+                 */
+                date_to?: string;
+                /**
+                 * @description Только матчи с этим статусом; без параметра — все
+                 * @example scheduled
+                 */
+                status?: components["schemas"]["MatchStatus"];
+                /**
+                 * @description Только матчи этой команды — хозяева или гости
+                 * @example 0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10
+                 */
+                team_id?: string;
+                /**
+                 * @description Только матчи на этом поле
+                 * @example 0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91
+                 */
+                pitch_id?: string;
+                /**
+                 * @description Только отменённые — этим источником
+                 * @example captain
+                 */
+                cancel_source?: components["schemas"]["MatchCancelSource"];
+                /**
+                 * @description true — только «не переехал»: поле слили, а матч не поместился на основном
+                 * @example true
+                 */
+                pitch_conflict?: boolean;
+                /**
+                 * @description Курсор следующей страницы — next_cursor из предыдущего ответа; без него — первая страница
+                 * @example eyJ2IjoxLCJrIjpbIjIwMjYtMTAtMDFUMTc6MDA6MDBaIiwiMDE5MmYxYzQiXX0
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Размер страницы, от 1 до 100; без параметра — 20
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница матчей */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMatchPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Id матча
+                 * @example 0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21
+                 */
+                matchId: components["parameters"]["MatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка матча */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMatch"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelMatch: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ одного действия пользователя; повтор с тем же ключом не исполняется дважды
+                 * @example 7f3c9a52-2d4e-4b8a-9c11-5e0d6f8b2a47
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Всегда 1 — запрос отправлен страницей админки. Вместе с Origin админки защищает изменяющие запросы от подделки с чужого сайта; без заголовка — 403 auth.csrf_failed
+                 * @example 1
+                 */
+                "X-WF-Admin": components["parameters"]["AdminHeader"];
+            };
+            path: {
+                /**
+                 * @description Id матча
+                 * @example 0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21
+                 */
+                matchId: components["parameters"]["MatchId"];
+            };
+            cookie?: never;
+        };
+        /** @description Причина, комментарий и версия */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminMatchCancelInput"];
+            };
+        };
+        responses: {
+            /** @description Отменённый матч */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CachePrivate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMatch"];
                 };
             };
             default: components["responses"]["Problem"];

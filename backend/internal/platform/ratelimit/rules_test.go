@@ -194,6 +194,26 @@ func TestDefaultRulesTeamsClasses(t *testing.T) {
 	}
 }
 
+// Спека matches §6.3 (план matches 1, «Принятые решения»): match_write — ведущий, 120 в час, всплеск 30; match_join —
+// игрок, 60 в час, всплеск 20; pitch_busy — занятость поля, 120 в час, всплеск 30.
+func TestDefaultRulesMatchesClasses(t *testing.T) {
+	t.Parallel()
+	want := map[string]ratelimit.ClassPolicy{
+		"match_write": {User: ratelimit.Policy{Limit: 120, Period: time.Hour, Burst: 30}},
+		"match_join":  {User: ratelimit.Policy{Limit: 60, Period: time.Hour, Burst: 20}},
+		"pitch_busy":  {User: ratelimit.Policy{Limit: 120, Period: time.Hour, Burst: 30}},
+	}
+	r := ratelimit.DefaultRules()
+	for class, w := range want {
+		if got, ok := r[class]; !ok || got != w {
+			t.Errorf("%s = %+v (есть: %v), want %+v", class, got, ok, w)
+		}
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Спека pitches §6.3 (план pitches, Task 1, Global Constraints): pitch_write — 30 в час игроку, всплеск 10;
 // photo_report — 10 в час игроку, всплеск 5 (жалоба на фото — редкое действие).
 func TestDefaultRulesPitchesClasses(t *testing.T) {

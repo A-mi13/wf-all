@@ -51,7 +51,8 @@ type Server struct {
 	// тег teams: команды, очистка описания, переименование, архив (план teams 1, Task 10), запросы «капитан пропал» (план
 	// teams 2, Task 9) — Options.Teams; нулевой хендлер отвечает 501 на каждую операцию
 	*teamsHandler
-	// тег matches: матчи (Options.Matches); операций в контракте ещё нет (Шаг 0 плана matches 1)
+	// тег matches: таблица, карточка, отмена (Options.Matches); нулевой хендлер отвечает 501 на каждую операцию (план
+	// matches 1, Task 1а)
 	*matchesHandler
 	// тег notify: уведомления игрока (Options.Notify); операций в контракте ещё нет (Шаг 0 плана matches 1)
 	*notifyHandler
@@ -305,6 +306,12 @@ func (s Server) CancelApproval(ctx context.Context, req oapi.CancelApprovalReque
 		return nil, err
 	}
 	return oapi.CancelApproval200JSONResponse(out), nil
+}
+
+// GetMenuCounts — GET /v1/menu-counts: счётчики пунктов меню одним запросом (план matches 1, R27). Контракт до кода:
+// считает их Task 12.
+func (s Server) GetMenuCounts(context.Context, oapi.GetMenuCountsRequestObject) (oapi.GetMenuCountsResponseObject, error) {
+	return nil, errNotImplemented
 }
 
 // ListAudit — GET /v1/audit: журнал, новые сверху. Модератору (право scoped) — записи его городов и свои:

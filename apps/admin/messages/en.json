@@ -485,6 +485,12 @@
       "captaincy": {
         "decide": "Approve and reject “captain is missing” requests"
       }
+    },
+    "matches": {
+      "matches": {
+        "read": "Matches: table, card with the roster (nicknames, no ages) and the log",
+        "moderate": "Cancel a match with a reason"
+      }
     }
   },
   "approvals": {
@@ -738,6 +744,13 @@
       "name_taken": "A team with this name already exists in the city",
       "request_closed": "The request has already been decided or withdrawn",
       "transfer_exists": "The team already has an open captaincy transfer"
+    },
+    "matches": {
+      "not_found": "Match not found",
+      "not_open": "The match has already started, finished or been cancelled",
+      "version_conflict": "The data is out of date — refresh the card",
+      "try_again": "Could not save — please try again",
+      "self_action": "Your player account is in this match or one of its teams — another staff member will decide"
     }
   },
   "roles": {
@@ -1262,6 +1275,10 @@
     "teams": {
       "title": "Teams",
       "note": "Creating teams and joining them in a city"
+    },
+    "matches": {
+      "title": "Matches",
+      "note": "Creating, publishing and joining matches on the city’s pitches; viewing, leaving and cancelling always work"
     }
   },
   "flagsPage": {

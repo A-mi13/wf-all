@@ -61,7 +61,7 @@ func TestStubAnswersNotImplementedThroughPipeline(t *testing.T) {
 	}
 }
 
-// Все 91 операция (33 плана A, 21 плана B, 11 identity, 3 players, 15 pitches, 8 teams) собраны в Server (операции platform — свои, staff,
+// Все 95 операций (33 плана A, 21 плана B, 11 identity, 3 players, 15 pitches, 8 teams, 3 matches, счётчики меню) собраны в Server (операции platform — свои, staff,
 // geo, identity и players — встроенные хендлеры модулей). У нулевого Server{} (нулевые хендлеры — тесты конвейера; cmd/admin-api собирает
 // настоящие) каждая — через strict-middleware модуля staff, который подключает NewHandler, — отвечает 501
 // http.not_implemented: операции staff — из Middleware нулевого хендлера (Task 10a), остальные — проверка
@@ -90,8 +90,8 @@ func TestServerStubsNotImplemented(t *testing.T) {
 			t.Errorf("%s: ответ %v, ошибка %v — ждали 501 http.not_implemented", m.Name, resp, err)
 		}
 	}
-	if n != 91 { // 33 плана A, 21 плана B, 11 identity плана I-1, 3 players, 15 pitches, 8 teams (план teams 1, Task 2)
-		t.Fatalf("операций сервера %d, ждали 91", n)
+	if n != 95 { // 33 плана A, 21 плана B, 11 identity плана I-1, 3 players, 15 pitches, 8 teams, 3 matches и счётчики меню
+		t.Fatalf("операций сервера %d, ждали 95", n)
 	}
 }
 

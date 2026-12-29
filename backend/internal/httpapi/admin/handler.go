@@ -63,7 +63,7 @@ type Options struct {
 	// Teams — операции тега teams (teamsadmin.New(teams.NewAdmin(…)), план teams 1, Task 10; запросы «капитан пропал» —
 	// план teams 2, Task 9). nil — нулевой хендлер: 501 на каждую операцию (тесты конвейера).
 	Teams *teamsHandler
-	// Matches — операции тега matches; nil — нулевой хендлер. Операций в контракте ещё нет.
+	// Matches — операции тега matches; nil — нулевой хендлер: 501 на каждую операцию.
 	Matches *matchesHandler
 	// Notify — операции тега notify; nil — нулевой хендлер. Операций в контракте ещё нет.
 	Notify *notifyHandler

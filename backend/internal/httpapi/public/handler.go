@@ -53,7 +53,7 @@ type Options struct {
 	// Teams — ручки teams (teamshttp.New на teams.New с тем же geo, что Geo, и ручками Identity — ответ changeMyCity);
 	// нулевое значение — 501 на каждую операцию
 	Teams teamshttp.Handler
-	// Matches — ручки matches; операций в контракте ещё нет
+	// Matches — ручки matches; нулевое значение — 501 на каждую операцию
 	Matches matcheshttp.Handler
 	// Notify — ручки notify; операций в контракте ещё нет
 	Notify notifyhttp.Handler

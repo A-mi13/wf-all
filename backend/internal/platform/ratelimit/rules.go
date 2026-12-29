@@ -30,7 +30,8 @@ const DefaultClass = "default"
 // identity §6.4). profile_write, public_read — профиль и публичная карточка игрока (спека players §6.3).
 // pitch_write, photo_report — запись справочника полей и жалоба на фото (спека pitches §6.3). team_write, team_invite,
 // team_join, team_manage, team_invite_preview — команды: запись, приглашения и ссылки, вступление, решения капитана по
-// составу, анонимное превью ссылки (спека teams §6.3).
+// составу, анонимное превью ссылки (спека teams §6.3). match_write, match_join, pitch_busy — матчи: ведущий, игрок,
+// занятость поля (спека matches §6.3).
 func DefaultRules() Rules {
 	return Rules{
 		DefaultClass: {
@@ -127,6 +128,18 @@ func DefaultRules() Rules {
 		// анонимное превью ссылки-приглашения: только по IP — против перебора кодов (веб за BFF — X-WF-Client-IP)
 		"team_invite_preview": {
 			IP: Policy{Limit: 60, Period: time.Minute, Burst: 20},
+		},
+		// матчи (спека matches §6.3): ведущий — создание, правка, публикация, состав, приглашения, вызовы
+		"match_write": {
+			User: Policy{Limit: 120, Period: time.Hour, Burst: 30},
+		},
+		// игрок — запись, выход, предложения очереди, своё место и отметки
+		"match_join": {
+			User: Policy{Limit: 60, Period: time.Hour, Burst: 20},
+		},
+		// занятость поля — ведущий листает дни и поля; перебор выдавал бы чужие матчи, поэтому отдельно
+		"pitch_busy": {
+			User: Policy{Limit: 120, Period: time.Hour, Burst: 30},
 		},
 		// фоновые GET сотрудника (X-WF-Background: 1 — счётчики меню, плитки главной): класс выбирает конвейер
 		// admin-api по заголовку, а не x-rate-limit операции (одна операция бывает фоновой и нет), — опрос не

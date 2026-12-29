@@ -1,0 +1,721 @@
+# Схемы модуля matches контракта admin (спека matches §7; план matches 1, R27, R28). Каждая регистрируется в
+# components.schemas корня (../root.yaml). Перечисления public скопированы под теми же именами — равенство значений
+# сверяет test/matches.test.mjs. Скрытое от поддержки поле — необязательное и в ответе отсутствует.
+
+MatchType:
+  type: string
+  description: >-
+    Тип матча: friendly — две команды друг против друга (сбор стал им, когда нашёлся соперник); pickup — сбор: одна
+    команда-организатор, стороны делятся на месте; training — тренировка своей команды
+  enum: [friendly, pickup, training]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchTypeFriendly, MatchTypePickup, MatchTypeTraining]
+
+MatchVisibility:
+  type: string
+  description: >-
+    Кто может войти: team_only — члены команды и приглашённые (остальным матч не виден: 404); invite_only — виден в
+    ленте, вход — просьба, решает ведущий; public — место занимает сам игрок
+  enum: [team_only, invite_only, public]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchVisibilityTeamOnly, MatchVisibilityInviteOnly, MatchVisibilityPublic]
+
+MatchStatus:
+  type: string
+  description: >-
+    Статус матча: draft — черновик, поле не занято, видят только ведущие; scheduled — опубликован, минимум ещё не
+    набран; confirmed — состоится; live — идёт; awaiting_report — закончился, ждёт протокола; completed — протокол
+    принят; cancelled — отменён (cancel); expired — протокола не дождались. Тому, кому время скрыто, до конца части
+    дня старта приходит предматчевый статус, live не приходит никогда
+  enum: [draft, scheduled, confirmed, live, awaiting_report, completed, cancelled, expired]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - MatchStatusDraft
+    - MatchStatusScheduled
+    - MatchStatusConfirmed
+    - MatchStatusLive
+    - MatchStatusAwaitingReport
+    - MatchStatusCompleted
+    - MatchStatusCancelled
+    - MatchStatusExpired
+
+MatchTeamSide:
+  type: string
+  description: 'Сторона матча: home — хозяева (команда, создавшая матч); away — вторая сторона'
+  enum: [home, away]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchTeamSideHome, MatchTeamSideAway]
+
+MatchPrecision:
+  type: string
+  description: >-
+    Точность времени: exact — время открыто; daypart — время скрыто от вас правилом видимости, известны дата и часть
+    дня
+  enum: [exact, daypart]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchPrecisionExact, MatchPrecisionDaypart]
+
+MatchPlacePrecision:
+  type: string
+  description: >-
+    Точность места: exact — поле открыто; district — поле скрыто от вас правилом видимости, известен район; city —
+    известен только город (район указал бы на поле или не задан)
+  enum: [exact, district, city]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchPlacePrecisionExact, MatchPlacePrecisionDistrict, MatchPlacePrecisionCity]
+
+MatchDaypart:
+  type: string
+  description: >-
+    Часть дня старта по поясу матча, целиком внутри одной даты: early — 00–06, morning — 06–12, day — 12–17, evening —
+    17–22, night — 22–24
+  enum: [early, morning, day, evening, night]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - MatchDaypartEarly
+    - MatchDaypartMorning
+    - MatchDaypartDay
+    - MatchDaypartEvening
+    - MatchDaypartNight
+
+MatchPriceState:
+  type: string
+  description: >-
+    Аренда: free — бесплатно; known — сумма известна (total скрыт — сумма закрыта от вас правилом видимости); unknown
+    — «уточнит капитан»
+  enum: [free, known, unknown]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchPriceStateFree, MatchPriceStateKnown, MatchPriceStateUnknown]
+
+MatchCancelCode:
+  type: string
+  description: >-
+    Причина отмены. Ведущий хозяев: weather — погода; pitch_problem — проблема с полем; not_enough_players — не
+    набрались (этот же код ставит система за 2 часа до старта); changed_plans — планы изменились; other — другое.
+    Модератор: fake — матч не настоящий; no_booking — поле не забронировано; unsafe — небезопасно; rules — нарушение
+    правил. Система: pitch_gone — поле закрыто или отклонено; organizer_gone — у хозяев не осталось ведущего
+  enum:
+    - weather
+    - pitch_problem
+    - not_enough_players
+    - changed_plans
+    - other
+    - fake
+    - no_booking
+    - unsafe
+    - rules
+    - pitch_gone
+    - organizer_gone
+  x-extensible-enum: true
+  x-enum-varnames:
+    - MatchCancelCodeWeather
+    - MatchCancelCodePitchProblem
+    - MatchCancelCodeNotEnoughPlayers
+    - MatchCancelCodeChangedPlans
+    - MatchCancelCodeOther
+    - MatchCancelCodeFake
+    - MatchCancelCodeNoBooking
+    - MatchCancelCodeUnsafe
+    - MatchCancelCodeRules
+    - MatchCancelCodePitchGone
+    - MatchCancelCodeOrganizerGone
+
+MatchCancelSource:
+  type: string
+  description: 'Кто отменил: captain — ведущий хозяев; moderator — модератор; system — система'
+  enum: [captain, moderator, system]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchCancelSourceCaptain, MatchCancelSourceModerator, MatchCancelSourceSystem]
+
+MatchChallengeStatus:
+  type: string
+  description: 'Статус вызова: pending — ждёт ответа до expires_at; closed — закрыт, причина в close_code'
+  enum: [pending, closed]
+  x-extensible-enum: true
+  x-enum-varnames: [MatchChallengeStatusPending, MatchChallengeStatusClosed]
+
+MatchChallengeCloseCode:
+  type: string
+  description: >-
+    Чем кончился вызов: matched — соперник найден; declined — адресат отказался; expired — истёк срок; withdrawn —
+    хозяева отозвали; match_cancelled — матч отменён; match_changed — матч перенесён, начался или стал
+    детским
+  enum: [matched, declined, expired, withdrawn, match_cancelled, match_changed]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - MatchChallengeCloseCodeMatched
+    - MatchChallengeCloseCodeDeclined
+    - MatchChallengeCloseCodeExpired
+    - MatchChallengeCloseCodeWithdrawn
+    - MatchChallengeCloseCodeMatchCancelled
+    - MatchChallengeCloseCodeMatchChanged
+
+AdminMatchCancelReason:
+  type: string
+  description: >-
+    Причина отмены модератором: fake — матч не настоящий; no_booking — поле не забронировано; unsafe — небезопасно;
+    rules — нарушение правил
+  enum: [fake, no_booking, unsafe, rules]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - AdminMatchCancelReasonFake
+    - AdminMatchCancelReasonNoBooking
+    - AdminMatchCancelReasonUnsafe
+    - AdminMatchCancelReasonRules
+
+MatchParticipantState:
+  type: string
+  description: >-
+    Состояние участника: invited — приглашён; requested — просьба ждёт ведущего; waitlist — в очереди; offered —
+    предложено место; confirmed — записан; left — вышел; declined — отказался; rejected — просьбу отклонили; removed —
+    исключён; closed — матч начался или отменён, пока ждал (прежнее состояние — closed_from)
+  enum:
+    [invited, requested, waitlist, offered, confirmed, left, declined, rejected, removed, closed]
+  x-extensible-enum: true
+  x-enum-varnames:
+    - MatchParticipantStateInvited
+    - MatchParticipantStateRequested
+    - MatchParticipantStateWaitlist
+    - MatchParticipantStateOffered
+    - MatchParticipantStateConfirmed
+    - MatchParticipantStateLeft
+    - MatchParticipantStateDeclined
+    - MatchParticipantStateRejected
+    - MatchParticipantStateRemoved
+    - MatchParticipantStateClosed
+
+MatchEndCode:
+  type: string
+  description: >-
+    Почему участие кончилось: self — сам; no_place, rules, duplicate, other — исключил ведущий (не хватает мест,
+    правила, вторая учётка, другое); reschedule — не смог после переноса; team_left — ушёл из команды; account_gone —
+    аккаунт удалён или заблокирован; invite_revoked — ведущий отозвал приглашение; match_cancelled — матч отменён;
+    opponent_left — команда-соперник снялась; match_started — матч начался
+  enum:
+    - self
+    - no_place
+    - rules
+    - duplicate
+    - other
+    - reschedule
+    - team_left
+    - account_gone
+    - invite_revoked
+    - match_cancelled
+    - opponent_left
+    - match_started
+  x-extensible-enum: true
+  x-enum-varnames:
+    - MatchEndCodeSelf
+    - MatchEndCodeNoPlace
+    - MatchEndCodeRules
+    - MatchEndCodeDuplicate
+    - MatchEndCodeOther
+    - MatchEndCodeReschedule
+    - MatchEndCodeTeamLeft
+    - MatchEndCodeAccountGone
+    - MatchEndCodeInviteRevoked
+    - MatchEndCodeMatchCancelled
+    - MatchEndCodeOpponentLeft
+    - MatchEndCodeMatchStarted
+
+MatchCity:
+  type: object
+  description: Город поля — id, адрес в вебе и название на языке страны
+  required: [id, slug, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id города
+      example: '3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47'
+    slug:
+      type: string
+      description: Адрес города в вебе
+      example: 'stavropol'
+    name:
+      type: string
+      description: Название города на языке страны
+      example: 'Ставрополь'
+
+MatchWhen:
+  type: object
+  description: >-
+    Когда матч. precision отличает «скрыто правилом» от «нет данных»: exact — starts_at и ends_at есть всегда; daypart
+    — время скрыто от вас (детский матч), полей starts_at и ends_at нет, показывайте дату и часть дня. Экран обязан
+    нарисовать оба случая
+  required: [precision, date, daypart, timezone]
+  properties:
+    precision:
+      $ref: '../root.yaml#/components/schemas/MatchPrecision'
+    date:
+      type: string
+      format: date
+      description: Дата старта по поясу матча
+      example: '2027-01-14'
+    daypart:
+      $ref: '../root.yaml#/components/schemas/MatchDaypart'
+    starts_at:
+      type: string
+      format: date-time
+      description: 'Начало (UTC); поля нет — время скрыто от вас правилом видимости (precision: daypart)'
+      example: '2027-01-14T17:00:00Z'
+    ends_at:
+      type: string
+      format: date-time
+      description: 'Конец (UTC); поля нет — время скрыто от вас правилом видимости (precision: daypart)'
+      example: '2027-01-14T18:30:00Z'
+    timezone:
+      type: string
+      description: >-
+        Пояс матча (IANA) — пояс города поля; местное время старта считайте по нему, а не по поясу устройства
+      example: 'Europe/Moscow'
+
+MatchTeam:
+  type: object
+  description: Команда матча
+  required: [id, slug, name, display_name]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id команды
+      example: '0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10'
+    slug:
+      type: string
+      description: Адрес команды в вебе (/t/<slug>)
+      example: 'stavropol-byki'
+    name:
+      type: string
+      description: Название
+      example: 'Быки'
+    display_name:
+      type: string
+      description: Название с городом
+      example: 'Быки Ставрополь'
+    colors:
+      $ref: '../root.yaml#/components/schemas/TeamColors'
+
+MatchCancel:
+  type: object
+  description: >-
+    Отмена матча. Время отмены (at) скрыто вместе со временем матча (when.precision: daypart) — тогда известна только
+    date; note скрыт вместе с описанием
+  required: [code, source, date]
+  properties:
+    code:
+      $ref: '../root.yaml#/components/schemas/MatchCancelCode'
+    source:
+      $ref: '../root.yaml#/components/schemas/MatchCancelSource'
+    date:
+      type: string
+      format: date
+      description: Дата отмены по поясу матча — есть всегда
+      example: '2027-01-13'
+    at:
+      type: string
+      format: date-time
+      description: Когда отменён (UTC); поля нет — время скрыто от вас правилом видимости
+      example: '2027-01-13T12:20:00Z'
+    note:
+      type: string
+      description: Комментарий отменившего; поля нет — комментария нет или он скрыт от вас вместе с описанием
+      example: 'Поле залило, играть нельзя'
+
+AdminMatchPitch:
+  type: object
+  description: Поле матча
+  required: [id, name, address, status]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id поля
+      example: '0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91'
+    name:
+      type: string
+      description: Название поля
+      example: 'Школа №25, коробка'
+    address:
+      type: string
+      description: Адрес своими словами
+      example: 'ул. Ленина, 25, во дворе школы'
+    status:
+      $ref: '../root.yaml#/components/schemas/PitchStatus'
+
+AdminMatchPlace:
+  type: object
+  description: >-
+    Где матч. precision: exact — pitch есть; district и city — поле скрыто от вашей роли (поддержка у детского матча и
+    матча на поле «на проверке»): рисуйте словами «район» и «город», а не прочерком
+  required: [precision, city]
+  properties:
+    precision:
+      $ref: '../root.yaml#/components/schemas/MatchPlacePrecision'
+    pitch:
+      $ref: '../root.yaml#/components/schemas/AdminMatchPitch'
+    district:
+      $ref: '../root.yaml#/components/schemas/PitchDistrict'
+    city:
+      $ref: '../root.yaml#/components/schemas/MatchCity'
+
+AdminMatchPlayer:
+  type: object
+  description: Игрок — id и ник, без возраста
+  required: [user_id, nickname]
+  properties:
+    user_id:
+      type: string
+      format: uuid
+      description: Id игрока
+      example: '0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90'
+    nickname:
+      type: string
+      description: Ник игрока (у удалённой учётки — псевдоним)
+      example: 'kosta_10'
+
+AdminMatchSide:
+  type: object
+  description: Сторона матча. captain скрыт от поддержки вместе с составом
+  required: [filled, capacity]
+  properties:
+    team:
+      $ref: '../root.yaml#/components/schemas/MatchTeam'
+    captain:
+      $ref: '../root.yaml#/components/schemas/AdminMatchPlayer'
+    filled:
+      type: integer
+      minimum: 0
+      description: >-
+        Занято мест на стороне, запас тоже; когда время скрыто от вашей роли, удержанные считаются занятыми
+      example: 4
+    capacity:
+      type: integer
+      minimum: 0
+      description: Всего мест на стороне
+      example: 7
+
+AdminMatchMoney:
+  type: object
+  description: Аренда — справочный расчёт капитана, платформа денег не принимает
+  required: [state, currency]
+  properties:
+    state:
+      $ref: '../root.yaml#/components/schemas/MatchPriceState'
+    currency:
+      type: string
+      description: Валюта (ISO 4217)
+      example: 'RUB'
+    total:
+      type: integer
+      format: int64
+      minimum: 0
+      description: >-
+        Аренда за всё время в минорных единицах; поля нет — бесплатно, неизвестна или скрыта от вашей роли (смотрите
+        state)
+      example: 280000
+
+AdminMatchParticipant:
+  type: object
+  description: Участник матча для сотрудника — с ником и состоянием, без возраста
+  required: [player, state]
+  properties:
+    player:
+      $ref: '../root.yaml#/components/schemas/AdminMatchPlayer'
+    state:
+      $ref: '../root.yaml#/components/schemas/MatchParticipantState'
+    side:
+      $ref: '../root.yaml#/components/schemas/MatchTeamSide'
+    slot_no:
+      type: integer
+      minimum: 1
+      maximum: 16
+      description: Номер места на стороне, с 1; номера запаса идут после поля
+      example: 4
+    is_bench:
+      type: boolean
+      description: Место запаса; поля нет — места у участника нет
+      example: false
+    closed_from:
+      $ref: '../root.yaml#/components/schemas/MatchParticipantState'
+    end_code:
+      $ref: '../root.yaml#/components/schemas/MatchEndCode'
+
+AdminMatchChallenge:
+  type: object
+  description: Вызов соперника от этого матча
+  required: [id, open, status, expires_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id вызова
+      example: '0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32'
+    open:
+      type: boolean
+      description: true — открытый, любой команде города
+      example: false
+    to_team:
+      $ref: '../root.yaml#/components/schemas/MatchTeam'
+    status:
+      $ref: '../root.yaml#/components/schemas/MatchChallengeStatus'
+    close_code:
+      $ref: '../root.yaml#/components/schemas/MatchChallengeCloseCode'
+    expires_at:
+      type: string
+      format: date-time
+      description: Срок ответа (UTC)
+      example: '2027-01-13T17:00:00Z'
+
+AdminMatchListItem:
+  type: object
+  description: >-
+    Матч в таблице. when.precision и place.precision отличают «скрыто от вашей роли» от «нет данных»: поддержка видит
+    детский матч и матч на поле «на проверке» под маской гостя
+  required:
+    - id
+    - slug
+    - type
+    - status
+    - visibility
+    - format
+    - when
+    - place
+    - home_team
+    - is_minor
+    - min_players
+    - filled
+    - capacity
+    - pitch_conflict
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id матча
+      example: '0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21'
+    slug:
+      type: string
+      description: Адрес матча в вебе (/m/<slug>) — 10 знаков [a-z0-9]; прав ссылка не даёт
+      example: 'k7m2x9qf4d'
+    type:
+      $ref: '../root.yaml#/components/schemas/MatchType'
+    status:
+      $ref: '../root.yaml#/components/schemas/MatchStatus'
+    visibility:
+      $ref: '../root.yaml#/components/schemas/MatchVisibility'
+    format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    when:
+      $ref: '../root.yaml#/components/schemas/MatchWhen'
+    place:
+      $ref: '../root.yaml#/components/schemas/AdminMatchPlace'
+    home_team:
+      $ref: '../root.yaml#/components/schemas/MatchTeam'
+    away_team:
+      $ref: '../root.yaml#/components/schemas/MatchTeam'
+    is_minor:
+      type: boolean
+      description: Детский матч
+      example: false
+    min_players:
+      type: integer
+      minimum: 2
+      maximum: 32
+      description: Минимум игроков, с которым матч состоится
+      example: 10
+    filled:
+      type: integer
+      minimum: 0
+      description: >-
+        Занято мест, запас тоже. Когда время от вас скрыто, удержанные под предложение места считаются занятыми: иначе
+        разница выдала бы предложение
+      example: 7
+    capacity:
+      type: integer
+      minimum: 0
+      description: 'Всего мест: две стороны, поле и запас'
+      example: 14
+    cancel:
+      $ref: '../root.yaml#/components/schemas/MatchCancel'
+    pitch_conflict:
+      type: boolean
+      description: >-
+        Поле слито с основным, а матч туда не поместился и остался на старом — помогите капитану перенести
+      example: false
+
+AdminMatchPage:
+  type: object
+  description: 'Страница: матчи по времени — будущие ближние первыми, прошедшие новые первыми'
+  required: [items, next_cursor]
+  properties:
+    items:
+      type: array
+      description: >-
+        Элементы страницы в порядке списка; страница бывает короче limit и при непустом next_cursor
+      items:
+        $ref: '../root.yaml#/components/schemas/AdminMatchListItem'
+    next_cursor:
+      type: string
+      nullable: true
+      description: Курсор следующей страницы — передайте его в cursor; null — страниц больше нет
+      example: 'eyJ2IjoxLCJrIjpbIjIwMjctMDEtMTQiLDNdfQ'
+
+AdminMatch:
+  type: object
+  description: >-
+    Карточка матча для сотрудника. when.precision и place.precision отличают «скрыто от вашей роли» от «нет данных».
+    Под маской (поддержка: детский матч, матч на поле «на проверке») нет описания, суммы, длины очереди, состава,
+    вызовов и журнала — полей в ответе нет, а не пустые списки
+  required:
+    - id
+    - slug
+    - type
+    - status
+    - visibility
+    - format
+    - when
+    - place
+    - home
+    - is_minor
+    - min_players
+    - filled
+    - capacity
+    - money
+    - pitch_conflict
+    - can_moderate
+    - created_at
+    - edit_version
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Id матча
+      example: '0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21'
+    slug:
+      type: string
+      description: Адрес матча в вебе (/m/<slug>) — 10 знаков [a-z0-9]; прав ссылка не даёт
+      example: 'k7m2x9qf4d'
+    type:
+      $ref: '../root.yaml#/components/schemas/MatchType'
+    status:
+      $ref: '../root.yaml#/components/schemas/MatchStatus'
+    visibility:
+      $ref: '../root.yaml#/components/schemas/MatchVisibility'
+    format:
+      $ref: '../root.yaml#/components/schemas/MatchFormat'
+    when:
+      $ref: '../root.yaml#/components/schemas/MatchWhen'
+    place:
+      $ref: '../root.yaml#/components/schemas/AdminMatchPlace'
+    home:
+      $ref: '../root.yaml#/components/schemas/AdminMatchSide'
+    away:
+      $ref: '../root.yaml#/components/schemas/AdminMatchSide'
+    is_minor:
+      type: boolean
+      description: Детский матч
+      example: false
+    min_age:
+      type: integer
+      minimum: 1
+      maximum: 99
+      description: Нижний возрастной порог матча, полных лет на дату матча; поля нет — порога нет
+      example: 18
+    max_age:
+      type: integer
+      minimum: 1
+      maximum: 99
+      description: Верхний возрастной порог матча, полных лет на дату матча; поля нет — порога нет
+      example: 45
+    min_skill:
+      $ref: '../root.yaml#/components/schemas/SkillLevel'
+    max_skill:
+      $ref: '../root.yaml#/components/schemas/SkillLevel'
+    min_players:
+      type: integer
+      minimum: 2
+      maximum: 32
+      description: Минимум игроков, с которым матч состоится
+      example: 10
+    filled:
+      type: integer
+      minimum: 0
+      description: >-
+        Занято мест, запас тоже. Когда время от вас скрыто, удержанные под предложение места считаются занятыми: иначе
+        разница выдала бы предложение
+      example: 7
+    capacity:
+      type: integer
+      minimum: 0
+      description: 'Всего мест: две стороны, поле и запас'
+      example: 14
+    queue_length:
+      type: integer
+      minimum: 0
+      description: Сколько человек в очереди; поля нет — скрыто от вашей роли
+      example: 3
+    money:
+      $ref: '../root.yaml#/components/schemas/AdminMatchMoney'
+    description:
+      type: string
+      description: Описание; поля нет — не писали или скрыто от вашей роли
+      example: 'Играем спокойно, есть манишки, сбор за 15 минут'
+    cancel:
+      $ref: '../root.yaml#/components/schemas/MatchCancel'
+    pitch_conflict:
+      type: boolean
+      description: Поле слито с основным, а матч туда не поместился и остался на старом
+      example: false
+    participants:
+      type: array
+      description: Участники со всеми состояниями; поля нет — состав скрыт от вашей роли
+      items:
+        $ref: '../root.yaml#/components/schemas/AdminMatchParticipant'
+    challenges:
+      type: array
+      description: Вызовы соперника, новые первыми; поля нет — скрыты от вашей роли
+      items:
+        $ref: '../root.yaml#/components/schemas/AdminMatchChallenge'
+    events:
+      type: array
+      description: >-
+        Журнал действий сотрудников с этим матчем, новые первыми; поля нет — нет права audit.log.read или скрыт от
+        вашей роли
+      items:
+        $ref: '../root.yaml#/components/schemas/AuditRecord'
+    can_moderate:
+      type: boolean
+      description: 'Вы можете отменить матч: право, ваш город, и матч ещё не начался'
+      example: true
+    created_at:
+      type: string
+      format: date-time
+      description: Когда создан (UTC)
+      example: '2027-01-10T09:00:00Z'
+    edit_version:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Версия карточки — передайте её в cancelMatch
+      example: 4
+
+AdminMatchCancelInput:
+  type: object
+  description: Отмена модератором — причина, комментарий и версия карточки
+  required: [reason_code, edit_version]
+  additionalProperties: false
+  properties:
+    reason_code:
+      $ref: '../root.yaml#/components/schemas/AdminMatchCancelReason'
+    note:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Комментарий, до 200 знаков; его видят участники, в журнал действий он не попадает
+      example: 'Капитан не подтвердил бронь поля'
+    edit_version:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Версия карточки из чтения; устарела — 409 matches.version_conflict
+      example: 4

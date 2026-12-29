@@ -226,6 +226,8 @@ paths:
     $ref: './geo/paths.yaml#/import-job'
   /v1/geo/imports/jobs/{jobId}/cancel:
     $ref: './geo/paths.yaml#/import-job-cancel'
+  /v1/menu-counts:
+    $ref: './platform/paths.yaml#/menu-counts'
   /v1/audit:
     $ref: './platform/paths.yaml#/audit'
   /v1/approvals:
@@ -313,6 +315,12 @@ paths:
   /v1/captaincy-claims/{claimId}/reject:
     $ref: './teams/paths.yaml#/captaincy-claim-reject'
   # --- matches ---
+  /v1/matches:
+    $ref: './matches/paths.yaml#/matches'
+  /v1/matches/{matchId}:
+    $ref: './matches/paths.yaml#/match'
+  /v1/matches/{matchId}/cancel:
+    $ref: './matches/paths.yaml#/match-cancel'
   # --- notify ---
 components:
   securitySchemes:
@@ -496,6 +504,15 @@ components:
         format: uuid
       example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
     # --- matches ---
+    MatchId:
+      name: matchId
+      in: path
+      required: true
+      description: Id матча
+      schema:
+        type: string
+        format: uuid
+      example: '0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21'
     # --- notify ---
     Cursor:
       name: cursor
@@ -724,8 +741,9 @@ components:
             teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и
             teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после
             отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без
-            паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан
-            пропал»)
+            паузы поля нет), teams.claim_not_allowed (с какого дня можно подать запрос «капитан
+            пропал»), matches.thresholds_too_soon (смена порогов матчей команды раньше суток) и
+            matches.exit_limit (запись в детские матчи закрыта до конца суток)
           example: '2026-12-13T09:30:00Z'
         blocked_until:
           type: string
@@ -741,6 +759,36 @@ components:
             Только у geo.import_in_progress админки — id задачи импорта страны, которая уже стоит в
             очереди или выполняется; её можно отменить cancelGeoImportJob
           example: 1842
+        free_windows:
+          type: array
+          description: >-
+            Только у matches.pitch_busy — свободные промежутки поля за сутки матча (UTC), куда он помещается
+            целиком: не короче запрошенной длительности, зазор между матчами учтён, прошедшее исключено.
+            Пустой список — в эти сутки места нет
+          items:
+            type: object
+            required: [from, to]
+            additionalProperties: false
+            properties:
+              from:
+                type: string
+                format: date-time
+                description: Начало промежутка (UTC), включительно
+                example: '2027-01-14T18:40:00Z'
+              to:
+                type: string
+                format: date-time
+                description: Конец промежутка (UTC), не включая
+                example: '2027-01-14T21:00:00Z'
+        limit:
+          type: string
+          description: >-
+            Только у matches.limit_reached — какой предел исчерпан: team_upcoming (10 будущих матчей у
+            команды, свои и гостевые вместе), creator_upcoming (10 будущих матчей у создателя), team_day
+            (2 матча команды в один день игры, свои и гостевые вместе), team_drafts (10 черновиков у
+            команды), match_challenges (вызовы одного матча). Список открытый: незнакомое значение
+            показывайте общим текстом кода
+          example: team_upcoming
         challenge:
           type: object
           description: >-
@@ -949,6 +997,10 @@ components:
       $ref: './platform/schemas.yaml#/AppVersionsList'
     AppVersionsPut:
       $ref: './platform/schemas.yaml#/AppVersionsPut'
+    MenuCount:
+      $ref: './platform/schemas.yaml#/MenuCount'
+    MenuCounts:
+      $ref: './platform/schemas.yaml#/MenuCounts'
     FeatureFlagKey:
       $ref: './platform/schemas.yaml#/FeatureFlagKey'
     FeatureFlag:
@@ -1189,4 +1241,64 @@ components:
     AdminCaptaincyClaimReject:
       $ref: './teams/schemas.yaml#/AdminCaptaincyClaimReject'
     # --- matches ---
+    MatchType:
+      $ref: './matches/schemas.yaml#/MatchType'
+    MatchVisibility:
+      $ref: './matches/schemas.yaml#/MatchVisibility'
+    MatchStatus:
+      $ref: './matches/schemas.yaml#/MatchStatus'
+    MatchTeamSide:
+      $ref: './matches/schemas.yaml#/MatchTeamSide'
+    MatchPrecision:
+      $ref: './matches/schemas.yaml#/MatchPrecision'
+    MatchPlacePrecision:
+      $ref: './matches/schemas.yaml#/MatchPlacePrecision'
+    MatchDaypart:
+      $ref: './matches/schemas.yaml#/MatchDaypart'
+    MatchPriceState:
+      $ref: './matches/schemas.yaml#/MatchPriceState'
+    MatchCancelCode:
+      $ref: './matches/schemas.yaml#/MatchCancelCode'
+    MatchCancelSource:
+      $ref: './matches/schemas.yaml#/MatchCancelSource'
+    MatchChallengeStatus:
+      $ref: './matches/schemas.yaml#/MatchChallengeStatus'
+    MatchChallengeCloseCode:
+      $ref: './matches/schemas.yaml#/MatchChallengeCloseCode'
+    AdminMatchCancelReason:
+      $ref: './matches/schemas.yaml#/AdminMatchCancelReason'
+    MatchParticipantState:
+      $ref: './matches/schemas.yaml#/MatchParticipantState'
+    MatchEndCode:
+      $ref: './matches/schemas.yaml#/MatchEndCode'
+    MatchCity:
+      $ref: './matches/schemas.yaml#/MatchCity'
+    MatchWhen:
+      $ref: './matches/schemas.yaml#/MatchWhen'
+    MatchTeam:
+      $ref: './matches/schemas.yaml#/MatchTeam'
+    MatchCancel:
+      $ref: './matches/schemas.yaml#/MatchCancel'
+    AdminMatchPitch:
+      $ref: './matches/schemas.yaml#/AdminMatchPitch'
+    AdminMatchPlace:
+      $ref: './matches/schemas.yaml#/AdminMatchPlace'
+    AdminMatchPlayer:
+      $ref: './matches/schemas.yaml#/AdminMatchPlayer'
+    AdminMatchSide:
+      $ref: './matches/schemas.yaml#/AdminMatchSide'
+    AdminMatchMoney:
+      $ref: './matches/schemas.yaml#/AdminMatchMoney'
+    AdminMatchParticipant:
+      $ref: './matches/schemas.yaml#/AdminMatchParticipant'
+    AdminMatchChallenge:
+      $ref: './matches/schemas.yaml#/AdminMatchChallenge'
+    AdminMatchListItem:
+      $ref: './matches/schemas.yaml#/AdminMatchListItem'
+    AdminMatchPage:
+      $ref: './matches/schemas.yaml#/AdminMatchPage'
+    AdminMatch:
+      $ref: './matches/schemas.yaml#/AdminMatch'
+    AdminMatchCancelInput:
+      $ref: './matches/schemas.yaml#/AdminMatchCancelInput'
     # --- notify ---
