@@ -341,9 +341,9 @@ Firebase, адрес пуша; «живое устройство» — стро�
 | `match_offer_expired` | `roster_changed`, `offer_expired` | `user_id`, `change` | он | — | — |
 | `match_spot_open` | `spot_open` | `side` | очередь (в `friendly` — стороны) | П, **Р**, место | T; место его стороны есть, он в очереди |
 | `match_joined_field` | `roster_changed`: `promoted`, `added` | `user_id`, `change` | он | П, В, мои | T; он подтверждён |
-| `match_player_left` | `roster_changed`: `left`, `team_left`, `account_gone` | `user_id`, `side`, `change` | ведущие стороны | П только ближе 24 ч к T, О, вед.; серия `match_roster:<матч>` | T; матч жив |
+| `match_player_left` | `roster_changed`: `left`, `team_left`, `account_gone` при непустом `side` (пустой — ушёл из очереди, а не из состава) | `user_id`, `side`, `change` | ведущие стороны | П только ближе 24 ч к T, О, вед.; серия `match_roster:<матч>` | T; матч жив |
 | `match_removed` | `participant_removed` | `user_id` | он | П, В, мои | T; матч жив |
-| `match_money_changed` | `updated`, изменены сумма или получатель | `fields` | подтверждённые | — | — |
+| `match_money_changed` | `updated`, изменены сумма, получатель, «запасные платят» или снижение части гостей (список — в корне `matches`) | `fields` | подтверждённые | — | — |
 | `match_published` | `published`; `opponent_joined` — гостям | `team_id` | состав хозяев; состав гостей | П, О, `team_matches` | T; матч жив |
 | `match_team_left` | `opponent_left` | `team_id` | записанные от этой команды (`team_id` события), закрытые её уходом из подтверждённых | П, Пм, **С** ближе 24 ч до T, иначе В, перемены | T |
 | `match_opponent_agreed` | `opponent_joined` | `team_id` | ведущие гостей (выше `match_published`) | П, В, вед. | T; матч жив |

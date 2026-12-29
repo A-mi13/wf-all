@@ -1662,12 +1662,19 @@ src/features/pitches src/features/approvals src/i18n`; eslint и prettier сво
 Контроллер переносит строки задачи в её бриф.
 
 - **Task 6:** `mixed_ages_hint` — по порогам матча; `brings_ball`, `brings_bibs` у места — только вместе с `player`.
+- **Task 6:** капитан постороннему не отдаётся (`MatchSide.captain`), пока нет текста согласия на карточку матча (спека §3.8). Тест: согласие
+  текущей версии, открытый матч, гость и посторонний — `captain` нет.
+- **Task 6, 7:** черновик — «живой матч» для `matches.pitch_access`: иначе вице не опубликует матч капитана на его поле «на проверке»
+  (`pitch_unavailable`).
+- **Task 10:** `PlayerGone` проверяет `HasLeader` и для команд, где человек вице: команда на паузе, вице забанен — событий `teams.*` нет.
 - **Task 7:** `createMatch` без видимости — `public`, у детского `invite_only`; лимиты Р25 считают обе стороны матча; публикация сбрасывает
   `confirmed_announced_at`; `is_minor` и `max_age` меняются одним `UPDATE` (иначе `23514`).
 - **Task 7, 8а, 9** (`applyQuorumLocked`): `matches.confirmed` — только при пустом `confirmed_announced_at`. `TestQuorumTransitions` — вверх,
   вниз, вверх при том же расписании: одно событие.
 - **Task 5б, 8а:** `exit_limit` — по `confirmed_exit_at` (R16).
 - **Task 8б:** неподходящий по возрасту и ограниченный неотличимы для ведущего (R17).
+- **Task 11б, 12** («Done when»): `pendingMatches1` и админский список удалены, публичный список равен множеству операций с пометкой
+  «Ещё не построено» — иначе забытая операция этапа 1 осталась бы с `501`, а всё было бы зелёным.
 - **Task 11а:** «без поля» и `null` значат разное у `MatchCreate.min_age`, `max_age`, `MatchUpdate.payee_user_id`, `away_rent`: присутствие
   поля читать из сырого тела, как `patchOf` у `pitches`.
 - **План 2:** правило R6 — и для `acceptMatchInvite`, `declineMatchInvite`; `me.invite` (скрытому — неизменен до конца части дня старта),

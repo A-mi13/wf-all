@@ -219,7 +219,7 @@
 | Время, поле, формат, цена, число мест, уровень, пороги, команда, описание | да | да |
 | Схема «занято / свободно» | `public` — да; `invite_only` — только число | да |
 | Ники | только открывших карточку, только в `public` | все |
-| Ник капитана | по `teams.Service.VisibleCaptains`; вице — только если открыл карточку | да |
+| Ник капитана | не отдаётся, пока текст согласия капитана не покрывает карточку матча (сейчас он — о карточке команды для вошедших); новая версия текста — по `teams.Service.VisibleCaptains`, если страна города включена; вице — только если открыл карточку | да |
 | Получатель денег | «капитан команды» | ник |
 | Очередь | длина | длина и своё место; ведущим — список |
 
@@ -479,16 +479,17 @@ CHECK: границы запаса, минимума, длин, сумм; `cance
 `opponent_joined`, `opponent_left`, `challenge_created`, `challenge_responded`, `challenge_closed`. В теле — id, коды, `schedule_version`; без ников, текстов,
 адресов, времени, возраста. `aggregate_version` = `version`.
 
-- Каждое событие несёт `by_user_id` (кто сделал; пусто — система или модератор): себе уведомлений не шлют.
+- Каждое событие несёт `match_id`, `city_id`, `schedule_version` и `by_user_id` (кто сделал; пусто — система или модератор): себе уведомлений не шлют.
 - `roster_changed` — по одному на человека: `user_id`, `side`, `change`: `joined`, `left`, `promoted` (из запаса в поле), `added` (ведущим из
   очереди), `offer_expired`, `reschedule_dropped`, `team_left`, `account_gone`.
 - `cancelled` и `started` закрывают просьбы, приглашения, предложения и очередь (`closed`), а подтверждённые остаются `confirmed`; снятие гостей переводит их людей в `left` с `end_code = opponent_left`: матч снова сбор, и войти можно заново. В обоих случаях в `match_participants` остаётся `closed_from` — прежнее состояние, иначе
   очередь не отличить от молчащих приглашённых.
 - Сверх общего: `rescheduled` — `urgent` (старое или новое время ближе 24 ч: старого времени после переноса нигде нет);
-  `invite_declined` — `invited_by`; `opponent_joined`, `opponent_left` — `team_id`; `quorum_warning` — `stage`; `updated` — `fields`;
+  `invite_declined` — `invited_by`; `opponent_joined`, `opponent_left` — `team_id`; `quorum_warning` — `stage`; `updated` — `fields` и
+  `source` (`leader`, `pitch_merged`); `confirmed` — `forced` («Играем всё равно»);
   `challenge_*` — `challenge_id`, `to_team_id` (пусто у открытого), у `challenge_responded` ещё `team_id` ответившей.
 - Человек и сторона: `user_id` — у `requested`, `request_decided` (+ `decision`), `invited`, `invite_declined`, `spot_offered` (+ `offer_no`),
-  `participant_removed`; `side` — у `requested` и `spot_open`; `code` и `source` — у `cancelled`; `code` — у `challenge_closed`; `early` у `rescheduled` — старое или новое время **одновременно** раньше 10:00 по поясу матча и ближе 24 ч (одно и то же время, а не два разных: по нему `notify` будит ребёнка в 06:00).
+  `participant_removed` (+ `reason_code`); `side` — у `requested`, `spot_open`, `spot_offered` и `participant_removed`; `code` и `source` — у `cancelled`; `code` — у `challenge_closed`; `early` у `rescheduled` — старое или новое время **одновременно** раньше 10:00 по поясу матча (у старого — старый пояс, у нового — новый) и ближе 24 ч (одно и то же время, а не два разных: по нему `notify` будит ребёнка в 06:00).
 - Тела событий и golden-файлы — в первой задаче плана 1, вместе с контрактом: `notify` пишет подписки до кода матчей.
 
 | Слушает | Что делает |
@@ -571,6 +572,7 @@ TDD; каждый страж — подсадкой.
 2. Может ли 14-летний сам принять правила и записаться на очную игру со взрослыми (старт — Латвия).
 3. Проект EU KIDS Act (COM(2026) 681, 17.09.2026; не закон): относимся ли мы к социальным сетям. Если да, регистрация с 14 лет в ЕС под
    вопросом — это касается запуска, а не этой спеки.
+4. Текст согласия капитана: показ ника в карточке матча, в том числе гостю без входа, рядом со временем и полем (новая версия текста).
 
 **К выпуску в App Store:** вопрос анкеты о передаче местоположения.
 
