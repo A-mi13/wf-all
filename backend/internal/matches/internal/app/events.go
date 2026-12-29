@@ -82,7 +82,7 @@ const (
 	FieldPitch  = "pitch"  // переезд при слиянии поля (R25)
 )
 
-// UpdateFields — все имена; с контрактом сверяет TestUpdateFieldsMatchContract. MoneyFields — те, что меняют долю игрока
+// UpdateFields — все имена; с контрактом сверяет TestUpdateFieldsMatchContract (matches/httpapi). MoneyFields — те, что меняют долю игрока
 // или получателя: одно из них в fields — «изменились деньги».
 var (
 	UpdateFields = []string{FieldVisibility, FieldBenchPerSide, FieldMinPlayers, FieldMinAge, FieldMaxAge, FieldMinSkill,
