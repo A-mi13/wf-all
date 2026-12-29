@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -742,6 +743,159 @@ func TestTeamsGrants(t *testing.T) {
 		{"worker", "DELETE FROM team_captaincy_claims WHERE false", false},
 		{"api", "SELECT team_id, active_count FROM teams_read_teams", true},
 		{"worker", "SELECT team_id, leave_reason FROM teams_read_members", true},
+	} {
+		t.Run(c.role+": "+c.sql, func(t *testing.T) {
+			err := asRole(ctx, t, db, c.role, c.sql)
+			var pg *pgconn.PgError
+			denied := errors.As(err, &pg) && pg.Code == "42501"
+			switch {
+			case c.allowed && err != nil:
+				t.Fatalf("ждали доступ, получили: %v", err)
+			case !c.allowed && !denied:
+				t.Fatalf("ждали отказ в правах (42501), получили: %v", err)
+			}
+		})
+	}
+}
+
+// matchesMatrix — табличные права ролей на объекты matches (спека matches §5.3, план matches-1, Task 2; обозначения — как
+// у mediaMatrix). Колоночный UPDATE у admin has_table_privilege не видит — он проверяется ниже по столбцам.
+var matchesMatrix = map[string][3]string{ // api, worker, admin
+	"matches":                   {"SIUD", "SUD", "S"},
+	"match_slots":               {"SIUD", "SIUD", "S"},
+	"match_goalkeepers":         {"SIUD", "SIUD", "S"},
+	"match_participants":        {"SIU", "SIU", "S"},
+	"match_challenges":          {"SIU", "SIU", "S"},
+	"match_challenge_responses": {"SIU", "SIU", "S"},
+	"match_comments":            {"", "", ""},
+	"position_reservations":     {"", "", ""},
+	"matches_read_matches":      {"S", "S", "S"},
+	"matches_read_participants": {"S", "S", "S"},
+}
+
+// matchesAdminUpdate — столбцы, которые меняет admin: отмена матча и закрытие участия, мест и вызовов вместе с ней.
+var matchesAdminUpdate = map[string][]string{
+	"matches": {"status", "cancelled_at", "cancel_code", "cancel_source", "cancel_note", "cancelled_by_staff_id",
+		"cancelled_by_staff_label", "pitch_conflict_id", "version", "edit_version", "schedule_version", "updated_at"},
+	"match_participants":        {"state", "ended_at", "ended_by", "end_code", "closed_from", "offer_expires_at"},
+	"match_slots":               {"user_id", "held_until"},
+	"match_challenges":          {"status", "close_code", "decided_at"},
+	"match_challenge_responses": {"status", "decided_at"},
+	"match_goalkeepers":         nil,
+	"match_comments":            nil,
+	"position_reservations":     nil,
+}
+
+// Права matches: каждая клетка — ровно по матрице, столбцы admin — ровно по списку; под ролями — замок матча у всех
+// трёх, удаление черновика с каскадом у api и worker (на дочерние строки DELETE у них нет или не нужен), отмена у admin.
+// Перед Apply всем ролям выдано всё: отказ доказывает, что Apply отзывает.
+func TestMatchesGrants(t *testing.T) {
+	t.Parallel()
+	db := dbtest.New(t)
+	ctx := context.Background()
+	for table := range matchesMatrix {
+		if _, err := db.ExecContext(ctx, "GRANT ALL ON "+table+" TO api, admin, worker"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := grants.Apply(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	privs := map[byte]string{'S': "SELECT", 'I': "INSERT", 'U': "UPDATE", 'D': "DELETE", 'T': "TRUNCATE"}
+	for table, row := range matchesMatrix {
+		for i, role := range matrixRoles {
+			for _, p := range []byte("SIUDT") {
+				want := strings.IndexByte(row[i], p) >= 0
+				var got bool
+				if err := db.QueryRowContext(ctx, `SELECT has_table_privilege($1, $2, $3)`, role, "public."+table,
+					privs[p]).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Errorf("%s %s %s: есть %v, по матрице %v", role, privs[p], table, got, want)
+				}
+			}
+		}
+	}
+	for table, want := range matchesAdminUpdate {
+		var got string
+		if err := db.QueryRowContext(ctx, `SELECT coalesce(string_agg(attname, ',' ORDER BY attname), '') FROM pg_attribute
+			WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+			  AND has_column_privilege('admin', attrelid, attnum, 'UPDATE')`, table).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(want)
+		if got != strings.Join(want, ",") {
+			t.Errorf("admin UPDATE %s: %s, ждали %s", table, got, strings.Join(want, ","))
+		}
+	}
+
+	// черновик с местом и участником: удаление и отмена идут по настоящим строкам, а не по пустой таблице
+	for _, q := range []string{
+		`INSERT INTO users (email, email_verified_at, nickname, birth_date) VALUES ('m@example.com', now(), 'grants_captain', '2000-01-01')`,
+		`INSERT INTO teams (id, city_id, name, display_name, slug, captain_id, primary_format, roster_limit, status, version,
+			created_at, updated_at) SELECT gen_random_uuid(), c.id, 'Быки', 'Быки', 'byki', u.id, '5x5', 12, 'active', 1, now(), now()
+			FROM cities c, users u WHERE c.slug = 'stavropol'`,
+		`INSERT INTO pitches (id, city_id, name, address, location, surface, kind, formats, submitted_by, status,
+			reviewed_by_staff_id, reviewed_by_label, reviewed_at, created_at, updated_at)
+			SELECT gen_random_uuid(), t.city_id, 'Поле', 'ул. Мира, 1', ST_GeogFromText('SRID=4326;POINT(41.97 45.04)'),
+			'artificial', 'outdoor', '{5x5}', t.captain_id, 'published', gen_random_uuid(), 'Мария К.', now(), now(), now()
+			FROM teams t`,
+		`INSERT INTO matches (id, slug, city_id, pitch_id, type, visibility, status, format, home_team_id, starts_at, ends_at,
+			blocks_pitch, is_minor, is_free, gk_rotation, bench_per_side, bench_pays, min_players, created_by, reschedule_count,
+			quorum_check, quorum_warned_stage, version, edit_version, schedule_version, created_at, updated_at)
+			SELECT gen_random_uuid(), 'grants0000', t.city_id, p.id, 'pickup', 'public', 'draft', '5x5', t.id, now(),
+			now() + interval '1 hour', true, false, true, false, 0, true, 8, t.captain_id, 0, true, 0, 1, 1, 0, now(), now()
+			FROM teams t, pitches p`,
+		`INSERT INTO match_participants (match_id, user_id, state, side, source, offer_no, confirmed_at, refilled_before_start,
+			brings_ball, brings_bibs) SELECT id, created_by, 'confirmed', 'home', 'join', 0, now(), false, false, false FROM matches`,
+		`INSERT INTO match_slots (match_id, side, slot_no, is_bench, position, user_id)
+			SELECT id, 'home', 1, false, 'GK', created_by FROM matches`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
+	const (
+		create = `INSERT INTO matches SELECT * FROM matches LIMIT 0`
+		lock   = `SELECT id FROM matches FOR UPDATE`
+		cancel = `UPDATE matches SET status = 'cancelled', published_at = now(), cancelled_at = now(), cancel_code = 'fake',
+			cancel_source = 'moderator', cancelled_by_staff_id = gen_random_uuid(), cancelled_by_staff_label = 'Мария К.'`
+	)
+	for _, c := range []struct {
+		role, sql string
+		allowed   bool
+	}{
+		{"api", lock, true},
+		{"worker", lock, true},
+		{"admin", lock, true},
+		{"api", create, true},
+		{"worker", create, false},
+		{"admin", create, false},
+		{"api", `DELETE FROM matches`, true},
+		{"worker", `DELETE FROM matches`, true},
+		{"admin", `DELETE FROM matches`, false},
+		{"api", `DELETE FROM match_participants`, false},
+		{"worker", `DELETE FROM match_participants`, false},
+		{"admin", `UPDATE matches SET starts_at = starts_at`, false},
+		{"admin", `UPDATE matches SET description = 'x'`, false},
+		{"admin", cancel, false}, // published_at — не дело admin: опубликованный матч уже с ним
+		{"admin", strings.Replace(cancel, "published_at = now(), ", "", 1) + ` WHERE status <> 'draft'`, true},
+		{"admin", `UPDATE match_participants SET state = 'closed', ended_at = now(), end_code = 'match_cancelled',
+			closed_from = state, offer_expires_at = NULL`, true},
+		{"admin", `UPDATE match_participants SET side = side`, false},
+		{"admin", `UPDATE match_slots SET user_id = NULL, held_until = NULL`, true},
+		{"admin", `UPDATE match_slots SET position = position`, false},
+		{"api", `SELECT 1 FROM match_comments`, false},
+		{"worker", `SELECT 1 FROM match_comments`, false},
+		{"admin", `SELECT 1 FROM match_comments`, false},
+		{"api", `SELECT 1 FROM position_reservations`, false},
+		{"api", `SELECT place_hidden, filled FROM matches_read_matches`, true},
+		{"worker", `SELECT end_code, is_bench FROM matches_read_participants`, true},
+		{"admin", `SELECT end_code FROM matches_read_participants`, true},
 	} {
 		t.Run(c.role+": "+c.sql, func(t *testing.T) {
 			err := asRole(ctx, t, db, c.role, c.sql)

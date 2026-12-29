@@ -210,6 +210,12 @@ func TestGeo0021CountryFormats(t *testing.T) {
 func TestFeatureFlagsVersion(t *testing.T) {
 	t.Parallel()
 	db := dbtest.New(t)
+	// сразу после 0021: дальше версии растут миграциями, которые переключают флаги (0037 — match_comments)
+	for _, v := range []int64{geoAdminVersion - 1, geoAdminVersion} {
+		if err := migrateTo(t, db, v); err != nil {
+			t.Fatalf("до %d: %v", v, err)
+		}
+	}
 	var total, bad int
 	if err := db.QueryRowContext(context.Background(),
 		`SELECT count(*), count(*) FILTER (WHERE version <> 1) FROM feature_flags`).Scan(&total, &bad); err != nil {
