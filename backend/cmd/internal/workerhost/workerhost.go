@@ -161,13 +161,13 @@ func Run(ctx context.Context, p Prepared, pool *pgxpool.Pool, log *slog.Logger, 
 		}
 		return err
 	}
-	reg, err := Subscriptions(log)
+	// сценарии identity и подписчики matches и notify ставят задачи в своей транзакции — клиентом только для вставки
+	// (исполняющий клиент собирается позже, из реестров подписчиков и исполнителей)
+	ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
 	if err != nil {
 		return err
 	}
-	// сценарии identity ставят письма в транзакции действия — клиентом только для вставки (исполняющий клиент
-	// собирается из этого же реестра исполнителей)
-	ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
+	reg, err := Subscriptions(log, ins)
 	if err != nil {
 		return err
 	}

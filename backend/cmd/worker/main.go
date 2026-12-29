@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -71,11 +72,16 @@ func runOn(ctx context.Context, h host, args, environ []string, out, logOut io.W
 			return err
 		}
 		defer pool.Close()
-		reg, err := workerhost.Subscriptions(log)
+		// клиент только для вставки: реестру подписчиков и переигровке (очереди обслуживает работающий воркер)
+		ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
 		if err != nil {
 			return err
 		}
-		return command(ctx, args, environ, pool, reg, b.Geo, h.clock, out, log)
+		reg, err := workerhost.Subscriptions(log, ins)
+		if err != nil {
+			return err
+		}
+		return command(ctx, args, environ, pool, ins, reg, b.Geo, h.clock, out, log)
 	}
 	// почта, кольцо identity и очереди — до подключения к базе; предупреждения SMTP — в журнал воркера
 	p, err := workerhost.Prepare(b, environ, log)
@@ -115,12 +121,12 @@ func exitCode(err error) int {
 
 // command — разовые команды воркера: реестр подписчиков знает только воркер, импорт GeoNames
 // оператор запускает со своей машины под ролью worker. Ключи хранилища (WORKER_BLOB_*) читает только media reconcile.
-func command(ctx context.Context, args, environ []string, pool *pgxpool.Pool, reg *events.Registry, geo geojobs.Config,
-	clk clock.Clock, out io.Writer, log *slog.Logger) error {
+func command(ctx context.Context, args, environ []string, pool *pgxpool.Pool, ins *river.Client[pgx.Tx], reg *events.Registry,
+	geo geojobs.Config, clk clock.Clock, out io.Writer, log *slog.Logger) error {
 	var do func() error
 	switch {
 	case len(args) >= 2 && args[0] == "events" && args[1] == "replay":
-		do = func() error { return replay(ctx, args[2:], pool, reg, out, log) }
+		do = func() error { return replay(ctx, args[2:], pool, ins, reg, out) }
 	case len(args) >= 2 && args[0] == "geo" && args[1] == "import":
 		do = func() error { return geoImport(ctx, args[2:], pool, geo, clk, out, log) }
 	case len(args) >= 2 && args[0] == "media" && args[1] == "reconcile":
@@ -135,7 +141,8 @@ func command(ctx context.Context, args, environ []string, pool *pgxpool.Pool, re
 	return do()
 }
 
-func replay(ctx context.Context, args []string, pool *pgxpool.Pool, reg *events.Registry, out io.Writer, log *slog.Logger) error {
+func replay(ctx context.Context, args []string, pool *pgxpool.Pool, ins *river.Client[pgx.Tx], reg *events.Registry,
+	out io.Writer) error {
 	fs := flag.NewFlagSet("events replay", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	eventType := fs.String("type", "", "тип события")
@@ -153,11 +160,6 @@ func replay(ctx context.Context, args []string, pool *pgxpool.Pool, reg *events.
 	since, err := time.Parse(time.RFC3339, *sinceRaw)
 	if err != nil {
 		return fmt.Errorf("--since: нужен RFC 3339, например 2026-10-01T00:00:00Z")
-	}
-	// клиент только для вставки: очереди обслуживает работающий воркер
-	ins, err := river.NewClient(riverpgxv5.New(pool), queue.InsertConfig(log))
-	if err != nil {
-		return err
 	}
 	n, err := events.Replay(ctx, pool, ins, reg, *eventType, *subscriber, since)
 	if err != nil {

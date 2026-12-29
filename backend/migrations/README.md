@@ -50,6 +50,9 @@ PostGIS обязателен трём миграциям: `0005_pitches.sql` и 
 0032_teams.sql           teams, часть 1 (спека teams §5): приведение заготовки 0004 одной транзакцией с предохранителем — без умолчаний и триггеров, FK на users и между таблицами модуля RESTRICT, лимит состава по формату, CHECK пар «статус — поля», ключ названия по NFKC, уникальность среди неархивных; team_request_status; team_invite_links, team_captain_consents; teams_read_teams, teams_read_members; флаг teams; права — ветка teams в grants.sql
 0033_identity_handover.sql  identity для капитанства команд (план teams-2): пометка «принимает команду» у заявки (team_handover и команда — только вместе, handover_created), очередь с пометкой первыми, users.last_seen_on (заполнение — наибольшее из входа и сессий), identity_read_last_active, identity_read_captain_applications
 0034_teams_captaincy.sql  teams, часть 2 (план teams-2): предохранитель «captaincy_transfers пуста», тип team_transfer_status, team_captaincy_claims, captaincy_transfers заново (срок у pending, заявка у awaiting_permit, одна открытая на команду), team_abandoned в причинах закрытия обращения; права — ветки teams в grants.sql (R5)
+0035_identity_age_on.sql  identity для матчей (план matches-1, R19): функция identity_age_on(игрок, дата) — возраст на дату матча; удалённый и неизвестный — NULL; EXECUTE — только api и worker (grants.sql)
+0036_teams_read_matches.sql  teams для матчей: в конец teams_read_teams — display_name, slug, colors
+0037_matches.sql         matches (спека matches §5): приведение заготовки 0006 одной транзакцией с предохранителем — matches через ALTER (FK чужих таблиц целы), match_participants и match_slots заново, match_goalkeepers, match_challenges, match_challenge_responses вместо challenges; тип match_participant_state; matches_read_matches, matches_read_participants; флаг matches (выключен), match_comments выключен; права — ветки matches в grants.sql
 ```
 
 Правка миграции: пока она не слита в `main` и не накатана на стенд (стенд накатывает `migrate up` из `main`,
@@ -89,7 +92,7 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 | Одинаковые названия команд в одном городе | уникальный индекс по `(city_id, name_normalized)` |
 | Клон названия латиницей («MOCKBA», «mockba») и регистром («Tom»/«tom», с `0023`) | `normalize_text()`: `lower()`, затем все строчные латинские двойники — в кириллицу |
 | Один капитан — одна команда в городе | уникальный индекс по `(captain_id, city_id)` |
-| Платный матч без суммы и бесплатный с суммой | два взаимных check-констрейнта |
+| Бесплатный матч с суммой, сумма без валюты | `CHECK` `matches_free_no_price`, `matches_price_currency`; платный без суммы с `0037` — «уточнит капитан» |
 | Прогнозы за купленную валюту | `CHECK (stake_kind = 'points')` — механика физически не может стать азартной |
 | Голос за себя как за лучшего игрока | `CHECK (voter_id <> nominee_id)` |
 | Публичная метка неплательщика от одного капитана | `CHECK (NOT is_public OR distinct_markers >= 2)` |
@@ -138,17 +141,24 @@ bash scripts/pg.sh psql -d postgres -c "CREATE DATABASE wf OWNER migrator"
 | Заявка на капитанство с пометкой передачи без команды или с командой без пометки (с `0033`) | `CHECK` `captain_applications_handover_pair` |
 | Передача с полями не своего статуса (открытая без срока или с решением, ожидание допуска без заявки, неудача без кода), передача себе, по запросу без запроса, неполный выбор о нике; запрос капитанства с полями не своего статуса (отказ без причины, причина закрытия не у отозванного, решение без сотрудника) (с `0034`) | `CHECK` `captaincy_transfers_expires`, `…_awaiting_permit`, `…_failed`, `…_decided`, `…_not_self`, `…_claim`, `…_consent`; `team_captaincy_claims_rejected`, `…_close_reason`, `…_decided`, `…_decided_by`, `…_consent` |
 | Две открытые передачи команды (`pending` и `awaiting_permit` вместе), два открытых запроса капитанства команды; удаление передач и запросов; шифротекст ссылки у воркера (с `0034`) | частичные уникальные индексы `captaincy_transfers_open_key`, `team_captaincy_claims_open_key`; `DELETE` — ни у одной роли; колоночные права `worker` на `team_invite_links` (`grants.sql`) |
+| Матч с полями не своего статуса: отменённый без кода, источника или времени, отмена модератором без сотрудника и подписи, капитаном — без игрока; опубликованный без времени публикации и черновик с ним; `friendly` без соперника и соперник у сбора; минимум больше полного состава; часть и получатель гостей не у `friendly`, часть больше половины; причина отмены не своего источника; детский без верхнего порога; отрезок вратаря вне 5–30 минут или 1–5 голов (с `0037`) | `CHECK` `matches_cancelled_code`, `…_source`, `…_at`, `…_note`, `matches_cancelled_by_captain`, `…_by_staff`, `matches_published`, `matches_friendly_has_away`, `matches_min_players`, `matches_away_rent`, `matches_away_payee`, `matches_cancel_source_code`, `matches_minor_max_age`, `matches_gk_minutes`, `matches_gk_goals` |
+| Участник с полями не своего состояния: предложение без срока, очередь или просьба без времени, записанный без стороны, живой с временем выхода или с тем, кто его снял; приглашённый без пригласившего; код выхода не своего состояния; код у отклонённой просьбы (с `0037`) | `CHECK` `match_participants_offered`, `…_queued`, `…_confirmed`, `…_live`, `…_ended_by`, `…_invited`, `…_invite_pair`, `…_closed_from`, `…_end_code`, `…_state_end_code` |
+| Место на человека, которого в матче нет; человек на двух местах; удержанное место без игрока (с `0037`) | составной FK `match_slots_participant_fkey` (`match_id`, `user_id`), `UNIQUE` `match_slots_one_per_user`, `CHECK` `match_slots_held` |
+| Два живых вызова «любой команде» от матча или два — одной команде (с `0037`) | частичные уникальные индексы `match_challenges_any_key`, `match_challenges_team_key` (`status = 'pending'`) |
+| Сотрудник меняет время, поле или цену матча; воркер создаёт матч; чтение комментариев и броней до их модулей; возраст игрока на дату — у админки (с `0037`, `0035`) | колоночный `UPDATE` роли `admin`, ветки matches и функция `identity_age_on` в `grants.sql` |
 
 ## Решения, которые стоит знать
 
 **Деньги.** Платформа не принимает и не хранит оплату аренды. `matches.rent_total_minor`
-и `match_participants.share_minor` — справочный расчёт, `payment_notes` — заметки капитана.
+— справочный расчёт (доли с `0037` не хранятся, их считает домен `matches`), `payment_notes` — заметки капитана.
 Все суммы в минорных единицах (`bigint`), валюта берётся из страны города и пишется
 в каждую запись матча: если валюта страны когда-нибудь сменится, старые матчи не должны
 пересчитаться задним числом.
 
 **Возраст.** Хранится дата рождения, возраст считается функцией `age_years()` на нужную дату.
-Никакого поля `is_minor`: оно должно переключаться само в день восемнадцатилетия.
+Никакого поля `is_minor` у игрока: оно должно переключаться само в день восемнадцатилетия. `matches.is_minor` —
+другое: признак детского матча, он фиксируется публикацией (спека matches, Р2). На дату матча возраст даёт
+`identity_age_on()` (`0035`).
 Пороги живут в `countries.min_signup_age` и `countries.age_of_majority` — в сиде заполнена
 только Россия (14 и 18), для остальных стран числа нужно уточнять у юриста.
 
@@ -504,6 +514,43 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
   `team_captain_consents` — + `INSERT` (выбор из передачи переносится при завершении). `DELETE` — по-прежнему только
   `worker` на журнале согласий.
 
+**matches (`0035`–`0037`, спека `docs/superpowers/specs/2026-12-28-matches-design.md` §4–§5, §10.3; план matches-1,
+Task 2).** Первым оператором `0037` — предохранитель «0037: в таблицах matches есть строки …» (`P0001`): `matches`,
+`match_slots`, `match_participants`, `challenges`, `challenge_responses` пусты (стенд — 0 строк, 29.12). Второй раз такой
+возможности не будет, поэтому схема — сразу на все три плана модуля.
+
+- **`matches`** — `ALTER`, а не пересоздание: на неё ссылаются восемь таблиц `0006`–`0008` (`match_events`,
+  `match_reports`, `match_votes`, `match_ratings`, `match_comments`, `position_reservations`, `payment_notes`,
+  `predictions`), их FK целы. Умолчаний нет ни у одного столбца: пропущенный — `23502`. `slot` по-прежнему ставит триггер
+  `matches_slot_sync` (конец + 10 минут = `rule.PitchGap`), двойную бронь ловит `matches_no_pitch_overlap`. Три счётчика:
+  `version` (агрегат, события), `edit_version` (форма ведущего), `schedule_version` (задачи River; у черновика — 0).
+  `quorum_warned_stage`, `queue_opened_at` и `confirmed_announced_at` («собрались» — один раз на расписание) — отметки «уже
+  сделано» (R29): публикация и перенос ставят их заново. `updated_at` пишет код.
+- **Удаление** — только черновик: места, участие и вратари уходят каскадом, у вызовов — `RESTRICT`. FK на `users` и
+  `teams` — `RESTRICT`.
+- **`match_participants`** — одна строка на пару «матч — игрок», ключ `(match_id, user_id)`. `queued_at` — когда попросился
+  или встал в очередь. `source` — каким действием последний раз вошёл: `join`, `request`, `queue`, `invite`, `leader`.
+  `invited_by`, `invited_at`, `invited_side` — только вместе, у `invited` обязательны и остаются после ответа; в
+  представления не входят. `confirmed_exit_at` — последний собственный выход из `confirmed`: повторный вход его не стирает,
+  по нему считается `exit_limit`. Пары «состояние — `end_code`»: `left` — `self`, `reschedule`, `team_left`, `account_gone`,
+  `opponent_left`, `invite_revoked`, `other`; `declined` — `self`; `removed` — `no_place`, `rules`, `duplicate`, `other`; `closed` —
+  `match_cancelled`, `match_started`; у `rejected` и живых кода нет. `closed_from` — прежнее живое состояние: у `closed` и у
+  снятых уходом гостей. Поля явки (`attended`, `self_confirmed`, `was_late`) пишет только `results` — у них умолчания.
+- **`match_slots`** — ключ `(match_id, side, slot_no)`; свободно — нет `user_id`, удержано — `user_id` и `held_until`,
+  занято — только `user_id`. Строка участия вставляется раньше места.
+- **Представления** — контракт модуля: `matches_read_matches` (без текстов и сумм; `filled` — подтверждённые, `capacity` —
+  все места с запасом, и то же по сторонам; `timezone` — города) и `matches_read_participants` (`is_bench` — только у
+  занятого места, `answer_until` — только пока ответ `pending`). Строка с `place_hidden` (черновик, детский, `team_only`, поле
+  `pending` или `rejected`) не попадает в то, что видит посторонний, — обязанность читателя.
+- **Индексы под запросы:** лента — `matches_city_time_idx` (с `awaiting_report`), обход по всем городам — `matches_sweep_idx`,
+  лимит создателя — `matches_created_by_open_idx`, `exit_limit` — `match_participants_exit_idx`.
+- **Перечисления и числа** повторены в `internal/matches/internal/rule`; расхождение ловит `rule_test.go`.
+- **`Down`** — с предохранителем «0037 down: …» и по новым таблицам, схема `0036` в точности до порядка столбцов
+  (`TestMatchesMigrationDown`); версия флага `match_comments` при откате растёт, а не возвращается.
+- **Права** (§5.3): `api` — S,I,U и `DELETE` на `matches`, `match_slots`, `match_goalkeepers`; `worker` — то же без
+  `INSERT` в `matches`; `admin` — `SELECT` и колоночный `UPDATE` отмены; `match_comments`, `position_reservations` — никому.
+  `identity_age_on` — первая функция с правами в `grants.sql`: `EXECUTE` отозван у `PUBLIC`.
+
 **Перенос колонок между выкатками (правило, спека players §5.1, ревью m12).** На Render миграция идёт при старте нового
 инстанса, пока старый ещё обслуживает трафик: его `SELECT * FROM users` и анонимизация с удалёнными колонками падают до
 переключения. На стенде это допустимо (секунды, тестовые данные). Для боевого запуска удаление и перенос колонок, которые
@@ -512,7 +559,7 @@ geo, которая пересоздаёт `geo_read_city_settings` через `
 
 **Запланированные изменения.** Спека бэкенда (`docs/superpowers/specs/2026-10-01-backend-architecture-design.md`,
 §11) перечисляет миграции, которые добавят план «фундамента» и спеки модулей. Уже есть: таблицы входа и устройств
-(`0025`), `player_profiles` (`0029`), новые покрытия полей (`0030`). Впереди: `version` у матчей и протоколов. Таблица выше
+(`0025`), `player_profiles` (`0029`), новые покрытия полей (`0030`), `version` у матчей (`0037`). Впереди: `version` у протоколов. Таблица выше
 обновляется по мере их появления.
 
 ## Что осталось за пределами схемы

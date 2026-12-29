@@ -32,9 +32,12 @@ info:
       решением в заголовке `X-WF-Humancheck`), `idempotency.key_reused` (422 — ключ уже
       использован с другим запросом), `idempotency.in_progress` (409 — запрос с этим ключом ещё
       выполняется), `idempotency.replay_unavailable` (409 — действие выполнено, перечитайте
-      состояние), `feature.disabled` (403 — функция выключена в вашем городе),
+      состояние), `feature.disabled` (403 — функция выключена в вашем городе; у матчей — в городе поля),
       `http.not_implemented` (501 — операция описана в контракте, но сервер её ещё не исполняет:
       этапы выкатываются по очереди; это не ошибка клиента).
+    - **Скрытое правилом видимости** — у матчей (тег `matches`) точное время, поле, сумма, описание и люди
+      приходят не каждому: поля в ответе просто нет (не `null`), а `precision` у `when` и `place` отличает
+      «скрыто» от «нет данных». Экран обязан рисовать матч без времени, поля и суммы.
     - **Idempotency-Key** — обязательный заголовок мутирующих операций: новый ключ (UUID) на
       каждое действие пользователя, тот же ключ при повторе после обрыва сети — действие не
       выполнится дважды: повтор отдаёт сохранённый ответ с заголовком `Idempotency-Replayed: true`.
@@ -92,6 +95,14 @@ tags:
     description: >-
       Команды — создание и правка, состав, ссылка-приглашение, приглашение по нику, заявки, вице-капитан, видимость
       капитана; часть 2 — передача капитанства, «капитан пропал», пауза и смена города (план teams-2)
+  - name: matches
+    description: >-
+      Матчи — лента города, карточка, создание и публикация ведущим команды, запись на место, очередь и просьбы,
+      подтверждение и отмена; перенос, приглашения, вратарь по очереди и соперники описаны, но ещё не построены
+      (501 http.not_implemented)
+  - name: notify
+    description: >-
+      Уведомления — входящие и число непрочитанных, устройство для пушей, настройки групп и тихих часов
   - name: platform
     description: Служебные операции платформы — минимальная версия приложения и подобное, не продуктовые сценарии
 # Аутентификация по умолчанию; анонимная операция объявляет `security: []`.
@@ -347,6 +358,88 @@ paths:
     $ref: './teams/paths.yaml#/me-city-change-preview'
   /v1/me/city:
     $ref: './teams/paths.yaml#/me-city'
+  # --- matches ---
+  /v1/cities/{cityId}/matches:
+    $ref: './matches/paths.yaml#/city-matches'
+  /v1/me/matches:
+    $ref: './matches/paths.yaml#/me-matches'
+  /v1/matches:
+    $ref: './matches/paths.yaml#/matches'
+  /v1/matches/by-slug/{slug}:
+    $ref: './matches/paths.yaml#/match-by-slug'
+  /v1/matches/{matchId}:
+    $ref: './matches/paths.yaml#/match'
+  /v1/pitches/{pitchId}/busy:
+    $ref: './matches/paths.yaml#/pitch-busy'
+  /v1/matches/{matchId}/publish:
+    $ref: './matches/paths.yaml#/match-publish'
+  /v1/matches/{matchId}/confirm:
+    $ref: './matches/paths.yaml#/match-confirm'
+  /v1/matches/{matchId}/cancel:
+    $ref: './matches/paths.yaml#/match-cancel'
+  /v1/matches/{matchId}/join:
+    $ref: './matches/paths.yaml#/match-join'
+  /v1/matches/{matchId}/leave:
+    $ref: './matches/paths.yaml#/match-leave'
+  /v1/matches/{matchId}/offer/accept:
+    $ref: './matches/paths.yaml#/match-offer-accept'
+  /v1/matches/{matchId}/offer/decline:
+    $ref: './matches/paths.yaml#/match-offer-decline'
+  /v1/matches/{matchId}/me/slot:
+    $ref: './matches/paths.yaml#/match-me-slot'
+  /v1/matches/{matchId}/me/marks:
+    $ref: './matches/paths.yaml#/match-me-marks'
+  /v1/matches/{matchId}/queue:
+    $ref: './matches/paths.yaml#/match-queue'
+  /v1/matches/{matchId}/requests:
+    $ref: './matches/paths.yaml#/match-requests'
+  /v1/matches/{matchId}/requests/{userId}/approve:
+    $ref: './matches/paths.yaml#/match-request-approve'
+  /v1/matches/{matchId}/requests/{userId}/reject:
+    $ref: './matches/paths.yaml#/match-request-reject'
+  /v1/matches/{matchId}/participants:
+    $ref: './matches/paths.yaml#/match-participants'
+  /v1/matches/{matchId}/participants/{userId}/slot:
+    $ref: './matches/paths.yaml#/match-participant-slot'
+  /v1/matches/{matchId}/participants/{userId}/remove:
+    $ref: './matches/paths.yaml#/match-participant-remove'
+  /v1/matches/{matchId}/reschedule:
+    $ref: './matches/paths.yaml#/match-reschedule'
+  /v1/matches/{matchId}/reschedule/answer:
+    $ref: './matches/paths.yaml#/match-reschedule-answer'
+  /v1/matches/{matchId}/invites:
+    $ref: './matches/paths.yaml#/match-invites'
+  /v1/matches/{matchId}/invites/team:
+    $ref: './matches/paths.yaml#/match-invites-team'
+  /v1/matches/{matchId}/invites/{userId}/revoke:
+    $ref: './matches/paths.yaml#/match-invite-revoke'
+  /v1/matches/{matchId}/invite/accept:
+    $ref: './matches/paths.yaml#/match-invite-accept'
+  /v1/matches/{matchId}/invite/decline:
+    $ref: './matches/paths.yaml#/match-invite-decline'
+  /v1/matches/{matchId}/goalkeepers:
+    $ref: './matches/paths.yaml#/match-goalkeepers'
+  /v1/cities/{cityId}/match-challenges:
+    $ref: './matches/paths.yaml#/city-match-challenges'
+  /v1/me/match-challenges:
+    $ref: './matches/paths.yaml#/me-match-challenges'
+  /v1/matches/{matchId}/challenges:
+    $ref: './matches/paths.yaml#/match-challenges'
+  /v1/match-challenges/{challengeId}/cancel:
+    $ref: './matches/paths.yaml#/match-challenge-cancel'
+  /v1/match-challenges/{challengeId}/accept:
+    $ref: './matches/paths.yaml#/match-challenge-accept'
+  /v1/match-challenges/{challengeId}/decline:
+    $ref: './matches/paths.yaml#/match-challenge-decline'
+  /v1/match-challenges/{challengeId}/responses:
+    $ref: './matches/paths.yaml#/match-challenge-responses'
+  /v1/match-challenges/{challengeId}/responses/withdraw:
+    $ref: './matches/paths.yaml#/match-challenge-response-withdraw'
+  /v1/match-challenges/{challengeId}/responses/choose:
+    $ref: './matches/paths.yaml#/match-challenge-choose'
+  /v1/matches/{matchId}/leave-as-away:
+    $ref: './matches/paths.yaml#/match-leave-as-away'
+  # --- notify ---
 components:
   securitySchemes:
     bearer:
@@ -512,6 +605,44 @@ components:
         type: string
         format: uuid
       example: 0193c3e9-bf62-7185-9072-9d0e1f2a3b54
+    # --- matches ---
+    MatchId:
+      name: matchId
+      in: path
+      required: true
+      description: Id матча
+      schema:
+        type: string
+        format: uuid
+      example: '0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21'
+    MatchSlug:
+      name: slug
+      in: path
+      required: true
+      description: Адрес матча в вебе (/m/<slug>) — 10 знаков
+      schema:
+        type: string
+        pattern: ^[a-z0-9]{10}$
+      example: 'k7m2x9qf4d'
+    MatchUserId:
+      name: userId
+      in: path
+      required: true
+      description: Id игрока — участника матча, его просьбы или приглашения
+      schema:
+        type: string
+        format: uuid
+      example: '0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90'
+    MatchChallengeId:
+      name: challengeId
+      in: path
+      required: true
+      description: Id вызова соперника
+      schema:
+        type: string
+        format: uuid
+      example: '0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32'
+    # --- notify ---
     Cursor:
       name: cursor
       in: query
@@ -666,8 +797,9 @@ components:
             teams.thresholds_too_soon (смена порогов команды раньше суток), teams.invite_cooldown и
             teams.request_cooldown (повторное приглашение или заявка в команду раньше 7 дней после
             отказа), teams.handover_ineligible (пауза 7 дней после отказа по заявке в капитаны; без
-            паузы поля нет) и teams.claim_not_allowed (с какого дня можно подать запрос «капитан
-            пропал»)
+            паузы поля нет), teams.claim_not_allowed (с какого дня можно подать запрос «капитан
+            пропал»), matches.thresholds_too_soon (смена порогов матчей команды раньше суток) и
+            matches.exit_limit (запись в детские матчи закрыта до конца суток)
           example: '2026-12-13T09:30:00Z'
         blocked_until:
           type: string
@@ -683,6 +815,36 @@ components:
             Только у geo.import_in_progress админки — id задачи импорта страны, которая уже стоит в
             очереди или выполняется; её можно отменить cancelGeoImportJob
           example: 1842
+        free_windows:
+          type: array
+          description: >-
+            Только у matches.pitch_busy — свободные промежутки поля за сутки матча (UTC), куда он помещается
+            целиком: не короче запрошенной длительности, зазор между матчами учтён, прошедшее исключено.
+            Пустой список — в эти сутки места нет
+          items:
+            type: object
+            required: [from, to]
+            additionalProperties: false
+            properties:
+              from:
+                type: string
+                format: date-time
+                description: Начало промежутка (UTC), включительно
+                example: '2027-01-14T18:40:00Z'
+              to:
+                type: string
+                format: date-time
+                description: Конец промежутка (UTC), не включая
+                example: '2027-01-14T21:00:00Z'
+        limit:
+          type: string
+          description: >-
+            Только у matches.limit_reached — какой предел исчерпан: team_upcoming (10 будущих матчей у
+            команды, свои и гостевые вместе), creator_upcoming (10 будущих матчей у создателя), team_day
+            (2 матча команды в один день игры, свои и гостевые вместе), team_drafts (10 черновиков у
+            команды), match_challenges (вызовы одного матча). Список открытый: незнакомое значение
+            показывайте общим текстом кода
+          example: team_upcoming
         challenge:
           type: object
           description: >-
@@ -1144,3 +1306,161 @@ components:
       $ref: './teams/schemas.yaml#/CityChangeChoice'
     CityChangeInput:
       $ref: './teams/schemas.yaml#/CityChangeInput'
+    # --- matches ---
+    MatchType:
+      $ref: './matches/schemas.yaml#/MatchType'
+    MatchCreateType:
+      $ref: './matches/schemas.yaml#/MatchCreateType'
+    MatchVisibility:
+      $ref: './matches/schemas.yaml#/MatchVisibility'
+    MatchStatus:
+      $ref: './matches/schemas.yaml#/MatchStatus'
+    MatchTeamSide:
+      $ref: './matches/schemas.yaml#/MatchTeamSide'
+    MatchPrecision:
+      $ref: './matches/schemas.yaml#/MatchPrecision'
+    MatchPlacePrecision:
+      $ref: './matches/schemas.yaml#/MatchPlacePrecision'
+    MatchDaypart:
+      $ref: './matches/schemas.yaml#/MatchDaypart'
+    MatchSeatState:
+      $ref: './matches/schemas.yaml#/MatchSeatState'
+    MatchPriceState:
+      $ref: './matches/schemas.yaml#/MatchPriceState'
+    MatchMyState:
+      $ref: './matches/schemas.yaml#/MatchMyState'
+    MatchJoinBlock:
+      $ref: './matches/schemas.yaml#/MatchJoinBlock'
+    MatchMeWarning:
+      $ref: './matches/schemas.yaml#/MatchMeWarning'
+    MatchRescheduleAnswer:
+      $ref: './matches/schemas.yaml#/MatchRescheduleAnswer'
+    MatchRescheduleReply:
+      $ref: './matches/schemas.yaml#/MatchRescheduleReply'
+    MatchLeadAction:
+      $ref: './matches/schemas.yaml#/MatchLeadAction'
+    MatchLeadWarning:
+      $ref: './matches/schemas.yaml#/MatchLeadWarning'
+    MatchCancelCode:
+      $ref: './matches/schemas.yaml#/MatchCancelCode'
+    MatchCancelReason:
+      $ref: './matches/schemas.yaml#/MatchCancelReason'
+    MatchCancelSource:
+      $ref: './matches/schemas.yaml#/MatchCancelSource'
+    MatchRemoveReason:
+      $ref: './matches/schemas.yaml#/MatchRemoveReason'
+    MatchInviteState:
+      $ref: './matches/schemas.yaml#/MatchInviteState'
+    MatchGkRotationMode:
+      $ref: './matches/schemas.yaml#/MatchGkRotationMode'
+    MatchChallengeStatus:
+      $ref: './matches/schemas.yaml#/MatchChallengeStatus'
+    MatchChallengeCloseCode:
+      $ref: './matches/schemas.yaml#/MatchChallengeCloseCode'
+    MatchChallengeResponseStatus:
+      $ref: './matches/schemas.yaml#/MatchChallengeResponseStatus'
+    MatchCity:
+      $ref: './matches/schemas.yaml#/MatchCity'
+    MatchPitch:
+      $ref: './matches/schemas.yaml#/MatchPitch'
+    MatchWhen:
+      $ref: './matches/schemas.yaml#/MatchWhen'
+    MatchPlace:
+      $ref: './matches/schemas.yaml#/MatchPlace'
+    MatchTeam:
+      $ref: './matches/schemas.yaml#/MatchTeam'
+    MatchPlayer:
+      $ref: './matches/schemas.yaml#/MatchPlayer'
+    MatchSlot:
+      $ref: './matches/schemas.yaml#/MatchSlot'
+    MatchSide:
+      $ref: './matches/schemas.yaml#/MatchSide'
+    MatchMoney:
+      $ref: './matches/schemas.yaml#/MatchMoney'
+    MatchListMoney:
+      $ref: './matches/schemas.yaml#/MatchListMoney'
+    MatchCancel:
+      $ref: './matches/schemas.yaml#/MatchCancel'
+    MatchGkRotation:
+      $ref: './matches/schemas.yaml#/MatchGkRotation'
+    MatchMe:
+      $ref: './matches/schemas.yaml#/MatchMe'
+    MatchMeInvite:
+      $ref: './matches/schemas.yaml#/MatchMeInvite'
+    MatchLead:
+      $ref: './matches/schemas.yaml#/MatchLead'
+    Match:
+      $ref: './matches/schemas.yaml#/Match'
+    MatchListItem:
+      $ref: './matches/schemas.yaml#/MatchListItem'
+    MatchPage:
+      $ref: './matches/schemas.yaml#/MatchPage'
+    MatchUpdateResult:
+      $ref: './matches/schemas.yaml#/MatchUpdateResult'
+    MatchNoLongerFit:
+      $ref: './matches/schemas.yaml#/MatchNoLongerFit'
+    MatchQueueItem:
+      $ref: './matches/schemas.yaml#/MatchQueueItem'
+    MatchQueue:
+      $ref: './matches/schemas.yaml#/MatchQueue'
+    MatchRequest:
+      $ref: './matches/schemas.yaml#/MatchRequest'
+    MatchRequestList:
+      $ref: './matches/schemas.yaml#/MatchRequestList'
+    MatchInvite:
+      $ref: './matches/schemas.yaml#/MatchInvite'
+    MatchInviteList:
+      $ref: './matches/schemas.yaml#/MatchInviteList'
+    MatchTeamInviteResult:
+      $ref: './matches/schemas.yaml#/MatchTeamInviteResult'
+    MatchTimeWindow:
+      $ref: './matches/schemas.yaml#/MatchTimeWindow'
+    PitchBusy:
+      $ref: './matches/schemas.yaml#/PitchBusy'
+    MatchGoalkeepers:
+      $ref: './matches/schemas.yaml#/MatchGoalkeepers'
+    MatchChallenge:
+      $ref: './matches/schemas.yaml#/MatchChallenge'
+    MatchChallengePage:
+      $ref: './matches/schemas.yaml#/MatchChallengePage'
+    MatchChallengeResponse:
+      $ref: './matches/schemas.yaml#/MatchChallengeResponse'
+    MatchChallengeResponseList:
+      $ref: './matches/schemas.yaml#/MatchChallengeResponseList'
+    MatchPriceInput:
+      $ref: './matches/schemas.yaml#/MatchPriceInput'
+    MatchCreate:
+      $ref: './matches/schemas.yaml#/MatchCreate'
+    MatchUpdate:
+      $ref: './matches/schemas.yaml#/MatchUpdate'
+    MatchPublish:
+      $ref: './matches/schemas.yaml#/MatchPublish'
+    MatchCancelInput:
+      $ref: './matches/schemas.yaml#/MatchCancelInput'
+    MatchSlotChoice:
+      $ref: './matches/schemas.yaml#/MatchSlotChoice'
+    MatchSlotRef:
+      $ref: './matches/schemas.yaml#/MatchSlotRef'
+    MatchMarks:
+      $ref: './matches/schemas.yaml#/MatchMarks'
+    MatchParticipantAdd:
+      $ref: './matches/schemas.yaml#/MatchParticipantAdd'
+    MatchParticipantRemove:
+      $ref: './matches/schemas.yaml#/MatchParticipantRemove'
+    MatchReschedule:
+      $ref: './matches/schemas.yaml#/MatchReschedule'
+    MatchRescheduleAnswerInput:
+      $ref: './matches/schemas.yaml#/MatchRescheduleAnswerInput'
+    MatchInviteCreate:
+      $ref: './matches/schemas.yaml#/MatchInviteCreate'
+    MatchGoalkeepersPut:
+      $ref: './matches/schemas.yaml#/MatchGoalkeepersPut'
+    MatchChallengeCreate:
+      $ref: './matches/schemas.yaml#/MatchChallengeCreate'
+    MatchChallengeAccept:
+      $ref: './matches/schemas.yaml#/MatchChallengeAccept'
+    MatchChallengeTeam:
+      $ref: './matches/schemas.yaml#/MatchChallengeTeam'
+    MatchChallengeChoose:
+      $ref: './matches/schemas.yaml#/MatchChallengeChoose'
+    # --- notify ---

@@ -1,0 +1,177 @@
+# Операции модуля matches контракта admin (спека matches §7; план matches 1, R21, R27, R28): таблица, карточка и отмена
+# матча. Тег matches — реализует internal/matches/admin (встроен в internal/httpapi/admin.Server). Город матча — город
+# поля; скоуп модератора (право scoped) проверяет сценарий: матч чужого города — 404 matches.not_found.
+
+matches:
+  get:
+    operationId: listMatches
+    tags: [matches]
+    x-permission: matches.matches.read
+    x-error-codes: [validation.failed]
+    summary: Матчи
+    description: |
+      Таблица раздела «Матчи»: будущие — ближние первыми, прошедшие (`date_to` раньше сегодняшнего дня) — новые
+      первыми. Черновики не видны никому из сотрудников. Модератору — только матчи на полях его городов (чужой город
+      фильтра — пустая страница). Поддержке детский матч и матч на поле «на проверке» приходят под маской гостя: без
+      времени и поля, а фильтры по полю и по статусу скрытое не выдают. Фильтры складываются (И); страница бывает
+      короче `limit` и при непустом `next_cursor`.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 400 `validation.failed` — `query.date_to` раньше `date_from` (правило `range`); `query.cursor` — курсор
+        негодный.
+    parameters:
+      - name: city_id
+        in: query
+        required: false
+        description: Только матчи этого города; без параметра — все доступные вам города
+        schema:
+          type: string
+          format: uuid
+        example: '3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47'
+      - name: date_from
+        in: query
+        required: false
+        description: С какой даты матча по его поясу; без date_from и date_to — будущие
+        schema:
+          type: string
+          format: date
+        example: '2027-01-14'
+      - name: date_to
+        in: query
+        required: false
+        description: По какую дату матча включительно
+        schema:
+          type: string
+          format: date
+        example: '2027-01-20'
+      - name: status
+        in: query
+        required: false
+        description: Только матчи с этим статусом; без параметра — все
+        schema:
+          $ref: '../root.yaml#/components/schemas/MatchStatus'
+        example: 'scheduled'
+      - name: team_id
+        in: query
+        required: false
+        description: Только матчи этой команды — хозяева или гости
+        schema:
+          type: string
+          format: uuid
+        example: '0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10'
+      - name: pitch_id
+        in: query
+        required: false
+        description: Только матчи на этом поле
+        schema:
+          type: string
+          format: uuid
+        example: '0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91'
+      - name: cancel_source
+        in: query
+        required: false
+        description: Только отменённые — этим источником
+        schema:
+          $ref: '../root.yaml#/components/schemas/MatchCancelSource'
+        example: 'captain'
+      - name: pitch_conflict
+        in: query
+        required: false
+        description: 'true — только «не переехал»: поле слили, а матч не поместился на основном'
+        schema:
+          type: boolean
+        example: true
+      - $ref: '../root.yaml#/components/parameters/Cursor'
+      - $ref: '../root.yaml#/components/parameters/Limit'
+    responses:
+      '200':
+        description: Страница матчей
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminMatchPage'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match:
+  get:
+    operationId: getMatch
+    tags: [matches]
+    x-permission: matches.matches.read
+    x-error-codes: [matches.not_found]
+    summary: Карточка матча
+    description: |
+      Карточка матча для сотрудника: поля, стороны с капитанами, состав со всеми состояниями и никами (без возраста),
+      вызовы, журнал действий с этим матчем (с правом `audit.log.read`), `can_moderate` — можно ли отменить. Поддержке
+      под маской — без состава, вызовов и журнала.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, это черновик или он в чужом для модератора городе.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+    responses:
+      '200':
+        description: Карточка матча
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminMatch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'
+
+match-cancel:
+  post:
+    operationId: cancelMatch
+    tags: [matches]
+    x-permission: matches.matches.moderate
+    x-error-codes:
+      - matches.not_found
+      - matches.self_action
+      - matches.not_open
+      - matches.version_conflict
+      - matches.try_again
+      - validation.failed
+    summary: Отменить матч
+    description: |
+      Модератор города поля, админ или владелец отменяет матч до старта, одним человеком и необратимо: поле
+      освобождается, очередь, просьбы, приглашения и вызовы закрываются, участникам уходит уведомление. В журнал
+      действий — код причины и версия, без комментария. Ответ — карточка.
+
+      Коды ошибок (разбирайте по `code`; в тот же статус приходят общие коды платформы):
+      - 404 `matches.not_found` — матча нет, это черновик или он в чужом для модератора городе.
+      - 409 `matches.self_action` — ваша связанная учётка игрока — в этом матче или в одной из его команд: решит
+        другой сотрудник.
+      - 409 `matches.not_open` — матч уже начался, закончился или отменён.
+      - 409 `matches.version_conflict` — матч изменили после вашего чтения: перечитайте карточку.
+      - 409 `matches.try_again` — столкнулись два изменения, ничего не записано: повторите с новым `Idempotency-Key`.
+      - 400 `validation.failed` — причина вне перечисления, комментарий длиннее 200 знаков; 422 `validation.failed` по
+        `body.note` — недопустимый текст.
+    parameters:
+      - $ref: '../root.yaml#/components/parameters/MatchId'
+      - $ref: '../root.yaml#/components/parameters/IdempotencyKey'
+      - $ref: '../root.yaml#/components/parameters/AdminHeader'
+    requestBody:
+      required: true
+      description: Причина, комментарий и версия
+      content:
+        application/json:
+          schema:
+            $ref: '../root.yaml#/components/schemas/AdminMatchCancelInput'
+    responses:
+      '200':
+        description: Отменённый матч
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/AdminMatch'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

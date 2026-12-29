@@ -415,3 +415,28 @@ flag:
               $ref: '../root.yaml#/components/schemas/FeatureFlag'
       default:
         $ref: '../root.yaml#/components/responses/Problem'
+menu-counts:
+  get:
+    operationId: getMenuCounts
+    tags: [platform]
+    x-permission: self
+    x-error-codes: []
+    summary: Счётчики меню
+    description: |
+      Числа у пунктов меню одним запросом вместо трёх-четырёх: подтверждения, заявки в капитаны, очередь «Площадок» и
+      матчи, которые «не переехали» при слиянии полей. Каждый счётчик считается по вашим правам и городам — как
+      список раздела; нет права на раздел — `null`. Меню опрашивает раз в минуту с заголовком `X-WF-Background: 1`:
+      фоновый опрос не продлевает сессию. Один счётчик не посчитался — `null` у него, остальные приходят. Своих
+      ошибок нет.
+    responses:
+      '200':
+        description: Счётчики
+        headers:
+          Cache-Control:
+            $ref: '../root.yaml#/components/headers/CachePrivate'
+        content:
+          application/json:
+            schema:
+              $ref: '../root.yaml#/components/schemas/MenuCounts'
+      default:
+        $ref: '../root.yaml#/components/responses/Problem'

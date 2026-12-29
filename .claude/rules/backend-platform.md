@@ -20,14 +20,14 @@ paths:
   `staff/jobs.Cleaner.Tick`). Операция с `x-idempotency: no-store` (ответ с секретами) хранит только хэш и статус: повтор —
   `409 idempotency.replay_unavailable`; `Cache-Control: no-store` ставит хендлер.
 - События — только id и непрофильные значения, без персональных данных; у агрегата `version`, подписчик в режиме `LatestState` отбрасывает устаревшие версии (§6.5).
-- Подписчик события — `events.Subscription` с явным `Delivery` (`EveryEvent` | `LatestState`), регистрируется в `Subscriptions(log)` в `cmd/internal/workerhost/registry.go` (журнал — подписчикам, которым он нужен, например `media.uploaders`); обработчик идемпотентен по `event_inbox` сам собой, пишет только в своей транзакции `tx`. Доставка на подписку, которой нет в реестре этого воркера (воркер другого релиза при выкатке), — обычная ошибка с повтором, а затем «мёртвая» задача (видна, переигрывается), не отмена; отменяется только задача на событие, уже удалённое чисткой. Переигровка — `worker events replay --type T --subscriber S --since RFC3339`.
+- Подписчик события — `events.Subscription` с явным `Delivery` (`EveryEvent` | `LatestState`), регистрируется в `Subscriptions(log, ins)` в `cmd/internal/workerhost/registry.go` (журнал — подписчикам, которым он нужен, например `media.uploaders`; `ins` — клиент River только для вставки, создаётся раньше реестра: подписчик ставит задачи в транзакции доставки); обработчик идемпотентен по `event_inbox` сам собой, пишет только в своей транзакции `tx`. Доставка на подписку, которой нет в реестре этого воркера (воркер другого релиза при выкатке), — обычная ошибка с повтором, а затем «мёртвая» задача (видна, переигрывается), не отмена; отменяется только задача на событие, уже удалённое чисткой. Переигровка — `worker events replay --type T --subscriber S --since RFC3339`.
   Импорт городов оператором — `worker geo import --country RU`: синхронно в процессе, без задачи River, под ролью `worker`; время журнала — часы машины оператора со сдвигом к `now()` базы (`geojobs.OperatorClock`), не `clock.System` ноутбука; задача `geo.import` ставится только через `jobs.NewImportArgs`.
 - Задача River объявляет очередь из `platform/queue` (`events`, `lifecycle`, `notify`, `mail`, `stats`, `media`, `maintenance`, `import` — импорт GeoNames, до 30 мин: не держит слоты `maintenance`; `WORKER_GEO_IMPORT_ENABLED=false` — очереди нет в карте River, вид зарегистрирован, задача ждёт) в `InsertOpts`; очереди `default` нет. Аргументы — с полем версии `V`, без ПД, уникальность — `UniqueOpts`. River в воркере работает на неотменяемом ctx: по SIGTERM сначала останавливается relay, затем `queue.Stop` — мягкая остановка (15 с, `WorkerRiverSoftStop`) и, не уложившись, `StopAndCancel` (5 с): relay 5 + 15 + 5 = 25 с ≤ `StopBudget` между SIGTERM и SIGKILL. `WORKER_RELAY_BATCH` ≥ 1 и `WORKER_RELAY_POLL` > 0 проверяются на старте воркера.
 - Периодика платформы — только `platform/periodic.Jobs()` (новый срез и новые задачи на вызов): её подключают и воркер, и
   admin-api — лидер River один на схему и ставит периодику по своему списку (P27), исполняет воркер (River не проверяет
   исполнителя у периодической вставки; страж `TestLeaderWithoutWorkersEnqueuesPlatformJobs` под ролью `admin`). Новая
   чистка платформы — в `Jobs()`, не в `cmd/worker`. Периодика модуля — его `jobs.Periodic()`, у обоих бинарников:
-  `append(periodic.Jobs(), identityjobs.Periodic()...)` (и `mediajobs.Periodic()`, `playersjobs.Periodic()`, `teamsjobs.Periodic()`) в `cmd/internal/workerhost` и `cmd/admin-api` (платформа модули не
+  `append(periodic.Jobs(), identityjobs.Periodic()...)` (и `mediajobs`, `playersjobs`, `teamsjobs`, `matchesjobs`, `notifyjobs` — `.Periodic()`) в `cmd/internal/workerhost` и `cmd/admin-api` (платформа модули не
   импортирует, поэтому `TestLeaderWithoutWorkers…` её не видит; страж — `TestPeriodicSameInBothBinaries` в
   `workerhost` и `cmd/admin-api` против общего эталона; план I-2, R7). Чистки, которым нужны права `admin` (`staff_*`, `approvals`,
   `staff_idempotency_keys`, `staff_rate_limits`), — не River, а тикер в процессе admin-api (`staff/jobs.Cleaner`: `Tick` = `App.Cleanup` +
@@ -96,7 +96,9 @@ paths:
   `.WithRetryAfter(d)` — секунды вверх, не меньше 1). Прочие поля тела — тоже копирующими `With…` (исходная ошибка не
   меняется): `.WithReasons(…)` (`reasons`: `password_weak`, `captain_ineligible`), `.WithMethods(…)` (`methods` вторых
   факторов, `mfa_required`), `.WithAvailableAt(t)` (`available_at` UTC: `nickname_change_too_soon`),
-  `.WithBlockedUntil(t)` (`blocked_until` UTC у `account_blocked`; бессрочно — поля нет); пустые поля не уходят.
+  `.WithBlockedUntil(t)` (`blocked_until` UTC у `account_blocked`; бессрочно — поля нет), `.WithLimit(code)` (`limit` у
+  `matches.limit_reached`); пустые поля не уходят. Исключение — `.WithFreeWindows(w)` (`free_windows` у
+  `matches.pitch_busy`, UTC): пустой список уходит как `[]` («в эти сутки места нет»), окна неизвестны — не вызывать.
 - Почта игрока и сотрудника — только `emailaddr.Normalize` (одна каноническая ASCII-форма: NFKC, нижний регистр,
   dot-atom ≤ 64, IDN → A-label с белым списком, невидимые — отказ, ≤ 254 байт; `ok=false` — не адрес); её же
   повторяет CHECK `users_email_format` (`0025`, плюс заглушка `deleted+<uuid>@invalid`; предпроверка наката —

@@ -93,7 +93,12 @@ func TestListFlags(t *testing.T) {
 		t.Fatalf("%v %v", list, err)
 	}
 	for i, f := range list {
-		if f.Version != 1 || f.UpdatedAt.IsZero() || f.EnabledCityIDs == nil || (i > 0 && list[i-1].Key >= f.Key) {
+		// 0037 выключила комментарии до модуля moderation — версия 2; остальные флаги миграции не переключали
+		wantVersion := int64(1)
+		if f.Key == "match_comments" {
+			wantVersion = 2
+		}
+		if f.Version != wantVersion || f.UpdatedAt.IsZero() || f.EnabledCityIDs == nil || (i > 0 && list[i-1].Key >= f.Key) {
 			t.Fatalf("флаг %d: %+v", i, f)
 		}
 	}

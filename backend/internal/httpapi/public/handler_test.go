@@ -25,6 +25,7 @@ import (
 	"wf/backend/internal/httpapi/public/oapi"
 	"wf/backend/internal/identity"
 	identityhttp "wf/backend/internal/identity/httpapi"
+	"wf/backend/internal/matches"
 	"wf/backend/internal/pitches"
 	"wf/backend/internal/platform/auth"
 	"wf/backend/internal/platform/clock"
@@ -582,6 +583,45 @@ func TestTeamsPublicCodesDocumented(t *testing.T) {
 			}
 			for _, c := range byOp[op.OperationID] {
 				if strings.HasPrefix(c, "teams.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
+	}
+}
+
+// Страж «коды модуля задокументированы» для matches (спека matches §6.3; план matches 1, Task 1б): коды matches.* в
+// x-error-codes операций тега matches публичного контракта и matches.PublicCodes совпадают в обе стороны; кодов matches.*
+// у операций других модулей нет. Админские коды — TestMatchesAdminCodesDocumented (internal/httpapi/admin).
+func TestMatchesPublicCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var documented []string
+	for _, c := range tagCodes(t, spec, "matches") {
+		if strings.HasPrefix(c, "matches.") {
+			documented = append(documented, c)
+		}
+	}
+	if len(documented) == 0 {
+		t.Fatal("в контракте нет кодов matches.* у операций тега matches — страж проверяет вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(matches.PublicCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды matches.* операций matches %v, matches.PublicCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"matches"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "matches.") {
 					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
 				}
 			}

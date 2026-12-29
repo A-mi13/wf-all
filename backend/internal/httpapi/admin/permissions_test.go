@@ -140,6 +140,12 @@ var (
 		"listCaptaincyClaims":   {http.MethodGet, "/v1/captaincy-claims?status=pending&limit=20", ``},
 		"approveCaptaincyClaim": {http.MethodPost, "/v1/captaincy-claims/" + anyID.String() + "/approve", ``},
 		"rejectCaptaincyClaim":  {http.MethodPost, "/v1/captaincy-claims/" + anyID.String() + "/reject", `{"reason_code":"captain_active"}`},
+		// план matches 1, Task 1а: город матча не в пути (скоуп модератора — сценарий, чужой город — 404); счётчики меню —
+		// каждой роли (x-permission: self, R27)
+		"listMatches":   {http.MethodGet, "/v1/matches?city_id=" + anyID.String() + "&status=scheduled&pitch_conflict=true&limit=20", ``},
+		"getMatch":      {http.MethodGet, "/v1/matches/" + anyID.String(), ``},
+		"cancelMatch":   {http.MethodPost, "/v1/matches/" + anyID.String() + "/cancel", `{"reason_code":"fake","note":"Капитан не подтвердил бронь поля","edit_version":4}`},
+		"getMenuCounts": {http.MethodGet, "/v1/menu-counts", ``},
 	}
 	// opsHeaders — заголовки запроса сверх общих (пары имя, значение): ПД и причина чтения — в заголовках, не в query
 	// (план I-1, R19); без них валидатор отвечает 400 до прав и хендлера.

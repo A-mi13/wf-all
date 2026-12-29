@@ -151,6 +151,52 @@ var opsBase = map[string]opRequest{
 	"resumeTeam":                 {http.MethodPost, "/v1/teams/0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10/resume", ``},
 	"previewCityChange":          {http.MethodGet, "/v1/me/city-change-preview?city_id=7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d", ``},
 	"changeMyCity":               {http.MethodPatch, "/v1/me/city", `{"city_id":"7a1d4c2e-3b5f-4e6a-9c8d-1f2e3a4b5c6d","captaincy_choices":[{"team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10","choice":"pause"}]}`},
+	// matches — лента, карточка, запись, решения ведущего; перенос, приглашения, соперники (план matches 1, Task 1а)
+	"listCityMatches":           {http.MethodGet, "/v1/cities/3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47/matches?date_from=2027-01-14&date_to=2027-01-20&daypart=evening&format=5x5&free=true&limit=20", ``},
+	"listMyMatches":             {http.MethodGet, "/v1/me/matches?scope=upcoming&limit=20", ``},
+	"createMatch":               {http.MethodPost, "/v1/matches", `{"team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10","pitch_id":"0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91","date":"2027-01-14","time":"20:00","duration_minutes":90,"format":"5x5","type":"pickup","bench_per_side":2,"price":{"state":"known","total":280000},"bench_pays":true,"description":"Играем спокойно, есть манишки"}`},
+	"getMatchBySlug":            {http.MethodGet, "/v1/matches/by-slug/k7m2x9qf4d", ``},
+	"getMatch":                  {http.MethodGet, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21", ``},
+	"updateMatch":               {http.MethodPut, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21", `{"edit_version":4,"visibility":"public","bench_per_side":2,"min_players":10,"min_age":18,"max_age":null,"min_skill":null,"max_skill":null,"price":{"state":"free"},"bench_pays":true,"gk_rotation":null,"description":null}`},
+	"deleteMatchDraft":          {http.MethodDelete, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21", ``},
+	"getPitchBusy":              {http.MethodGet, "/v1/pitches/0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91/busy?date=2027-01-14&team_id=0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d10", ``},
+	"publishMatch":              {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/publish", `{"edit_version":4}`},
+	"confirmMatch":              {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/confirm", ``},
+	"cancelMatch":               {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/cancel", `{"reason_code":"weather","note":"Поле залило, играть нельзя"}`},
+	"joinMatch":                 {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/join", `{"side":"home","slot_no":4}`},
+	"leaveMatch":                {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/leave", ``},
+	"acceptMatchOffer":          {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/offer/accept", ``},
+	"declineMatchOffer":         {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/offer/decline", ``},
+	"changeMyMatchSlot":         {http.MethodPut, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/me/slot", `{"side":"home","slot_no":4}`},
+	"updateMyMatchMarks":        {http.MethodPut, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/me/marks", `{"brings_ball":true,"brings_bibs":false}`},
+	"listMatchQueue":            {http.MethodGet, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/queue", ``},
+	"listMatchRequests":         {http.MethodGet, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/requests", ``},
+	"approveMatchRequest":       {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/requests/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90/approve", `{"side":"home","slot_no":4}`},
+	"rejectMatchRequest":        {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/requests/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90/reject", ``},
+	"addMatchParticipant":       {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/participants", `{"user_id":"0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90","side":"home","slot_no":4}`},
+	"moveMatchParticipant":      {http.MethodPut, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/participants/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90/slot", `{"side":"home","slot_no":4}`},
+	"removeMatchParticipant":    {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/participants/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90/remove", `{"reason_code":"no_place"}`},
+	"rescheduleMatch":           {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/reschedule", `{"edit_version":4,"pitch_id":"0193b2d4-6a1e-7c3f-9b2d-4e5f6a7b8c91","date":"2027-01-14","time":"20:00","duration_minutes":90}`},
+	"answerMatchReschedule":     {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/reschedule/answer", `{"answer":"yes"}`},
+	"inviteToMatch":             {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/invites", `{"nickname":"kosta_10"}`},
+	"listMatchInvites":          {http.MethodGet, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/invites", ``},
+	"inviteTeamToMatch":         {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/invites/team", ``},
+	"revokeMatchInvite":         {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/invites/0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90/revoke", ``},
+	"acceptMatchInvite":         {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/invite/accept", ``},
+	"declineMatchInvite":        {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/invite/decline", ``},
+	"getMatchGoalkeepers":       {http.MethodGet, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/goalkeepers", ``},
+	"setMatchGoalkeepers":       {http.MethodPut, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/goalkeepers", `{"side":"home","user_ids":["0193a1c1-5d2e-7a10-8b3c-4f5e6a7b8c90"]}`},
+	"listCityChallenges":        {http.MethodGet, "/v1/cities/3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47/match-challenges?format=5x5&limit=20", ``},
+	"listMyTeamChallenges":      {http.MethodGet, "/v1/me/match-challenges?limit=20", ``},
+	"createMatchChallenge":      {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/challenges", `{"to_team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d11"}`},
+	"cancelMatchChallenge":      {http.MethodPost, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/cancel", ``},
+	"acceptMatchChallenge":      {http.MethodPost, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/accept", `{"schedule_version":2}`},
+	"declineMatchChallenge":     {http.MethodPost, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/decline", ``},
+	"respondToChallenge":        {http.MethodPost, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/responses", `{"team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d11"}`},
+	"listChallengeResponses":    {http.MethodGet, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/responses", ``},
+	"withdrawChallengeResponse": {http.MethodPost, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/responses/withdraw", `{"team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d11"}`},
+	"chooseChallengeResponse":   {http.MethodPost, "/v1/match-challenges/0193d4f7-9d42-7f63-8e50-7b8c9d0e1f32/responses/choose", `{"team_id":"0193c3e5-7b2f-7d41-9c3e-5f6a7b8c9d11","schedule_version":2}`},
+	"leaveAsAwayTeam":           {http.MethodPost, "/v1/matches/0193d4f6-8c31-7e52-bd4f-6a7b8c9d0e21/leave-as-away", ``},
 }
 
 // opsHeaders — заголовки запроса сверх общих (пары имя, значение): код ссылки превью — только заголовком (Р56), без него
@@ -198,8 +244,14 @@ var pendingOpsAtFreeze = []string{
 	"startSignup", "submitCaptainApplication", "unlinkIdentity", "updateMe", "withdrawCaptainApplication",
 }
 
+// pendingNotify — временный список операций public модуля notify, которые есть в контракте, но ещё не исполняются (501
+// http.not_implemented). Пуст: операций нет. Имена вместе с замороженным множеством и стражем срока приносит задача
+// контракта модуля (образец — pending_matches_test.go).
+var pendingNotify []string
+
 // Страж «без заглушек» (план I-1, R2): собранный public.Server (подделки geo, версий и сессий) на каждой операции
-// контракта: операция из pendingOps — ровно 501 http.not_implemented в формате Problem через весь конвейер; вне
+// контракта: операция из pendingOps, pendingMatches или pendingNotify — ровно 501
+// http.not_implemented в формате Problem через весь конвейер; вне
 // списка — не 501 и не 401 (запрос дошёл до хендлера). Операции с замком идут с access-токеном живой подделанной
 // сессии, мутации — с новым Idempotency-Key.
 func TestNoStubOperations(t *testing.T) {
@@ -231,6 +283,7 @@ func TestNoStubOperations(t *testing.T) {
 		}
 		return strings.Compare(opID(a), opID(b))
 	})
+	pending := slices.Concat(pendingOps, pendingMatches, pendingNotify)
 	n := 0
 	{
 		for _, op := range ops {
@@ -260,13 +313,13 @@ func TestNoStubOperations(t *testing.T) {
 			body := rec.Body.String()
 			stub := rec.Code == http.StatusNotImplemented || strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`)
 			switch {
-			case slices.Contains(pendingOps, id):
+			case slices.Contains(pending, id):
 				if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
 					!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-					t.Errorf("%s: в pendingOps, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+					t.Errorf("%s: в pendingOps, pendingMatches или pendingNotify, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
 				}
 			case stub:
-				t.Errorf("%s: заглушка вне pendingOps — %d %s", id, rec.Code, body)
+				t.Errorf("%s: заглушка вне pendingOps, pendingMatches и pendingNotify — %d %s", id, rec.Code, body)
 			// 401 хендлера (identity.refresh_invalid, отозванная сессия под замком) — честный ответ; не дошёл — 401 края:
 			// WWW-Authenticate ставят только auth.Middleware и валидатор, хендлеры — нет
 			case rec.Code == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") != "":

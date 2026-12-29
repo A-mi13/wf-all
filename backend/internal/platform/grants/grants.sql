@@ -179,6 +179,18 @@ BEGIN
                                                           ELSE 'SELECT, INSERT, UPDATE' END
         WHEN r.name = 'team_captaincy_claims' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE'
                                                             ELSE 'SELECT, UPDATE' END
+        -- matches (спека matches §5.3, план matches-1, Task 2). DELETE на matches — черновик: ведущий (api) и забытый
+        -- (worker); строки участия и вызовы не удаляет никто, у черновика они уходят каскадом от имени владельца. worker
+        -- матчей не создаёт. admin только отменяет матч и закрывает при этом участие, места и вызовы — колоночный UPDATE
+        -- ниже. match_comments и position_reservations — никому до планов moderation и economy. matches_read_* — ветка
+        -- представлений ниже
+        WHEN r.name = 'matches' THEN CASE who WHEN 'api' THEN 'SELECT, INSERT, UPDATE, DELETE'
+                                              WHEN 'worker' THEN 'SELECT, UPDATE, DELETE' ELSE 'SELECT' END
+        WHEN r.name IN ('match_slots', 'match_goalkeepers') THEN CASE who WHEN 'admin' THEN 'SELECT'
+                                                                          ELSE 'SELECT, INSERT, UPDATE, DELETE' END
+        WHEN r.name IN ('match_participants', 'match_challenges', 'match_challenge_responses') THEN
+          CASE who WHEN 'admin' THEN 'SELECT' ELSE 'SELECT, INSERT, UPDATE' END
+        WHEN r.name IN ('match_comments', 'position_reservations') THEN NULL
         WHEN r.kind IN ('v', 'm') THEN 'SELECT'
         ELSE 'SELECT, INSERT, UPDATE, DELETE'
       END;
@@ -221,6 +233,17 @@ BEGIN
         -- план teams-1, R22; план 2 расширяет: сотрудник видит, есть ли живая ссылка, и отзывает её; хэш и
         -- шифротекст кода ему не нужны
         colgrants := ARRAY['SELECT:team_id,mode,created_at,expires_at,revoked_at', 'UPDATE:revoked_at'];
+      ELSIF who = 'admin' AND r.name = 'matches' THEN
+        -- отмена модератором, метка «не переехал» и версии; время, поле, цена и описание — дело ведущего
+        colgrants := ARRAY['UPDATE:status,cancelled_at,cancel_code,cancel_source,cancel_note,cancelled_by_staff_id,cancelled_by_staff_label,pitch_conflict_id,version,edit_version,schedule_version,updated_at'];
+      ELSIF who = 'admin' AND r.name = 'match_participants' THEN
+        colgrants := ARRAY['UPDATE:state,ended_at,ended_by,end_code,closed_from,offer_expires_at'];
+      ELSIF who = 'admin' AND r.name = 'match_slots' THEN
+        colgrants := ARRAY['UPDATE:user_id,held_until'];
+      ELSIF who = 'admin' AND r.name = 'match_challenges' THEN
+        colgrants := ARRAY['UPDATE:status,close_code,decided_at'];
+      ELSIF who = 'admin' AND r.name = 'match_challenge_responses' THEN
+        colgrants := ARRAY['UPDATE:status,decided_at'];
       END IF;
       FOREACH colgrant IN ARRAY colgrants LOOP
         colpriv := split_part(colgrant, ':', 1);
@@ -233,6 +256,24 @@ BEGIN
                          (SELECT string_agg(quote_ident(c), ', ') FROM unnest(cols) AS c), r.name, who);
         END IF;
       END LOOP;
+    END LOOP;
+  END LOOP;
+  -- Функции: EXECUTE по умолчанию есть у PUBLIC, поэтому здесь — только те, что открыты не всем (план matches-1, R19).
+  -- identity_age_on — возраст чужого человека: api и worker. Функции нет (схема до 0035) — нечего отзывать.
+  FOR r IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'identity_age_on'
+      AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', r.sig);
+    FOREACH who IN ARRAY ARRAY['api', 'admin', 'worker'] LOOP
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = who) THEN
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I', r.sig, who);
+        IF who <> 'admin' THEN
+          EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', r.sig, who);
+        END IF;
+      END IF;
     END LOOP;
   END LOOP;
 END

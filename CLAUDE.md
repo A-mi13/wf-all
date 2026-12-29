@@ -88,6 +88,9 @@ Go 1.27 (chi, pgx + sqlc, goose, River) · PostgreSQL 18 + PostGIS · Next.js 16
   `main`, в репозитории эталонов нет; намеренное изменение вида — метка PR `visual-change` (отчёт без падения).
   Проверка `admin-visual` не обязательна в защите `main`; перевод в обязательную — по критерию спеки UI-фундамента
   §5.3 (≥ 4 недели и ≥ 20 прогонов без ложных срабатываний, «эталона нет» < 10 %, job ≤ 12 минут).
+- Потолок памяти тестов Go — 2 ГБ на тестовый процесс: `tools/memcap` (job-объект Windows) подключён через `GOFLAGS=-exec=…` в
+  `.claude/settings.local.json` (действует на команды Claude в этом проекте; CI и ручной терминал — без него). Нет
+  `.tools/bin/memcap.exe` — `cd tools/memcap && go build -o ../../.tools/bin/memcap.exe .`; больше памяти одному прогону — `WF_TEST_MEM_MB`.
 - Подсадка бага — `node scripts/plant.mjs --file F --find S --replace S --expect "<имя теста>" -- <команда>`
   (пачка — `--spec`): база без подсадки обязана быть зелёной, возврат байт в байт со сверкой SHA при любом
   исходе, SURVIVED — тест вакуумен; один вызов укладывается в `--budget` 540 с (вызов Bash — с `timeout: 600000`),

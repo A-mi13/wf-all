@@ -811,3 +811,126 @@ func TestNewWithoutIdentityPanics(t *testing.T) {
 	}()
 	teams.New(teams.Deps{DB: e.as, Clock: e.clock, Geo: geo.New(e.as), InviteKeys: e.ring})
 }
+
+// TestVisibleCaptains — ник капитана по действующему согласию (спека matches §2, §3.8): в карте ровно те команды, чья
+// карточка показывает капитана постороннему, и с тем же ником.
+func TestVisibleCaptains(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.svc()
+	ctx := context.Background()
+	stranger := e.player(t, "vc_stranger")
+	consent := func(teamID, uid uuid.UUID, visible bool, version string, at time.Time) {
+		t.Helper()
+		if err := teamstest.SeedConsent(ctx, e.owner, teamID, uid, visible, version, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	team := func(capID uuid.UUID) uuid.UUID { t.Helper(); return e.team(t, teamstest.Team{CaptainID: capID}) }
+	// showing — команда взрослого капитана с согласием текущей версии
+	showing := func(nick string) (teamID, capID uuid.UUID) {
+		t.Helper()
+		capID = e.player(t, nick)
+		teamID = team(capID)
+		consent(teamID, capID, true, consentV1.Version, testNow)
+		return teamID, capID
+	}
+
+	want := map[uuid.UUID]teams.CaptainName{}
+	names := map[uuid.UUID]string{}
+	add := func(name string, teamID uuid.UUID, visible *teams.CaptainName) {
+		names[teamID] = name
+		if visible != nil {
+			want[teamID] = *visible
+		}
+	}
+
+	ok, okCap := showing("vc_ok")
+	add("согласие текущей версии", ok, &teams.CaptainName{UserID: okCap, Nickname: "vc_ok"})
+	again, againCap := showing("vc_again")
+	consent(again, againCap, false, consentV1.Version, testNow.Add(time.Minute))
+	consent(again, againCap, true, consentV1.Version, testNow.Add(2*time.Minute))
+	add("согласие после отзыва", again, &teams.CaptainName{UserID: againCap, Nickname: "vc_again"})
+
+	oldCap := e.player(t, "vc_old")
+	old := team(oldCap)
+	consent(old, oldCap, true, "old", testNow)
+	add("согласие старой версии", old, nil)
+	revoked, revokedCap := showing("vc_revoked")
+	consent(revoked, revokedCap, false, consentV1.Version, testNow.Add(time.Minute))
+	add("отозвано", revoked, nil)
+	add("выбора не было", team(e.player(t, "vc_none")), nil)
+	minor := e.user(t, teamstest.User{Nick: "vc_minor", CityID: e.city, Birth: teamstest.Born(16)})
+	minorTeam := team(minor)
+	consent(minorTeam, minor, true, consentV1.Version, testNow)
+	add("несовершеннолетний", minorTeam, nil)
+	leaving, leavingCap := showing("vc_leaving")
+	if err := teamstest.SetStatus(ctx, e.owner, leavingCap, "pending_deletion"); err != nil {
+		t.Fatal(err)
+	}
+	add("период удаления", leaving, nil)
+	// капитан сменился: согласие прежнего не переходит, своё — действует
+	silent, _ := showing("vc_former1")
+	next := e.player(t, "vc_next")
+	e.member(t, silent, next, "member")
+	e.exec(t, `UPDATE teams SET captain_id = $2 WHERE id = $1`, silent, next)
+	add("новый капитан без согласия", silent, nil)
+	spoken, _ := showing("vc_former2")
+	speaker := e.player(t, "vc_speaker")
+	e.member(t, spoken, speaker, "member")
+	e.exec(t, `UPDATE teams SET captain_id = $2 WHERE id = $1`, spoken, speaker)
+	consent(spoken, speaker, true, consentV1.Version, testNow.Add(-time.Hour))
+	add("новый капитан с согласием", spoken, &teams.CaptainName{UserID: speaker, Nickname: "vc_speaker"})
+
+	ids := []uuid.UUID{uuid.New()} // неизвестная команда — просто нет в карте
+	for id := range names {
+		ids = append(ids, id, id)
+	}
+	got, err := s.VisibleCaptains(ctx, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Errorf("команд %d, ждали %d: %+v", len(got), len(want), got)
+	}
+	for id, name := range names {
+		w, visible := want[id]
+		if g, in := got[id]; in != visible || g != w {
+			t.Errorf("%s: %+v (есть %v), ждали %+v (есть %v)", name, g, in, w, visible)
+		}
+		card, err := s.Get(ctx, stranger, id, "ru")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g, in := got[id]; card.Captain.Hidden == in ||
+			in && (*card.Captain.Nickname != g.Nickname || *card.Captain.UserID != g.UserID) {
+			t.Errorf("%s: карта %+v (есть %v) расходится с карточкой %+v", name, g, in, card.Captain)
+		}
+	}
+	// текста согласия нет в конфиге — скрыты все
+	if got, err := e.svcWith(teams.ConsentText{}).VisibleCaptains(ctx, ids); err != nil || len(got) != 0 {
+		t.Fatalf("без текста: %+v %v", got, err)
+	}
+}
+
+// TestVisibleCaptainsInput — пустой список — пустая карта; повторы не считаются; больше 100 разных команд — ошибка
+// вызывающего, а не молча обрезанный ответ.
+func TestVisibleCaptainsInput(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.svc()
+	ctx := context.Background()
+	if got, err := s.VisibleCaptains(ctx, nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("пусто: %+v %v", got, err)
+	}
+	ids := make([]uuid.UUID, 100)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	if _, err := s.VisibleCaptains(ctx, append(slices.Clone(ids), ids...)); err != nil {
+		t.Fatalf("100 команд с повторами: %v", err)
+	}
+	if _, err := s.VisibleCaptains(ctx, append(ids, uuid.New())); err == nil {
+		t.Fatal("101 команда: нет ошибки")
+	}
+}

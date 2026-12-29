@@ -138,6 +138,31 @@
       "claim_exists": "",
       "city_change_needs_choices": "",
       "choice_unavailable": ""
+    },
+    "matches": {
+      "not_found": "",
+      "player_not_found": "",
+      "forbidden": "",
+      "forbidden_role": "",
+      "not_open": "",
+      "age_not_allowed": "",
+      "slot_taken": "",
+      "rejected": "",
+      "removed": "",
+      "exit_limit": "",
+      "offer_expired": "",
+      "pitch_busy": "",
+      "pitch_unavailable": "",
+      "team_unavailable": "",
+      "limit_reached": "",
+      "too_late": "",
+      "version_conflict": "",
+      "thresholds_too_soon": "",
+      "minor_locked": "",
+      "invite_closed": "",
+      "challenge_closed": "",
+      "opponent_not_allowed": "",
+      "try_again": ""
     }
   },
   "player": {

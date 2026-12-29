@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,7 +17,9 @@ import (
 	"wf/backend/internal/media"
 	"wf/backend/internal/pitches"
 	"wf/backend/internal/pitches/internal/domain"
+	pitchesintx "wf/backend/internal/pitches/intx"
 	"wf/backend/internal/pitches/pitchestest"
+	"wf/backend/internal/platform/db"
 	"wf/backend/internal/platform/perm"
 )
 
@@ -155,4 +158,69 @@ func TestRejectVsDeletePhoto(t *testing.T) {
 	if n := e.count(t, `SELECT count(*) FROM media_objects WHERE id = $1 AND state = 'detached'`, ph); n != 1 {
 		t.Fatal("объект не откреплён")
 	}
+}
+
+// TestUseInTxVsReject — матч на поле «на проверке» и настоящее отклонение (спека §3.9). Отклонение раньше — матч ждёт
+// поле и получает ErrPitchUnavailable; матч раньше — отклонение ждёт его коммита (событие отказа придёт к уже видимому
+// матчу).
+func TestUseInTxVsReject(t *testing.T) {
+	t.Parallel()
+	e := newEnvAs(t, "admin")
+	admin, matches := e.decider(), pitchesintx.New(pitchesintx.Deps{})
+	mod := e.member(t, perm.Moderator, e.city)
+	author := e.captain(t, "uvr_author").UserID
+	use := func(pid uuid.UUID, hold func()) (err error) {
+		return db.InTx(context.Background(), e.as, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := matches.UseInTx(ctx, tx, pid, author); err != nil {
+				return err
+			}
+			hold()
+			return nil
+		})
+	}
+	reject := func(pid uuid.UUID) error {
+		_, err := admin.Reject(context.Background(), act(mod), pid, pitches.Decision{Version: 1, ReasonCode: "duplicate"})
+		return err
+	}
+
+	t.Run("отклонение раньше", func(t *testing.T) {
+		pid := e.pitch(t, pitchestest.Pitch{By: author})
+		release := pitchestest.HoldPitch(t, e.owner, pid)
+		var wg sync.WaitGroup
+		var rejectErr, useErr error
+		wg.Go(func() { rejectErr = reject(pid) })
+		pitchestest.WaitLockWaiters(t, e.owner, 1)
+		wg.Go(func() { useErr = use(pid, func() {}) })
+		pitchestest.WaitLockWaiters(t, e.owner, 2)
+		release()
+		wg.Wait()
+		if rejectErr != nil || !errors.Is(useErr, pitchesintx.ErrPitchUnavailable) {
+			t.Fatalf("отклонение %v, матч %v", rejectErr, useErr)
+		}
+	})
+	t.Run("матч раньше", func(t *testing.T) {
+		pid := e.pitch(t, pitchestest.Pitch{By: author, Lat: center.Lat + 0.01, Lon: center.Lon})
+		held, commit := make(chan struct{}), make(chan struct{})
+		useDone, rejectDone := make(chan error, 1), make(chan error, 1)
+		go func() { useDone <- use(pid, func() { close(held); <-commit }) }()
+		select {
+		case <-held:
+		case err := <-useDone:
+			t.Fatalf("матч: %v", err)
+		}
+		go func() { rejectDone <- reject(pid) }()
+		func() { // транзакция матча завершается и при t.Fatal ожидания
+			defer close(commit)
+			pitchestest.WaitLockWaiters(t, e.owner, 1)
+			if n := e.count(t, `SELECT count(*) FROM pitches WHERE id = $1 AND status = 'pending'`, pid); n != 1 {
+				t.Error("поле отклонено до коммита матча")
+			}
+		}()
+		if err := <-useDone; err != nil {
+			t.Fatalf("матч: %v", err)
+		}
+		if err := <-rejectDone; err != nil {
+			t.Fatalf("отклонение после матча: %v", err)
+		}
+	})
 }

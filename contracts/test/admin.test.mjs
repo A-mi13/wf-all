@@ -285,12 +285,17 @@ const expected = {
     'teams',
     'teams.captaincy.decide',
   ],
+  // план matches 1, Task 1а (спека matches §7, R27); подробности — test/matches.test.mjs
+  listMatches: ['get', '/v1/matches', 'matches', 'matches.matches.read'],
+  getMatch: ['get', '/v1/matches/{matchId}', 'matches', 'matches.matches.read'],
+  cancelMatch: ['post', '/v1/matches/{matchId}/cancel', 'matches', 'matches.matches.moderate'],
+  getMenuCounts: ['get', '/v1/menu-counts', 'platform', 'self'],
 };
 
-test('91 операция: 33 плана A, 21 плана B, 11 identity I-1, 3 players, 15 pitches, 8 teams — и только они', () => {
-  assert.equal(Object.keys(expected).length, 91);
+test('95 операций: 33 плана A, 21 плана B, 11 identity I-1, 3 players, 15 pitches, 8 teams, 3 matches, счётчики меню — и только они', () => {
+  assert.equal(Object.keys(expected).length, 95);
   assert.deepEqual([...ops.keys()].sort(), Object.keys(expected).sort());
-  assert.equal(operations(doc).length, 91);
+  assert.equal(operations(doc).length, 95);
 });
 
 for (const [id, [verb, path, tag, perm, any]] of Object.entries(expected)) {
@@ -760,6 +765,8 @@ test('план B: FeatureFlagKey — открытый enum ключей сида
     'players_public_profiles',
     // команды по городам: создание и вступление — миграция 0032 (план teams-1, R7)
     'teams',
+    // матчи по городам — миграция 0037 (план matches-1, R20)
+    'matches',
   ]);
   assert.equal(key['x-extensible-enum'], true);
   assert.equal(refName(schema('FeatureFlag').properties.key), 'FeatureFlagKey');

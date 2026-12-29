@@ -303,3 +303,65 @@ func TestRetryAfterHeader(t *testing.T) {
 		}
 	}
 }
+
+// Поля Problem matches (план matches 1, R4): free_windows у matches.pitch_busy — [{from, to}] в UTC, limit у
+// matches.limit_reached — код предела. Не вызвали — ключа нет; пустой список окон уходит как []: по контракту это «в эти
+// сутки места нет», а не «неизвестно».
+func TestProblemMatchFieldsJSON(t *testing.T) {
+	msk := time.FixedZone("MSK", 3*60*60)
+	base := httpx.NewError(http.StatusConflict, httpx.CodeValidationFailed)
+	windows := []httpx.TimeWindow{
+		{From: time.Date(2027, 1, 14, 21, 40, 0, 0, msk), To: time.Date(2027, 1, 15, 0, 0, 0, 0, msk)},
+		{From: time.Date(2027, 1, 15, 6, 0, 0, 0, msk), To: time.Date(2027, 1, 15, 7, 30, 0, 0, msk)},
+	}
+	send := func(err error) map[string]json.RawMessage {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		httpx.WriteError(slog.New(slog.DiscardHandler), rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/x", nil),
+			fmt.Errorf("обёртка: %w", err))
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	for name, c := range map[string]struct {
+		err            error
+		windows, limit string // "" — ключа нет
+	}{
+		"окна": {base.WithFreeWindows(windows), `[{"from":"2027-01-14T18:40:00Z","to":"2027-01-14T21:00:00Z"},` +
+			`{"from":"2027-01-15T03:00:00Z","to":"2027-01-15T04:30:00Z"}]`, ""},
+		"места в эти сутки нет":      {base.WithFreeWindows([]httpx.TimeWindow{}), `[]`, ""},
+		"то же с nil":                {base.WithFreeWindows(nil), `[]`, ""},
+		"предел":                     {base.WithLimit("team_day"), "", `"team_day"`},
+		"пустой предел":              {base.WithLimit(""), "", ""},
+		"обычная ошибка — ключа нет": {base, "", ""},
+	} {
+		m := send(c.err)
+		if got := string(m["free_windows"]); got != c.windows {
+			t.Errorf("%s: free_windows = %s, ждали %s", name, got, c.windows)
+		}
+		if got := string(m["limit"]); got != c.limit {
+			t.Errorf("%s: limit = %s, ждали %s", name, got, c.limit)
+		}
+	}
+}
+
+// WithFreeWindows и WithLimit возвращают новую ошибку: общая переменная pitch_busy или limit_reached не получает окна и
+// предел чужого запроса; срез окон с вызывающим не делится.
+func TestProblemMatchHelpersDoNotMutate(t *testing.T) {
+	base := httpx.NewError(http.StatusConflict, httpx.CodeValidationFailed)
+	from := time.Date(2027, 1, 14, 18, 40, 0, 0, time.UTC)
+	windows := []httpx.TimeWindow{{From: from, To: from.Add(time.Hour)}}
+	withWindows, withLimit := base.WithFreeWindows(windows), base.WithLimit("team_day")
+	if p := base.Problem(); p.FreeWindows != nil || p.Limit != "" {
+		t.Fatalf("исходная ошибка изменилась: %+v", p)
+	}
+	windows[0].From = from.Add(-time.Hour)
+	if got := withWindows.Problem().FreeWindows; len(got) != 1 || !got[0].From.Equal(from) {
+		t.Fatalf("окна делят срез с вызывающим: %v", got)
+	}
+	if two := withLimit.WithLimit("team_drafts"); withLimit.Problem().Limit != "team_day" || two.Problem().Limit != "team_drafts" {
+		t.Fatalf("WithLimit изменил предыдущую ошибку цепочки: %q, %q", withLimit.Problem().Limit, two.Problem().Limit)
+	}
+}

@@ -403,6 +403,8 @@ FeatureFlagKey:
     - players_public_profiles
     # команды: создание и вступление в городе, по городам (миграция 0032, план teams-1 R7)
     - teams
+    # матчи: создание, публикация и запись в городе поля, по городам (миграция 0037, план matches-1 R20)
+    - matches
   x-extensible-enum: true
 FeatureFlag:
   type: object
@@ -503,3 +505,49 @@ FeatureFlagPatch:
         type: string
         format: uuid
       example: [3f2c8e1a-9b4d-4c7e-a6f1-2d8b5e0c9a47, 7a1d5e9c-2b4f-4c8a-b3e6-1f0d9c8b7a65]
+MenuCount:
+  type: object
+  description: Счётчик пункта меню — считает не дальше 100
+  required: [count, more]
+  properties:
+    count:
+      type: integer
+      minimum: 0
+      maximum: 100
+      description: Сколько элементов ждёт, не больше 100
+      example: 7
+    more:
+      type: boolean
+      description: true — элементов больше, чем count; рисуйте «99+»
+      example: false
+MenuCounts:
+  type: object
+  description: >-
+    Счётчики пунктов меню одним запросом (план matches 1, R27). null — у вас нет права на раздел или счётчик сейчас не
+    посчитался: числа у пункта нет, остальные счётчики верны
+  required: [approvals, captain_applications, pitches, matches]
+  properties:
+    approvals:
+      type: object
+      nullable: true
+      description: Подтверждения, которые вы можете решить; null — счётчика нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/MenuCount'
+    captain_applications:
+      type: object
+      nullable: true
+      description: Заявки в капитаны, которые ждут решения; null — счётчика нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/MenuCount'
+    pitches:
+      type: object
+      nullable: true
+      description: Очередь «Площадок»; null — счётчика нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/MenuCount'
+    matches:
+      type: object
+      nullable: true
+      description: Будущие матчи с меткой «не переехал» после слияния полей; null — счётчика нет
+      allOf:
+        - $ref: '../root.yaml#/components/schemas/MenuCount'

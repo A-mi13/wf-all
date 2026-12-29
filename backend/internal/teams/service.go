@@ -72,6 +72,8 @@ type (
 	CityChangeTeam    = app.CityChangeTeam
 	CityChangeVice    = app.CityChangeVice
 	CityChoice        = app.CityChoice
+	// CaptainName — капитан, ник которого виден постороннему (VisibleCaptains).
+	CaptainName = app.CaptainName
 	// Settings, Format, Color, Role — формы домена в подписях Service (подделки сервиса в тестах сборок).
 	Settings = domain.Settings
 	Format   = domain.Format
@@ -197,6 +199,14 @@ type Service interface {
 	// Ответов не на все команды — ErrCityChangeNeedsChoices; вице не может стать капитаном — ErrChoiceUnavailable;
 	// город не виден — CityFieldError body.city_id, лишний или повторный team_id — body.captaincy_choices.
 	ChangeCity(ctx context.Context, userID, cityID uuid.UUID, choices []CityChoice) error
+
+	// Соседям (спека matches §2, §3.8).
+
+	// VisibleCaptains — капитаны команд, ник которых виден постороннему: взрослый, действующее согласие текущей версии,
+	// не в периоде удаления (то же правило, что у карточки). Команды без согласия в карте нет. Один запрос; порядок и
+	// повторы id не важны, больше 100 разных — ошибка вызывающего. Согласие дано на карточку команды и вошедших: показ в другом месте —
+	// только под новой версией текста (спека matches §3.8).
+	VisibleCaptains(ctx context.Context, teamIDs []uuid.UUID) (map[uuid.UUID]CaptainName, error)
 }
 
 // Deps — зависимости сервиса (cmd/api). Consent — разобранный API_TEAMS_CAPTAIN_CONSENT (ParseConsent), WebOrigin —
@@ -386,6 +396,10 @@ func (s *service) History(ctx context.Context, userID uuid.UUID, cursor string, 
 ) (HistoryPage, error) {
 	out, err := s.a.History(ctx, userID, cursor, limit, locale)
 	return out, clientError(err)
+}
+
+func (s *service) VisibleCaptains(ctx context.Context, teamIDs []uuid.UUID) (map[uuid.UUID]CaptainName, error) {
+	return s.a.VisibleCaptains(ctx, teamIDs)
 }
 
 func (s *service) IssueLink(ctx context.Context, actorID, teamID uuid.UUID, mode string) (InviteLink, error) {

@@ -39,6 +39,8 @@ var IntxPairs = map[[2]string]bool{
 	{"predictions", "economy"}: true, // ставка прогноза
 	{"results", "matches"}:     true, // явка и исход матча из протокола
 	{"pitches", "media"}:       true, // фото поля: прикрепить, открепить, снять (спека pitches §3.5)
+	{"matches", "teams"}:       true, // команда матча под замком: статус, ведущие, пороги (спека matches §2)
+	{"matches", "pitches"}:     true, // поле матча под замком: статус и слияние (спека matches §2)
 }
 
 // infra — каталоги internal/, которые не модули.

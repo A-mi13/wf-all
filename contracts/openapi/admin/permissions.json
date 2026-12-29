@@ -212,6 +212,16 @@
       "mutating": true
     },
     {
+      "key": "matches.matches.read",
+      "draft": false,
+      "mutating": false
+    },
+    {
+      "key": "matches.matches.moderate",
+      "draft": false,
+      "mutating": true
+    },
+    {
       "key": "moderation.reports.read",
       "draft": true,
       "mutating": false

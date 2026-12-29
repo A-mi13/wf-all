@@ -121,6 +121,8 @@ var Schema = map[string]Object{
 	// день последней активности и статус заявки на капитанство — для teams (план teams-2, R1, R23)
 	"identity_read_last_active":          {View, "identity", true},
 	"identity_read_captain_applications": {View, "identity", true},
+	// возраст игрока на дату матча (план matches-1, R19); EXECUTE — api и worker
+	"identity_age_on": {Function, "identity", true},
 
 	// media (спека media §5): владельцы читают объект только через представление (без «кто загрузил»)
 	"media_objects":      table("media"),
@@ -157,14 +159,19 @@ var Schema = map[string]Object{
 	"teams_read_teams":      {View, "teams", true},
 	"teams_read_members":    {View, "teams", true},
 
-	// matches
+	// --- matches ---
+	// спека matches §5, §10.3: матч, места, участие, порядок вратарей, вызовы; тип match_participant_state (0037) — тоже
+	// matches; соседи читают матч и людей только через представления
 	"matches":                            table("matches"),
 	"match_slots":                        table("matches"),
 	"match_participants":                 table("matches"),
+	"match_goalkeepers":                  table("matches"),
+	"match_challenges":                   table("matches"),
+	"match_challenge_responses":          table("matches"),
 	"match_comments":                     table("matches"),
-	"challenges":                         table("matches"),
-	"challenge_responses":                table("matches"),
 	"position_reservations":              table("matches"),
+	"matches_read_matches":               {View, "matches", true},
+	"matches_read_participants":          {View, "matches", true},
 	"matches_set_slot":                   {Function, "matches", false},
 	"position_reservations_revoke_limit": {Function, "matches", false},
 
@@ -212,7 +219,7 @@ var Schema = map[string]Object{
 	"sanctions":     table("moderation"),
 	"anomaly_flags": table("moderation"),
 
-	// notify
+	// --- notify ---
 	"notifications":            table("notify"),
 	"notification_preferences": table("notify"),
 	"notification_settings":    table("notify"),

@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,11 @@ import (
 	"wf/backend/internal/platform/perm"
 )
 
+// pendingNotify — временный список операций admin модуля notify, которые есть в контракте, но ещё не исполняются (501
+// http.not_implemented). Пуст: операций нет. Имена вместе с замороженным множеством и стражем срока приносит задача
+// контракта модуля (образец — pending_matches_test.go).
+var pendingNotify []string
+
 // Страж «заглушек не осталось» (Task 10b): собранный сервер (настоящие staff, geo и подтверждения, как
 // сборка 10c) ни на одной операции контракта не отвечает 501 http.not_implemented. Запрос — годный по
 // схеме (строки теста прав), от активного владельца; анонимные — без cookie (вход с cookie погасил бы
@@ -19,7 +25,8 @@ import (
 // Временного списка заглушек identity нет: pendingOps плана B (R17) удалён в его Task 16, список identity плана I-1 (R2) —
 // в Task 12 плана I-4 (R1), когда все операции admin реализованы; players — в Task 6 плана players (pendingPlayers
 // удалён), pitches — в Task 10 плана pitches (pendingPitches удалён, R11), teams — в Task 10 плана teams 1 и Task 9
-// плана teams 2. Новая операция контракта без хендлера — падение.
+// плана teams 2. Исключение — временные списки pendingMatches и pendingNotify: такая операция обязана ответить ровно 501
+// в формате Problem. Новая операция контракта без хендлера — падение.
 func TestNoStubOperations(t *testing.T) {
 	t.Parallel()
 	// действия geo и identity «вдвоём» — как в сборке admin-api (Task 13; I-2 Task 17): без них страны и сброс 2FA
@@ -31,6 +38,7 @@ func TestNoStubOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pending := slices.Concat(pendingMatches, pendingNotify)
 	var last []func()
 	n := 0
 	for _, item := range spec.Paths.Map() {
@@ -54,8 +62,15 @@ func TestNoStubOperations(t *testing.T) {
 				rec := e.send(req.method, req.path, token, key, req.body, opsHeaders[id]...)
 				body := rec.Body.String()
 				stub := rec.Code == http.StatusNotImplemented || strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`)
-				if stub {
-					t.Errorf("%s: заглушка — %d %s", id, rec.Code, body)
+				switch {
+				case slices.Contains(pending, id):
+					if rec.Code != http.StatusNotImplemented || !strings.Contains(body, `"code":"`+httpx.CodeNotImplemented+`"`) ||
+						!strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
+						t.Errorf("%s: в pendingMatches или pendingNotify, а ответ %d %s — реализована? убрать из списка", id, rec.Code, body)
+					}
+					return
+				case stub:
+					t.Errorf("%s: заглушка вне pendingMatches и pendingNotify — %d %s", id, rec.Code, body)
 				}
 				if rec.Code == http.StatusUnauthorized || strings.Contains(body, `"code":"`+httpx.CodeSetupRequired+`"`) {
 					t.Errorf("%s: не дошёл до хендлера — %d %s", id, rec.Code, body)

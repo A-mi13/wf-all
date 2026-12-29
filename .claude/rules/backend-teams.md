@@ -402,3 +402,17 @@ paths:
   `TestChangeMyCityReturnsMe`, `TestTeamsAbsentViceHTTP`, `TestTeamsCaptaincyIdempotent`, `TestTeamsCaptaincyFullFlow`
   (`cmd/api`), `TestAdminClaimsHTTP` (`internal/httpapi/admin`), `TestAdminClaimsWired`, `TestAdminArchiveClosesHandover`
   (`cmd/admin-api`).
+
+## Соседям: матчи (план matches 1, Task 3)
+
+- **`teams/intx.HoldTeamInTx`** (`internal/app/hold.go`, SQL — `queries/intx.sql`; пара `{"matches", "teams"}`) — команда
+  матча в транзакции вызывающего: `ShareTeam` (`FOR SHARE`) отдельным оператором, затем `HoldTeamFacts`. Одним оператором
+  нельзя: бан и период удаления лежат в таблицах identity и пришли бы из снимка до ожидания (`TestHoldTeamSeesViceBanned`;
+  статус и пауза — в самой строке команды, их база перечитывает, поэтому `TestHoldTeamVsPause` этой ошибки не ловит). Два
+  матча одной команды друг друга не ждут, сценарии teams (`FOR UPDATE`) ждут коммита матча. Роли — `api`, `worker`, `admin`.
+- **Кто ведёт матчи — только методы `TeamHold`**, своей копии правила у `matches` нет: `Leader` — `active`: живой капитан или
+  живой вице; пауза `captain_away`: живой капитан; прочие паузы: живой вице; архив: никто. `CanCreate` — только `active`.
+  `HasLeader` (спека matches §3.9) живость капитана не спрашивает: его бан или удаление доходит до команды паузой, и до неё
+  матчи не отменяются. Живой — не в периоде удаления и без действующей строки `login` (правило `CaptainFacts`).
+- **`Service.VisibleCaptains`** — ник капитана постороннему: `ReadTeams` и `captainPublic` — те же запрос и правило, что у
+  карточки; новое условие видимости — только в `captainPublic`. Больше 100 разных id — ошибка (500), а не обрезанный ответ.
