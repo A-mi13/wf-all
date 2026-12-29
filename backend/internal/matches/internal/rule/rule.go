@@ -235,6 +235,22 @@ const (
 // EntrySources — все действия.
 var EntrySources = []EntrySource{EntryJoin, EntryRequest, EntryQueue, EntryInvite, EntryLeader}
 
+// ChallengeCloseCode — почему закрыт вызов соперника (§3.10).
+type ChallengeCloseCode string
+
+const (
+	ChallengeMatched        ChallengeCloseCode = "matched" // соперник найден — этим вызовом или другим
+	ChallengeDeclined       ChallengeCloseCode = "declined"
+	ChallengeExpired        ChallengeCloseCode = "expired"
+	ChallengeWithdrawn      ChallengeCloseCode = "withdrawn"
+	ChallengeMatchCancelled ChallengeCloseCode = "match_cancelled"
+	ChallengeMatchChanged   ChallengeCloseCode = "match_changed" // перенесён или стал детским
+)
+
+// ChallengeCloseCodes — все причины.
+var ChallengeCloseCodes = []ChallengeCloseCode{ChallengeMatched, ChallengeDeclined, ChallengeExpired, ChallengeWithdrawn,
+	ChallengeMatchCancelled, ChallengeMatchChanged}
+
 // RosterChange — поле change события matches.roster_changed (§9, R24).
 type RosterChange string
 
@@ -297,6 +313,8 @@ const (
 	OfferShort    = 30 * time.Minute // и когда меньше
 	OfferLongLead = 24 * time.Hour
 
+	RescheduleUrgentLead = 24 * time.Hour // перенос срочный: прежний или новый старт ближе (§9)
+
 	ExpireAfter  = 72 * time.Hour     // конец + столько без протокола — expired
 	DraftTTL     = 7 * 24 * time.Hour // черновик живёт после назначенного времени
 	CardsTTL     = 7 * 24 * time.Hour // связь карточек после конца матча (Р29)
@@ -309,6 +327,8 @@ const (
 	NightFrom   = 22 * time.Hour
 	NightTo     = 9 * time.Hour
 	NightWarnAt = 21 * time.Hour
+
+	EarlyStartBefore = 10 * time.Hour // ранний старт: о срочном переносе ребёнка будят до конца тишины (§9)
 
 	// границы частей дня (§3.8)
 	MorningFrom = 6 * time.Hour

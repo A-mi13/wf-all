@@ -58,6 +58,18 @@ type Problem struct {
 	// BlockedUntil — до какого момента заблокирован аккаунт, UTC (identity.account_blocked); бессрочная
 	// блокировка — nil, поля нет.
 	BlockedUntil *time.Time `json:"blocked_until,omitempty"`
+	// FreeWindows — свободные промежутки поля за сутки матча (matches.pitch_busy). nil — поля нет; пустой список уходит
+	// как []: в эти сутки места нет.
+	FreeWindows []TimeWindow `json:"free_windows,omitzero"`
+	// Limit — какой предел исчерпан (matches.limit_reached): team_upcoming, creator_upcoming, team_day, team_drafts,
+	// match_challenges. Пусто — поля нет.
+	Limit string `json:"limit,omitempty"`
+}
+
+// TimeWindow — промежуток времени [From, To), UTC.
+type TimeWindow struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
 }
 
 func WriteProblem(w http.ResponseWriter, r *http.Request, status int, code, detail string) {
@@ -147,6 +159,24 @@ func (e *Error) WithBlockedUntil(t time.Time) *Error {
 	p := e.p
 	u := t.UTC()
 	p.BlockedUntil = &u
+	return &Error{p: p}
+}
+
+// WithFreeWindows — та же ошибка с free_windows = w (копия, время в UTC): новая *Error, исходная не меняется. Пустой w —
+// «свободного времени нет» и уходит как []; окна неизвестны — не вызывать.
+func (e *Error) WithFreeWindows(w []TimeWindow) *Error {
+	p := e.p
+	p.FreeWindows = make([]TimeWindow, len(w))
+	for i, x := range w {
+		p.FreeWindows[i] = TimeWindow{From: x.From.UTC(), To: x.To.UTC()}
+	}
+	return &Error{p: p}
+}
+
+// WithLimit — та же ошибка с limit = code (какой предел исчерпан): новая *Error, исходная не меняется.
+func (e *Error) WithLimit(code string) *Error {
+	p := e.p
+	p.Limit = code
 	return &Error{p: p}
 }
 

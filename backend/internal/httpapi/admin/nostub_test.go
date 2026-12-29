@@ -13,10 +13,10 @@ import (
 	"wf/backend/internal/platform/perm"
 )
 
-// pendingMatches, pendingNotify — временные списки операций admin модулей matches и notify, которые есть в контракте, но
-// ещё не исполняются (501 http.not_implemented). Пусты: операций нет. Имена вместе с замороженным множеством и стражем
-// срока приносят задачи контрактов этих модулей.
-var pendingMatches, pendingNotify []string
+// pendingNotify — временный список операций admin модуля notify, которые есть в контракте, но ещё не исполняются (501
+// http.not_implemented). Пуст: операций нет. Имена вместе с замороженным множеством и стражем срока приносит задача
+// контракта модуля (образец — pending_matches_test.go).
+var pendingNotify []string
 
 // Страж «заглушек не осталось» (Task 10b): собранный сервер (настоящие staff, geo и подтверждения, как
 // сборка 10c) ни на одной операции контракта не отвечает 501 http.not_implemented. Запрос — годный по

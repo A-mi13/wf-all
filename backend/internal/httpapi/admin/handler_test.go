@@ -19,6 +19,7 @@ import (
 	"wf/backend/internal/httpapi/admin"
 	"wf/backend/internal/httpapi/admin/oapi"
 	"wf/backend/internal/identity"
+	"wf/backend/internal/matches"
 	"wf/backend/internal/pitches"
 	"wf/backend/internal/platform/approvals"
 	"wf/backend/internal/platform/auth"
@@ -211,8 +212,7 @@ func TestGeoAdminCodesDocumented(t *testing.T) {
 // у которого есть свой список кодов и страж сверки (staff. — TestStaffCodesDocumented, geo. —
 // TestGeoAdminCodesDocumented, identity. — TestIdentityAdminCodesDocumented, players. —
 // TestPlayersAdminCodesDocumented, pitches. — TestPitchesAdminCodesDocumented, teams. — TestTeamsAdminCodesDocumented,
-// platform. —
-// TestAdminPlatformCodesDocumented), либо это общий код
+// matches. — TestMatchesAdminCodesDocumented, platform. — TestAdminPlatformCodesDocumented), либо это общий код
 // платформы или конвейера. Код нового модуля без своего списка и стража сюда не пройдёт.
 func TestAdminCodePrefixesKnown(t *testing.T) {
 	t.Parallel()
@@ -228,14 +228,14 @@ func TestAdminCodePrefixesKnown(t *testing.T) {
 		t.Fatalf("коды без списка модуля и стража: %v", bad)
 	}
 	// страж не вакуумен: код чужого модуля и код без модуля ловятся, известные — нет
-	probe := map[string][]string{"x": {"matches.not_found", "oops", "geo.slug_taken", "staff.not_found", "platform.flag_stale", "auth.forbidden"}}
-	if bad := unknownCodePrefixes(probe); !slices.Equal(bad, []string{"x: matches.not_found", "x: oops"}) {
+	probe := map[string][]string{"x": {"economy.not_found", "oops", "geo.slug_taken", "staff.not_found", "platform.flag_stale", "auth.forbidden"}}
+	if bad := unknownCodePrefixes(probe); !slices.Equal(bad, []string{"x: economy.not_found", "x: oops"}) {
 		t.Fatalf("подсадка: %v", bad)
 	}
 }
 
 // adminCodePrefixes — модули, у которых есть список кодов и страж сверки с контрактом admin.
-var adminCodePrefixes = []string{"staff.", "geo.", "identity.", "players.", "pitches.", "teams.", "platform."}
+var adminCodePrefixes = []string{"staff.", "geo.", "identity.", "players.", "pitches.", "teams.", "matches.", "platform."}
 
 // unknownCodePrefixes — «операция: код» для кодов без известного префикса и вне общих кодов.
 func unknownCodePrefixes(byOp map[string][]string) []string {
@@ -575,6 +575,39 @@ func TestTeamsAdminCodesDocumented(t *testing.T) {
 			}
 			for _, c := range byOp[op.OperationID] {
 				if strings.HasPrefix(c, "teams.") {
+					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
+				}
+			}
+		}
+	}
+}
+
+// Спека matches §7, R21 (план matches 1, Task 1б): коды matches.* в x-error-codes операций контракта admin и
+// matches.AdminCodes совпадают в обе стороны; кодов matches.* у операций других тегов нет.
+func TestMatchesAdminCodesDocumented(t *testing.T) {
+	t.Parallel()
+	spec, err := oapi.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	documented := documentedWithPrefix(t, spec, "matches.")
+	if len(documented) == 0 {
+		t.Fatal("в контракте admin нет кодов matches.* — страж вхолостую")
+	}
+	if want := slices.Sorted(slices.Values(matches.AdminCodes)); !slices.Equal(documented, want) {
+		t.Fatalf("коды matches.* операций %v, matches.AdminCodes %v", documented, want)
+	}
+	byOp, err := apitest.OperationCodes(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if slices.Equal(op.Tags, []string{"matches"}) {
+				continue
+			}
+			for _, c := range byOp[op.OperationID] {
+				if strings.HasPrefix(c, "matches.") {
 					t.Errorf("%s: код %s у операции другого модуля", op.OperationID, c)
 				}
 			}

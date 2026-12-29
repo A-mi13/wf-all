@@ -1,0 +1,16 @@
+{
+  "type": "matches.challenge_closed",
+  "schema_version": 1,
+  "aggregate_type": "match",
+  "aggregate_id": "01930000-0000-7000-8000-000000000001",
+  "aggregate_version": 7,
+  "payload": {
+    "match_id": "01930000-0000-7000-8000-000000000001",
+    "city_id": "01930000-0000-7000-8000-000000000002",
+    "schedule_version": 3,
+    "by_user_id": "01930000-0000-7000-8000-000000000003",
+    "challenge_id": "01930000-0000-7000-8000-000000000008",
+    "to_team_id": "01930000-0000-7000-8000-000000000007",
+    "code": "withdrawn"
+  }
+}

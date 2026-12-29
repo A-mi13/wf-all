@@ -96,7 +96,9 @@ paths:
   `.WithRetryAfter(d)` — секунды вверх, не меньше 1). Прочие поля тела — тоже копирующими `With…` (исходная ошибка не
   меняется): `.WithReasons(…)` (`reasons`: `password_weak`, `captain_ineligible`), `.WithMethods(…)` (`methods` вторых
   факторов, `mfa_required`), `.WithAvailableAt(t)` (`available_at` UTC: `nickname_change_too_soon`),
-  `.WithBlockedUntil(t)` (`blocked_until` UTC у `account_blocked`; бессрочно — поля нет); пустые поля не уходят.
+  `.WithBlockedUntil(t)` (`blocked_until` UTC у `account_blocked`; бессрочно — поля нет), `.WithLimit(code)` (`limit` у
+  `matches.limit_reached`); пустые поля не уходят. Исключение — `.WithFreeWindows(w)` (`free_windows` у
+  `matches.pitch_busy`, UTC): пустой список уходит как `[]` («в эти сутки места нет»), окна неизвестны — не вызывать.
 - Почта игрока и сотрудника — только `emailaddr.Normalize` (одна каноническая ASCII-форма: NFKC, нижний регистр,
   dot-atom ≤ 64, IDN → A-label с белым списком, невидимые — отказ, ≤ 254 байт; `ok=false` — не адрес); её же
   повторяет CHECK `users_email_format` (`0025`, плюс заглушка `deleted+<uuid>@invalid`; предпроверка наката —

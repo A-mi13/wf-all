@@ -75,6 +75,7 @@ func TestCodesMatchDatabaseChecks(t *testing.T) {
 		"matches_cancel_source":       labels(rule.CancelSources),
 		"match_participants_end_code": labels(rule.EndCodes),
 		"match_participants_source":   labels(rule.EntrySources),
+		"match_challenges_close_code": labels(rule.ChallengeCloseCodes),
 	} {
 		var want []string
 		for _, m := range quoted.FindAllStringSubmatch(checkDef(t, pool, name), -1) {
@@ -155,6 +156,8 @@ func TestNumbers(t *testing.T) {
 		{"зазор поля", rule.PitchGap, 10 * time.Minute},
 		{"кэш ленты", rule.FeedCacheTTL, time.Minute},
 		{"вызов", rule.ChallengeTTL, 48 * time.Hour},
+		{"срочный перенос", rule.RescheduleUrgentLead, 24 * time.Hour},
+		{"ранний старт — до, от начала суток", rule.EarlyStartBefore, 10 * time.Hour},
 		{"ночь — с, от начала суток", rule.NightFrom, 22 * time.Hour},
 		{"ночь — до, от начала суток", rule.NightTo, 9 * time.Hour},
 		{"ночное предупреждение", rule.NightWarnAt, 21 * time.Hour},
